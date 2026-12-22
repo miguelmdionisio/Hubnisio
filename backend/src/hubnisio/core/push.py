@@ -45,6 +45,7 @@ ALERT_LABELS: dict[AlertKind, str] = {
     AlertKind.BUDGET_OVER: "A budget overspent",
     AlertKind.SYNC_FAILING: "A sync failing for a day",
     AlertKind.KEY_LAPSING: "The Garmin key lapsing",
+    AlertKind.BACKUP_STALE: "A backup overdue",
 }
 
 

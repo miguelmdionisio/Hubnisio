@@ -79,6 +79,7 @@ async def test_the_app_role_reads_and_writes_every_table(
     assert grants.pop("core.audit_log") == (True, True, False)
     assert grants.pop("core.ai_logins") == (True, False, False)
     assert grants.pop("core.ai_calls") == (True, False, False)
+    assert grants.pop("core.backups") == (True, False, False)
     assert {name for name, value in grants.items() if value != (True, True, True)} == set()
 
 

@@ -14,6 +14,7 @@ from typing import LiteralString
 
 import httpx
 import psycopg
+from cryptography.exceptions import InvalidTag
 from psycopg import sql
 from psycopg.rows import TupleRow
 from pydantic import ValidationError
@@ -24,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hubnisio.core import push, sessions
 from hubnisio.core.auth import Principal
 from hubnisio.core.auth_api import ENROLMENT_TTL
+from hubnisio.core.crypto import get_secret_box
 from hubnisio.core.db import get_engine, get_sessionmaker
 from hubnisio.core.models import (
     AiLogin,
@@ -37,14 +39,14 @@ from hubnisio.core.models import (
     User,
 )
 from hubnisio.core.settings import get_settings
-from hubnisio.finance import tasks
+from hubnisio.finance import linking, tasks
 from hubnisio.finance.categorize.run import run_all
 from hubnisio.finance.defaults import seed_household
 from hubnisio.finance.fx.sources import FxClient
 from hubnisio.finance.fx.store import earliest_transaction_day, rate_summary, refresh_rates
 from hubnisio.finance.ingest.renormalize import renormalize_account
 from hubnisio.finance.linking import link_trading212
-from hubnisio.finance.models import Account, RecurringSeries
+from hubnisio.finance.models import Account, Connection, RecurringSeries
 from hubnisio.finance.prices.sources import PriceClient
 from hubnisio.finance.prices.store import price_summary, refresh_prices, set_symbol
 from hubnisio.finance.providers.trading212.client import Trading212Client
@@ -466,38 +468,78 @@ async def garmin_renormalize(email: str | None) -> int:
     return 0
 
 
-# The API's and worker's login, and the group migration 0023 grants to.
+# The logins of the API and worker and of the backup, each in the group a migration grants to.
 APP_LOGIN, APP_GROUP = "hubnisio_app", "hub_app"
+BACKUP_LOGIN, BACKUP_GROUP = "hubnisio_backup", "hub_backup"
 
 
 async def app_login() -> int:
-    """Create the login the API and worker use, or set its password again (M5 S3). Run by the
-    migrations' service, as the owner; the password comes from HUBNISIO_APP_DB_PASSWORD."""
-    password = get_settings().app_db_password
-    if password is None or not password.get_secret_value():
+    """Create the logins of the API and worker, and of the backup, or set their passwords again
+    (M5 S3, S4). Run by the migrations' service, as the owner; the passwords come from
+    HUBNISIO_APP_DB_PASSWORD and, where backups run, HUBNISIO_BACKUP_DB_PASSWORD."""
+    settings = get_settings()
+    app_password = settings.app_db_password
+    if app_password is None or not app_password.get_secret_value():
         print("HUBNISIO_APP_DB_PASSWORD is not set.", file=sys.stderr)
         return 1
+    logins = [(APP_LOGIN, APP_GROUP, app_password.get_secret_value())]
+    if settings.backup_db_password and settings.backup_db_password.get_secret_value():
+        password = settings.backup_db_password.get_secret_value()
+        logins.append((BACKUP_LOGIN, BACKUP_GROUP, password))
     async with get_sessionmaker()() as session, session.begin():
         driver = await _driver_connection(session)
-        role = sql.Identifier(APP_LOGIN)
-        exists_ = await session.scalar(
-            text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": APP_LOGIN}
-        )
-        if not exists_:
-            await driver.execute(sql.SQL("CREATE ROLE {}").format(role))
-        # Hashed here, so the password never reaches the server, or its logs, in the clear.
-        verifier = driver.pgconn.encrypt_password(
-            password.get_secret_value().encode(), APP_LOGIN.encode(), b"scram-sha-256"
-        )
+        # As migration 0023 did: a database restored from a dump doesn't carry this.
+        database = sql.Identifier(await session.scalar(text("SELECT current_database()")))
         await driver.execute(
-            sql.SQL(
-                "ALTER ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
-                "NOBYPASSRLS PASSWORD {}"
-            ).format(role, sql.Literal(verifier.decode()))
+            sql.SQL("REVOKE TEMPORARY ON DATABASE {} FROM PUBLIC").format(database)
         )
-        await driver.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(APP_GROUP), role))
-    print(f"The login {APP_LOGIN} is ready.")
+        for login, group, password in logins:
+            await _set_login(session, driver, login, group, password)
+    print(f"Ready: {', '.join(login for login, _, _ in logins)}.")
     return 0
+
+
+async def _set_login(
+    session: AsyncSession,
+    driver: psycopg.AsyncConnection[TupleRow],
+    login: str,
+    group: str,
+    password: str,
+) -> None:
+    role = sql.Identifier(login)
+    if not await session.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": login}):
+        await driver.execute(sql.SQL("CREATE ROLE {}").format(role))
+    # Hashed here, so the password never reaches the server, or its logs, in the clear.
+    verifier = driver.pgconn.encrypt_password(password.encode(), login.encode(), b"scram-sha-256")
+    await driver.execute(
+        sql.SQL(
+            "ALTER ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
+            "NOBYPASSRLS PASSWORD {}"
+        ).format(role, sql.Literal(verifier.decode()))
+    )
+    await driver.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(group), role))
+
+
+async def check_secrets() -> int:
+    """Decrypt every stored provider secret, for after a restore: the database comes from the
+    backup, the keys from the password manager, and they have to match."""
+    box = get_secret_box()
+    async with get_sessionmaker()() as session:
+        connections = (
+            await session.scalars(
+                select(Connection).where(Connection.session_id_encrypted.is_not(None))
+            )
+        ).all()
+    failed = 0
+    for connection in connections:
+        try:
+            box.decrypt(
+                connection.session_id_encrypted or "", linking.session_id_context(connection.id)
+            )
+        except InvalidTag, ValueError:
+            failed += 1
+    print(f"Provider secrets: {len(connections) - failed} of {len(connections)} decrypt.")
+    return 1 if failed else 0
 
 
 async def _creates_roles(session: AsyncSession) -> bool:
@@ -565,10 +607,13 @@ async def ai_login(email: str, *, revoke: bool) -> int:
             print(f"Revoked the AI login {role} of {email}.")
             return 0
 
-        if login is not None:
+        role_exists = await session.scalar(
+            text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}
+        )
+        if login is not None and role_exists:
             print(f"{email} already has the AI login {role}.", file=sys.stderr)
             return 1
-        if await session.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}):
+        if role_exists:
             print(f"A role {role} exists but isn't an AI login: drop it first.", file=sys.stderr)
             return 1
         password = secrets.token_urlsafe(32)
@@ -587,7 +632,8 @@ async def ai_login(email: str, *, revoke: bool) -> int:
                     sql.Identifier(role), sql.SQL(name), sql.Literal(value)
                 )
             )
-        session.add(AiLogin(role_name=role, user_id=user_id))
+        if login is None:
+            session.add(AiLogin(role_name=role, user_id=user_id))
         await session.flush()
         url = make_url(settings.database_url).set(username=role, password=password)
         _write_secret(path, url.render_as_string(hide_password=False))
@@ -650,6 +696,8 @@ async def _run(args: argparse.Namespace) -> int:
                 return await bootstrap(args.email, args.name, args.household)
             case "enrol-link":
                 return await enrol_link(args.email, reset=args.reset)
+            case "check-secrets":
+                return await check_secrets()
             case "app-login":
                 return await app_login()
             case "ai-login":
@@ -709,8 +757,9 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     commands.add_parser(
-        "app-login", help="create the database login of the API and worker (run as the owner)"
+        "app-login", help="create the database logins of the hub and its backup (run as the owner)"
     )
+    commands.add_parser("check-secrets", help="decrypt every stored provider secret")
 
     ai_login_parser = commands.add_parser(
         "ai-login", help="create a member's Postgres login for AI access, or revoke it"

@@ -36,6 +36,8 @@ x-backend: &backend
     HUBNISIO_PUSH_SUBJECT: ${HUBNISIO_PUSH_SUBJECT:-mailto:hubnisio@localhost}
     HUBNISIO_ALERTS_TIME_ZONE: ${HUBNISIO_ALERTS_TIME_ZONE:-Europe/Lisbon}
     HUBNISIO_AI_ENABLED: ${HUBNISIO_AI_ENABLED:-false}
+    # Alert when the last good backup is over 48 hours old.
+    HUBNISIO_BACKUPS_EXPECTED: "true"
     PYTHONDONTWRITEBYTECODE: "1"
   secrets:
     - enable_banking_key
@@ -72,6 +74,7 @@ services:
       <<: *backend-env
       HUBNISIO_DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:-hubnisio}
       HUBNISIO_APP_DB_PASSWORD: ${HUBNISIO_APP_DB_PASSWORD}
+      HUBNISIO_BACKUP_DB_PASSWORD: ${HUBNISIO_BACKUP_DB_PASSWORD:?set HUBNISIO_BACKUP_DB_PASSWORD in .env.prod}
     secrets: []
     volumes:
       - ${HUBNISIO_SECRETS_DIR:-./secrets}/ai:/run/secrets/ai
@@ -148,6 +151,29 @@ services:
       api:
         condition: service_healthy
 
+  # Nightly pg_dump, encrypted by restic before it leaves (README, "Backups"). Its database
+  # login reads everything and changes nothing but the record of its own backups.
+  backup:
+    <<: *hardened
+    build: ./backup
+    image: hubnisio-backup:prod
+    mem_limit: 512m
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-hubnisio}
+      PGUSER: hubnisio_backup
+      PGPASSWORD: ${HUBNISIO_BACKUP_DB_PASSWORD:-}
+      RESTIC_REPOSITORY: ${HUBNISIO_BACKUP_REPOSITORY:-}
+    volumes:
+      # The repository's password and the storage key that can't delete.
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/backup:/run/secrets/backup:ro
+      # For a repository on this machine, to try it out (HUBNISIO_BACKUP_REPOSITORY=/repo).
+      - backup-repo:/repo
+    networks: [data, egress]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
 # data: Postgres and who talks to it, with no way out. proxy: the web server to the API.
 # publish: only so the web server's port can be published; it can't reach the internet through
 # it. egress: the banks, Trading 212, Garmin, prices and push.
@@ -163,6 +189,7 @@ networks:
 
 volumes:
   db-data:
+  backup-repo:
 
 # Mounted as files, never passed as environment variables (ADR-0004).
 secrets:

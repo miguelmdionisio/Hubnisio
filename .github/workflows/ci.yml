@@ -130,13 +130,14 @@ jobs:
       POSTGRES_USER: ci
       POSTGRES_PASSWORD: ci
       HUBNISIO_APP_DB_PASSWORD: ci
+      HUBNISIO_BACKUP_DB_PASSWORD: ci
       HUBNISIO_PUBLIC_ORIGIN: http://localhost:8080
     steps:
       - uses: actions/checkout@v7
       - run: docker compose -f compose.prod.yaml build
       - name: Fail on a high or critical vulnerability that has a fix
         run: |
-          for image in hubnisio-backend:prod hubnisio-web:prod hubnisio-db:prod; do
+          for image in hubnisio-backend:prod hubnisio-web:prod hubnisio-db:prod hubnisio-backup:prod; do
             echo "::group::$image"
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
               anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c \

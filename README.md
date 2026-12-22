@@ -64,7 +64,7 @@ Add `--reset` for a lost device: it removes all your passkeys, signs every devic
 `compose.prod.yaml` is what the server runs ([ADR-0010](docs/adr/0010-oracle-free-server.md)); it also runs on the PC beside the development one, with its own database. Only the web server (Caddy) has a port, on `127.0.0.1:8080`; put `tailscale serve --bg http://127.0.0.1:8080` in front for HTTPS. There is no development user: sign in with a passkey.
 
 1. Copy `.env.prod.example` to `.env.prod` and fill it in.
-2. Put the secrets in `secrets/` (or the folder `HUBNISIO_SECRETS_DIR` names): `enable-banking.pem`, `encryption-keys`, and the folders `ai`, `trading212`, `garmin`, `push`. On Linux the containers run as user 10001, which must be able to read them, and write `ai` and `push`.
+2. Put the secrets in `secrets/` (or the folder `HUBNISIO_SECRETS_DIR` names): `enable-banking.pem`, `encryption-keys`, and the folders `ai`, `trading212`, `garmin`, `push`, `backup` ([Backups](#backups)). On Linux the containers run as user 10001, which must be able to read them, and write `ai` and `push`.
 3. Start it:
    ```bash
    docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
@@ -74,6 +74,58 @@ Add `--reset` for a lost device: it removes all your passkeys, signs every devic
 The API and worker log in to Postgres as `hubnisio_app`, which can change rows but not tables; migrations, and `ai-login` (which makes roles), run as the owner in the `migrate` service.
 
 The containers run as non-root with read-only filesystems, no capabilities and memory limits; Postgres has no way out to the internet. Safari sends the session cookie only over HTTPS, so try it locally in Chrome or Edge. CI builds the images for ARM and fails on a known high or critical vulnerability that has a fix, in them or in the locked dependencies.
+
+## Backups
+
+The production stack's `backup` service takes a `pg_dump` every night at 02:00 UTC (or when the machine is next on), and [restic](https://restic.net) encrypts it before it leaves. The hub alerts your devices when the last good backup is over 48 hours old. It keeps 7 daily, 4 weekly and 12 monthly backups.
+
+Keep these in a password manager; without them a backup is useless or incomplete: the restic password, `secrets/encryption-keys`, `secrets/enable-banking.pem`, `.env.prod`, and the two storage keys below. Trading 212 and Garmin keys can be made again, and `ai-login` and passkeys are redone or restored.
+
+### Set up (Backblaze B2, free up to 10 GB, no card)
+
+1. Make a **private** bucket. Under its lifecycle settings, keep prior versions for **90 days** (`daysFromHidingToDeleting = 90`). Don't choose "keep only the last version": it would let someone who broke in destroy the history within a day.
+2. Make two application keys, both limited to that bucket:
+   - for the server: `listBuckets`, `listFiles`, `readFiles`, `writeFiles`, and **not** `deleteFiles`, so it can hide files but never delete them;
+   - for the PC: read and write, which may delete. It never goes to the server.
+
+   The web page only offers "Read and Write", which includes deleting; make the server's key with the [b2 command-line tool](https://www.backblaze.com/docs/cloud-storage-command-line-tools): `b2 key create --bucket <bucket> hubnisio-server listBuckets,listFiles,readFiles,writeFiles`.
+3. Put `restic-password` (long and random) and `s3-credentials` (the server's key) in `secrets/backup/`:
+   ```ini
+   [default]
+   aws_access_key_id = <keyID>
+   aws_secret_access_key = <applicationKey>
+   ```
+4. Set `HUBNISIO_BACKUP_REPOSITORY=s3:https://<the bucket's endpoint>/<bucket>` in `.env.prod`, bring the stack up, and then create the repository and take the first backup:
+   ```bash
+   docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps backup init
+   docker compose --env-file .env.prod -f compose.prod.yaml run --rm backup now
+   ```
+
+To try it without an account, set `HUBNISIO_BACKUP_REPOSITORY=/repo`, which keeps the repository in a volume on the same machine.
+
+### Prune, from the PC
+
+About once a month, with the PC's key in a folder of its own (with `restic-password` beside it):
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps -v /path/to/prune-secrets:/run/secrets/backup:ro backup prune
+```
+
+Look at what `… backup restic snapshots` lists first: a snapshot you didn't expect means someone else has been writing. Removed files stay recoverable in B2 for 90 days. Now and then, `… backup restic check --read-data-subset=10%` reads part of the repository back.
+
+### Restore into an empty stack
+
+On a machine with this repository, `.env.prod` (the same `POSTGRES_USER`) and `secrets/` back in place:
+
+```bash
+docker compose --env-file .env.prod -f compose.prod.yaml up -d db
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps -e PGUSER=<POSTGRES_USER> -e PGPASSWORD=<POSTGRES_PASSWORD> backup restore
+docker compose --env-file .env.prod -f compose.prod.yaml run --rm --no-deps -e PGUSER=<POSTGRES_USER> -e PGPASSWORD=<POSTGRES_PASSWORD> backup counts
+docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+docker compose --env-file .env.prod -f compose.prod.yaml exec api python -m hubnisio.cli check-secrets
+```
+
+`restore` takes the latest backup, or a snapshot ID after it, and refuses a database that isn't empty. `counts` prints rows per table, to compare with the source (`core.backups` is one short: a backup is recorded after its dump is taken). `up` then recreates the database logins, and `check-secrets` decrypts every stored provider secret. Run `ai-login` again for members who use the AI.
 
 ## On the iPhone
 

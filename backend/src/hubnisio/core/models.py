@@ -199,6 +199,20 @@ class AlertKind(enum.StrEnum):
     BUDGET_OVER = "budget_over"  # a budget overspent this month
     SYNC_FAILING = "sync_failing"  # a bank or Garmin connection failing for a day
     KEY_LAPSING = "key_lapsing"  # the Garmin key lapses within two weeks
+    BACKUP_STALE = "backup_stale"  # no good backup for two days, to household owners
+
+
+class Backup(Base):
+    """One snapshot the nightly backup stored (backup/backup.sh writes it)."""
+
+    __tablename__ = "backups"
+    __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=func.uuidv7())
+    finished_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    snapshot_id: Mapped[str] = mapped_column(String(64))
 
 
 # One type, shared by the tables below.

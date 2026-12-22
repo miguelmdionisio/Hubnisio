@@ -22,7 +22,7 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: docker
-    directories: [/frontend, /db]
+    directories: [/frontend, /db, /backup]
     schedule:
       interval: weekly
   - package-ecosystem: gomod

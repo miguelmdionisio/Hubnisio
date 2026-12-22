@@ -20,6 +20,10 @@ class Settings(BaseSettings):
     # Given only to the migrations' service: the password `cli app-login` sets on the login the
     # API and worker use (database_url names it there).
     app_db_password: SecretStr | None = None
+    # Likewise for the backup's login (backup/backup.sh).
+    backup_db_password: SecretStr | None = None
+    # Set where backups run (the production stack): alert when the last one is too old.
+    backups_expected: bool = False
 
     # In development only: the user a request without a session acts as (see core/auth.py).
     dev_user_email: str | None = None

@@ -702,7 +702,7 @@ export type AgePoint = {
  *
  * What a push alert is about (M9 P6). Each can be turned off per member.
  */
-export type AlertKind = 'bill_due' | 'budget_over' | 'sync_failing' | 'key_lapsing';
+export type AlertKind = 'bill_due' | 'budget_over' | 'sync_failing' | 'key_lapsing' | 'backup_stale';
 
 /**
  * AlertSetting

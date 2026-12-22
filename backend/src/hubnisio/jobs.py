@@ -11,6 +11,7 @@ from procrastinate import builtin_tasks
 from procrastinate.job_context import JobContext
 from psycopg_pool import AsyncConnectionPool
 
+from hubnisio.core import backups
 from hubnisio.core.settings import get_settings
 from hubnisio.finance import tasks as finance_tasks
 from hubnisio.health import tasks as health_tasks
@@ -29,6 +30,7 @@ app = procrastinate.App(
         kwargs={"options": "-c search_path=procrastinate"},
     ),
 )
+app.add_tasks_from(backups.blueprint, namespace="core")
 app.add_tasks_from(finance_tasks.blueprint, namespace="finance")
 app.add_tasks_from(health_tasks.blueprint, namespace="health")
 

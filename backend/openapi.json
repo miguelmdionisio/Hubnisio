@@ -5013,7 +5013,8 @@
           "bill_due",
           "budget_over",
           "sync_failing",
-          "key_lapsing"
+          "key_lapsing",
+          "backup_stale"
         ],
         "title": "AlertKind",
         "description": "What a push alert is about (M9 P6). Each can be turned off per member."
