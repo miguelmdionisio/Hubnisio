@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
-from hubnisio.core.auth import Principal
+from hubnisio.core.auth import Principal, require_recent_passkey
 from hubnisio.core.crypto import SecretBox, get_secret_box
 from hubnisio.core.settings import get_settings
 from hubnisio.finance import linking, schemas, tasks
@@ -115,7 +115,12 @@ async def list_banks(
     return result
 
 
-@router.post("/connections", status_code=status.HTTP_201_CREATED, operation_id="startConnection")
+@router.post(
+    "/connections",
+    status_code=status.HTTP_201_CREATED,
+    operation_id="startConnection",
+    dependencies=[Depends(require_recent_passkey)],
+)
 async def start_connection(
     body: schemas.StartConnection,
     session: DbSession,
@@ -300,6 +305,7 @@ async def update_account(
     status_code=status.HTTP_204_NO_CONTENT,
     operation_id="deleteAccount",
     responses={status.HTTP_409_CONFLICT: {"model": schemas.AccountDeleteBlocked}},
+    dependencies=[Depends(require_recent_passkey)],
 )
 async def delete_account(
     account_id: uuid.UUID,

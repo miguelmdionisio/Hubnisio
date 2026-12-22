@@ -10,14 +10,15 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core import push
-from hubnisio.core.auth import Principal, get_principal
+from hubnisio.core.auth import Principal, get_login_session, get_principal
 from hubnisio.core.db import get_session
-from hubnisio.core.models import AlertKind, AlertPreference, PushSubscription
+from hubnisio.core.models import AlertKind, AlertPreference, LoginSession, PushSubscription
 
 router = APIRouter(prefix="/push", tags=["core"])
 
 DbSession = Annotated[AsyncSession, Depends(get_session)]
 CurrentPrincipal = Annotated[Principal, Depends(get_principal)]
+CurrentLogin = Annotated[LoginSession | None, Depends(get_login_session)]
 
 
 class AlertSetting(BaseModel):
@@ -82,7 +83,7 @@ async def get_push_settings(session: DbSession, principal: CurrentPrincipal) -> 
 
 @router.put("/subscriptions", operation_id="subscribePush", status_code=status.HTTP_204_NO_CONTENT)
 async def subscribe(
-    body: SubscriptionIn, session: DbSession, principal: CurrentPrincipal
+    body: SubscriptionIn, session: DbSession, principal: CurrentPrincipal, login: CurrentLogin
 ) -> Response:
     """Remember this device for the member's alerts (again, if its keys changed)."""
     statement = insert(PushSubscription).values(
@@ -90,6 +91,7 @@ async def subscribe(
         endpoint=body.endpoint,
         p256dh=body.keys.p256dh,
         auth=body.keys.auth,
+        session_id=login.id if login else None,
     )
     await session.execute(
         statement.on_conflict_do_update(
@@ -98,6 +100,7 @@ async def subscribe(
                 "user_id": statement.excluded.user_id,
                 "p256dh": statement.excluded.p256dh,
                 "auth": statement.excluded.auth,
+                "session_id": statement.excluded.session_id,
             },
         )
     )

@@ -730,6 +730,22 @@ export type AlertSettingIn = {
 };
 
 /**
+ * Answer
+ */
+export type Answer = {
+    /**
+     * Challenge Id
+     */
+    challenge_id: string;
+    /**
+     * Credential
+     */
+    credential: {
+        [key: string]: unknown;
+    };
+};
+
+/**
  * ApplyToCounterparty
  *
  * Offered after a category is set by hand: make it the counterparty's default too.
@@ -1220,6 +1236,24 @@ export type CategoryUpdate = {
 };
 
 /**
+ * Ceremony
+ *
+ * What the browser needs for `navigator.credentials`, and the challenge's ID.
+ */
+export type Ceremony = {
+    /**
+     * Challenge Id
+     */
+    challenge_id: string;
+    /**
+     * Options
+     */
+    options: {
+        [key: string]: unknown;
+    };
+};
+
+/**
  * CompleteConnection
  */
 export type CompleteConnection = {
@@ -1496,6 +1530,32 @@ export type DebtOut = {
 };
 
 /**
+ * DeviceOut
+ */
+export type DeviceOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Device
+     */
+    device: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Last Seen At
+     */
+    last_seen_at: string;
+    /**
+     * Current
+     */
+    current: boolean;
+};
+
+/**
  * EasyEfficiency
  */
 export type EasyEfficiency = {
@@ -1526,6 +1586,36 @@ export type EasyEfficiencyPoint = {
      * Value
      */
     value: number;
+};
+
+/**
+ * EnrolFinish
+ */
+export type EnrolFinish = {
+    /**
+     * Challenge Id
+     */
+    challenge_id: string;
+    /**
+     * Credential
+     */
+    credential: {
+        [key: string]: unknown;
+    };
+    /**
+     * Token
+     */
+    token: string;
+};
+
+/**
+ * EnrolStart
+ */
+export type EnrolStart = {
+    /**
+     * Token
+     */
+    token: string;
 };
 
 /**
@@ -2102,6 +2192,24 @@ export type MarathonShape = {
 };
 
 /**
+ * Me
+ */
+export type Me = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Signed In
+     */
+    signed_in: boolean;
+};
+
+/**
  * ModelPoint
  */
 export type ModelPoint = {
@@ -2350,6 +2458,28 @@ export type OverallBudgetOut = {
  * What overspending a budget does to the next month (ADR-0007, "Budgets").
  */
 export type Overspend = 'forgive' | 'carry';
+
+/**
+ * PasskeyOut
+ */
+export type PasskeyOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Last Used At
+     */
+    last_used_at: string | null;
+};
 
 /**
  * Performance
@@ -4581,6 +4711,307 @@ export type GetHealthResponses = {
 };
 
 export type GetHealthResponse = GetHealthResponses[keyof GetHealthResponses];
+
+export type GetLoginOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/login/options';
+};
+
+export type GetLoginOptionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: Ceremony;
+};
+
+export type GetLoginOptionsResponse = GetLoginOptionsResponses[keyof GetLoginOptionsResponses];
+
+export type VerifyLoginData = {
+    body: Answer;
+    path?: never;
+    query?: never;
+    url: '/api/auth/login/verify';
+};
+
+export type VerifyLoginErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type VerifyLoginError = VerifyLoginErrors[keyof VerifyLoginErrors];
+
+export type VerifyLoginResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type VerifyLoginResponse = VerifyLoginResponses[keyof VerifyLoginResponses];
+
+export type GetEnrolOptionsData = {
+    body: EnrolStart;
+    path?: never;
+    query?: never;
+    url: '/api/auth/enrol/options';
+};
+
+export type GetEnrolOptionsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetEnrolOptionsError = GetEnrolOptionsErrors[keyof GetEnrolOptionsErrors];
+
+export type GetEnrolOptionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: Ceremony;
+};
+
+export type GetEnrolOptionsResponse = GetEnrolOptionsResponses[keyof GetEnrolOptionsResponses];
+
+export type VerifyEnrolData = {
+    body: EnrolFinish;
+    path?: never;
+    query?: never;
+    url: '/api/auth/enrol/verify';
+};
+
+export type VerifyEnrolErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type VerifyEnrolError = VerifyEnrolErrors[keyof VerifyEnrolErrors];
+
+export type VerifyEnrolResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type VerifyEnrolResponse = VerifyEnrolResponses[keyof VerifyEnrolResponses];
+
+export type LogoutData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/logout';
+};
+
+export type LogoutResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
+
+export type GetMeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/me';
+};
+
+export type GetMeResponses = {
+    /**
+     * Successful Response
+     */
+    200: Me;
+};
+
+export type GetMeResponse = GetMeResponses[keyof GetMeResponses];
+
+export type GetReauthOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/reauth/options';
+};
+
+export type GetReauthOptionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: Ceremony;
+};
+
+export type GetReauthOptionsResponse = GetReauthOptionsResponses[keyof GetReauthOptionsResponses];
+
+export type VerifyReauthData = {
+    body: Answer;
+    path?: never;
+    query?: never;
+    url: '/api/auth/reauth/verify';
+};
+
+export type VerifyReauthErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type VerifyReauthError = VerifyReauthErrors[keyof VerifyReauthErrors];
+
+export type VerifyReauthResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type VerifyReauthResponse = VerifyReauthResponses[keyof VerifyReauthResponses];
+
+export type GetPasskeyOptionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/passkeys/options';
+};
+
+export type GetPasskeyOptionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: Ceremony;
+};
+
+export type GetPasskeyOptionsResponse = GetPasskeyOptionsResponses[keyof GetPasskeyOptionsResponses];
+
+export type ListPasskeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/passkeys';
+};
+
+export type ListPasskeysResponses = {
+    /**
+     * Response Listpasskeys
+     *
+     * Successful Response
+     */
+    200: Array<PasskeyOut>;
+};
+
+export type ListPasskeysResponse = ListPasskeysResponses[keyof ListPasskeysResponses];
+
+export type AddPasskeyData = {
+    body: Answer;
+    path?: never;
+    query?: never;
+    url: '/api/auth/passkeys';
+};
+
+export type AddPasskeyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AddPasskeyError = AddPasskeyErrors[keyof AddPasskeyErrors];
+
+export type AddPasskeyResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type AddPasskeyResponse = AddPasskeyResponses[keyof AddPasskeyResponses];
+
+export type RemovePasskeyData = {
+    body?: never;
+    path: {
+        /**
+         * Passkey Id
+         */
+        passkey_id: string;
+    };
+    query?: never;
+    url: '/api/auth/passkeys/{passkey_id}';
+};
+
+export type RemovePasskeyErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RemovePasskeyError = RemovePasskeyErrors[keyof RemovePasskeyErrors];
+
+export type RemovePasskeyResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemovePasskeyResponse = RemovePasskeyResponses[keyof RemovePasskeyResponses];
+
+export type ListDevicesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/auth/sessions';
+};
+
+export type ListDevicesResponses = {
+    /**
+     * Response Listdevices
+     *
+     * Successful Response
+     */
+    200: Array<DeviceOut>;
+};
+
+export type ListDevicesResponse = ListDevicesResponses[keyof ListDevicesResponses];
+
+export type RemoveDeviceData = {
+    body?: never;
+    path: {
+        /**
+         * Session Id
+         */
+        session_id: string;
+    };
+    query?: never;
+    url: '/api/auth/sessions/{session_id}';
+};
+
+export type RemoveDeviceErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RemoveDeviceError = RemoveDeviceErrors[keyof RemoveDeviceErrors];
+
+export type RemoveDeviceResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemoveDeviceResponse = RemoveDeviceResponses[keyof RemoveDeviceResponses];
 
 export type GetPushSettingsData = {
     body?: never;

@@ -30,7 +30,7 @@ First time only:
    ```bash
    docker compose up --build
    ```
-6. In another terminal, create your user and household. The API acts as this user until passkey login exists.
+6. In another terminal, create your user and household. In development the API acts as this user when nobody is signed in.
    ```bash
    docker compose run --rm api python -m hubnisio.cli bootstrap --email you@example.com --name "Your Name"
    ```
@@ -41,9 +41,26 @@ After that, `docker compose up` starts everything.
   to https URLs), so the browser warns the first time: accept it once, before linking a bank.
 - API docs: http://localhost:8000/docs
 
+## Signing in
+
+The hub signs you in with a passkey (Face ID, fingerprint or PIN): there is no password. In development nothing changes, since a request without a session still acts as `HUBNISIO_DEV_USER_EMAIL`; any other environment refuses to start with it set, and asks for the passkey.
+
+Make your first passkey, or get back in after losing a device, with a one-time link that lasts 15 minutes:
+
+```bash
+docker compose exec api python -m hubnisio.cli enrol-link --email you@example.com
+```
+
+Add `--reset` for a lost device: it removes all your passkeys, signs every device out and stops their notifications before making the link.
+
+- Passkeys belong to one hostname, the one in `HUBNISIO_PUBLIC_ORIGIN` (default `https://localhost:5173`): those made on `localhost` don't work on another name, so enrol again there.
+- A device is signed out after 7 days unused, and after 30 days in any case.
+- The **Security** page lists your passkeys and signed-in devices. Changing them, linking a bank and deleting an account ask for the passkey again.
+- A new sign-in or passkey sends a notification to your devices, and sign-ins, failures and passkey changes are kept in `core.audit_log`.
+
 ## On the iPhone
 
-The hub opens on the phone as an installed web app (M9, [plan](docs/design/m9-iphone.md)), through [Tailscale](https://tailscale.com), only while the PC and the stack run. Nothing is public: the tailnet holds only your own devices, and nobody else may join it while the hub logs everyone in as the dev user.
+The hub opens on the phone as an installed web app (M9, [plan](docs/design/m9-iphone.md)), through [Tailscale](https://tailscale.com), only while the PC and the stack run. Nothing is public: the tailnet holds only your own devices, and nobody else may join it while the development stack logs everyone in as the dev user.
 
 First time only:
 

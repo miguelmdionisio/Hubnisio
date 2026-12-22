@@ -7,6 +7,8 @@ import {
 import { AppShell } from './components/app-shell';
 import { errorMessage } from './lib/errors';
 import { viewTransitionTypes } from './lib/transitions';
+import { EnrolPage } from './routes/auth/enrol';
+import { LoginPage, validateLoginSearch } from './routes/auth/login';
 import { AccountsPage } from './routes/finance/accounts';
 import { BudgetsPage, validateBudgetSearch } from './routes/finance/budgets';
 import { CallbackPage, validateCallbackSearch } from './routes/finance/callback';
@@ -39,6 +41,7 @@ import { validateTrainingSearch } from './routes/health/training/search';
 import { TrainingPage } from './routes/health/training/training';
 import { HomePage } from './routes/home';
 import { NotificationsPage } from './routes/settings/notifications';
+import { SecurityPage } from './routes/settings/security';
 
 const rootRoute = createRootRoute({
   component: AppShell,
@@ -165,6 +168,19 @@ const routeTree = rootRoute.addChildren([
     path: '/settings/notifications',
     component: NotificationsPage,
   }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings/security',
+    component: SecurityPage,
+  }),
+  // Passkey login (M5): these two stand outside the app's shell.
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/login',
+    validateSearch: validateLoginSearch,
+    component: LoginPage,
+  }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/enrol', component: EnrolPage }),
   // Where the bank sends the browser back after authorization (Enable Banking redirect URL).
   createRoute({
     getParentRoute: () => rootRoute,

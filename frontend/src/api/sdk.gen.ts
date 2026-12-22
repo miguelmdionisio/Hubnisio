@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ApproveSuggestionsData, ApproveSuggestionsErrors, ApproveSuggestionsResponses, CompleteConnectionData, CompleteConnectionErrors, CompleteConnectionResponses, CreateCategoryData, CreateCategoryErrors, CreateCategoryResponses, CreateCounterpartyData, CreateCounterpartyErrors, CreateCounterpartyResponses, CreateRuleData, CreateRuleErrors, CreateRuleResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, DeleteBudgetData, DeleteBudgetErrors, DeleteBudgetResponses, DeleteCategoryData, DeleteCategoryErrors, DeleteCategoryResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteOverallBudgetData, DeleteOverallBudgetResponses, DeleteRuleData, DeleteRuleErrors, DeleteRuleResponses, DownloadActivityFileData, DownloadActivityFileErrors, DownloadActivityFileResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBodyData, GetBodyErrors, GetBodyResponses, GetCashFlowData, GetCashFlowErrors, GetCashFlowResponses, GetHealthConnectionData, GetHealthConnectionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetInvestmentReturnsData, GetInvestmentReturnsErrors, GetInvestmentReturnsResponses, GetInvestmentsData, GetInvestmentsErrors, GetInvestmentsResponses, GetNetWorthData, GetNetWorthErrors, GetNetWorthResponses, GetPerformanceData, GetPerformanceErrors, GetPerformanceResponses, GetPushSettingsData, GetPushSettingsResponses, GetRecoveryData, GetRecoveryErrors, GetRecoveryResponses, GetSleepNightData, GetSleepNightErrors, GetSleepNightResponses, GetSleepTrendsData, GetSleepTrendsErrors, GetSleepTrendsResponses, GetSpendingData, GetSpendingErrors, GetSpendingMonthData, GetSpendingMonthErrors, GetSpendingMonthResponses, GetSpendingResponses, GetTodayData, GetTodayResponses, GetTrainingData, GetTrainingErrors, GetTrainingResponses, LinkTransferData, LinkTransferErrors, LinkTransferResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivitiesData, ListActivitiesErrors, ListActivitiesResponses, ListBanksData, ListBanksErrors, ListBanksResponses, ListBudgetsData, ListBudgetsErrors, ListBudgetsResponses, ListCategoriesData, ListCategoriesResponses, ListConnectionsData, ListConnectionsResponses, ListCounterpartiesData, ListCounterpartiesErrors, ListCounterpartiesResponses, ListRecurringData, ListRecurringErrors, ListRecurringResponses, ListRulesData, ListRulesResponses, ListTransactionsData, ListTransactionsErrors, ListTransactionsResponses, ListUpcomingPaymentsData, ListUpcomingPaymentsErrors, ListUpcomingPaymentsResponses, MergeCounterpartyData, MergeCounterpartyErrors, MergeCounterpartyResponses, PreviewRuleData, PreviewRuleErrors, PreviewRuleResponses, ReorderRulesData, ReorderRulesErrors, ReorderRulesResponses, RunRulesData, RunRulesResponses, SendTestPushData, SendTestPushResponses, SetAlertData, SetAlertErrors, SetAlertResponses, SetBudgetData, SetBudgetErrors, SetBudgetResponses, SetOverallBudgetData, SetOverallBudgetErrors, SetOverallBudgetResponses, StartConnectionData, StartConnectionErrors, StartConnectionResponses, SubscribePushData, SubscribePushErrors, SubscribePushResponses, SyncConnectionData, SyncConnectionErrors, SyncConnectionResponses, SyncHealthData, SyncHealthResponses, UnlinkTransferData, UnlinkTransferErrors, UnlinkTransferResponses, UnsubscribePushData, UnsubscribePushErrors, UnsubscribePushResponses, UpdateAccountData, UpdateAccountErrors, UpdateAccountResponses, UpdateCategoryData, UpdateCategoryErrors, UpdateCategoryResponses, UpdateCounterpartyData, UpdateCounterpartyErrors, UpdateCounterpartyResponses, UpdateRecurringData, UpdateRecurringErrors, UpdateRecurringResponses, UpdateRuleData, UpdateRuleErrors, UpdateRuleResponses, UpdateTransactionData, UpdateTransactionErrors, UpdateTransactionResponses } from './types.gen';
+import type { AddPasskeyData, AddPasskeyErrors, AddPasskeyResponses, ApproveSuggestionsData, ApproveSuggestionsErrors, ApproveSuggestionsResponses, CompleteConnectionData, CompleteConnectionErrors, CompleteConnectionResponses, CreateCategoryData, CreateCategoryErrors, CreateCategoryResponses, CreateCounterpartyData, CreateCounterpartyErrors, CreateCounterpartyResponses, CreateRuleData, CreateRuleErrors, CreateRuleResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, DeleteBudgetData, DeleteBudgetErrors, DeleteBudgetResponses, DeleteCategoryData, DeleteCategoryErrors, DeleteCategoryResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteOverallBudgetData, DeleteOverallBudgetResponses, DeleteRuleData, DeleteRuleErrors, DeleteRuleResponses, DownloadActivityFileData, DownloadActivityFileErrors, DownloadActivityFileResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBodyData, GetBodyErrors, GetBodyResponses, GetCashFlowData, GetCashFlowErrors, GetCashFlowResponses, GetEnrolOptionsData, GetEnrolOptionsErrors, GetEnrolOptionsResponses, GetHealthConnectionData, GetHealthConnectionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetInvestmentReturnsData, GetInvestmentReturnsErrors, GetInvestmentReturnsResponses, GetInvestmentsData, GetInvestmentsErrors, GetInvestmentsResponses, GetLoginOptionsData, GetLoginOptionsResponses, GetMeData, GetMeResponses, GetNetWorthData, GetNetWorthErrors, GetNetWorthResponses, GetPasskeyOptionsData, GetPasskeyOptionsResponses, GetPerformanceData, GetPerformanceErrors, GetPerformanceResponses, GetPushSettingsData, GetPushSettingsResponses, GetReauthOptionsData, GetReauthOptionsResponses, GetRecoveryData, GetRecoveryErrors, GetRecoveryResponses, GetSleepNightData, GetSleepNightErrors, GetSleepNightResponses, GetSleepTrendsData, GetSleepTrendsErrors, GetSleepTrendsResponses, GetSpendingData, GetSpendingErrors, GetSpendingMonthData, GetSpendingMonthErrors, GetSpendingMonthResponses, GetSpendingResponses, GetTodayData, GetTodayResponses, GetTrainingData, GetTrainingErrors, GetTrainingResponses, LinkTransferData, LinkTransferErrors, LinkTransferResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivitiesData, ListActivitiesErrors, ListActivitiesResponses, ListBanksData, ListBanksErrors, ListBanksResponses, ListBudgetsData, ListBudgetsErrors, ListBudgetsResponses, ListCategoriesData, ListCategoriesResponses, ListConnectionsData, ListConnectionsResponses, ListCounterpartiesData, ListCounterpartiesErrors, ListCounterpartiesResponses, ListDevicesData, ListDevicesResponses, ListPasskeysData, ListPasskeysResponses, ListRecurringData, ListRecurringErrors, ListRecurringResponses, ListRulesData, ListRulesResponses, ListTransactionsData, ListTransactionsErrors, ListTransactionsResponses, ListUpcomingPaymentsData, ListUpcomingPaymentsErrors, ListUpcomingPaymentsResponses, LogoutData, LogoutResponses, MergeCounterpartyData, MergeCounterpartyErrors, MergeCounterpartyResponses, PreviewRuleData, PreviewRuleErrors, PreviewRuleResponses, RemoveDeviceData, RemoveDeviceErrors, RemoveDeviceResponses, RemovePasskeyData, RemovePasskeyErrors, RemovePasskeyResponses, ReorderRulesData, ReorderRulesErrors, ReorderRulesResponses, RunRulesData, RunRulesResponses, SendTestPushData, SendTestPushResponses, SetAlertData, SetAlertErrors, SetAlertResponses, SetBudgetData, SetBudgetErrors, SetBudgetResponses, SetOverallBudgetData, SetOverallBudgetErrors, SetOverallBudgetResponses, StartConnectionData, StartConnectionErrors, StartConnectionResponses, SubscribePushData, SubscribePushErrors, SubscribePushResponses, SyncConnectionData, SyncConnectionErrors, SyncConnectionResponses, SyncHealthData, SyncHealthResponses, UnlinkTransferData, UnlinkTransferErrors, UnlinkTransferResponses, UnsubscribePushData, UnsubscribePushErrors, UnsubscribePushResponses, UpdateAccountData, UpdateAccountErrors, UpdateAccountResponses, UpdateCategoryData, UpdateCategoryErrors, UpdateCategoryResponses, UpdateCounterpartyData, UpdateCounterpartyErrors, UpdateCounterpartyResponses, UpdateRecurringData, UpdateRecurringErrors, UpdateRecurringResponses, UpdateRuleData, UpdateRuleErrors, UpdateRuleResponses, UpdateTransactionData, UpdateTransactionErrors, UpdateTransactionResponses, VerifyEnrolData, VerifyEnrolErrors, VerifyEnrolResponses, VerifyLoginData, VerifyLoginErrors, VerifyLoginResponses, VerifyReauthData, VerifyReauthErrors, VerifyReauthResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -22,6 +22,115 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
  * Health
  */
 export const getHealth = <ThrowOnError extends boolean = false>(options?: Options<GetHealthData, ThrowOnError>): RequestResult<GetHealthResponses, GetHealthErrors, ThrowOnError> => (options?.client ?? client).get<GetHealthResponses, GetHealthErrors, ThrowOnError>({ url: '/api/health', ...options });
+
+/**
+ * Login Options
+ */
+export const getLoginOptions = <ThrowOnError extends boolean = false>(options?: Options<GetLoginOptionsData, ThrowOnError>): RequestResult<GetLoginOptionsResponses, unknown, ThrowOnError> => (options?.client ?? client).post<GetLoginOptionsResponses, unknown, ThrowOnError>({ url: '/api/auth/login/options', ...options });
+
+/**
+ * Login Verify
+ */
+export const verifyLogin = <ThrowOnError extends boolean = false>(options: Options<VerifyLoginData, ThrowOnError>): RequestResult<VerifyLoginResponses, VerifyLoginErrors, ThrowOnError> => (options.client ?? client).post<VerifyLoginResponses, VerifyLoginErrors, ThrowOnError>({
+    url: '/api/auth/login/verify',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Enrol Options
+ */
+export const getEnrolOptions = <ThrowOnError extends boolean = false>(options: Options<GetEnrolOptionsData, ThrowOnError>): RequestResult<GetEnrolOptionsResponses, GetEnrolOptionsErrors, ThrowOnError> => (options.client ?? client).post<GetEnrolOptionsResponses, GetEnrolOptionsErrors, ThrowOnError>({
+    url: '/api/auth/enrol/options',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Enrol Verify
+ *
+ * Add the passkey, use up the link and sign this device in.
+ */
+export const verifyEnrol = <ThrowOnError extends boolean = false>(options: Options<VerifyEnrolData, ThrowOnError>): RequestResult<VerifyEnrolResponses, VerifyEnrolErrors, ThrowOnError> => (options.client ?? client).post<VerifyEnrolResponses, VerifyEnrolErrors, ThrowOnError>({
+    url: '/api/auth/enrol/verify',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Logout
+ */
+export const logout = <ThrowOnError extends boolean = false>(options?: Options<LogoutData, ThrowOnError>): RequestResult<LogoutResponses, unknown, ThrowOnError> => (options?.client ?? client).post<LogoutResponses, unknown, ThrowOnError>({ url: '/api/auth/logout', ...options });
+
+/**
+ * Me
+ */
+export const getMe = <ThrowOnError extends boolean = false>(options?: Options<GetMeData, ThrowOnError>): RequestResult<GetMeResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetMeResponses, unknown, ThrowOnError>({ url: '/api/auth/me', ...options });
+
+/**
+ * Reauth Options
+ */
+export const getReauthOptions = <ThrowOnError extends boolean = false>(options?: Options<GetReauthOptionsData, ThrowOnError>): RequestResult<GetReauthOptionsResponses, unknown, ThrowOnError> => (options?.client ?? client).post<GetReauthOptionsResponses, unknown, ThrowOnError>({ url: '/api/auth/reauth/options', ...options });
+
+/**
+ * Reauth Verify
+ */
+export const verifyReauth = <ThrowOnError extends boolean = false>(options: Options<VerifyReauthData, ThrowOnError>): RequestResult<VerifyReauthResponses, VerifyReauthErrors, ThrowOnError> => (options.client ?? client).post<VerifyReauthResponses, VerifyReauthErrors, ThrowOnError>({
+    url: '/api/auth/reauth/verify',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Passkey Options
+ */
+export const getPasskeyOptions = <ThrowOnError extends boolean = false>(options?: Options<GetPasskeyOptionsData, ThrowOnError>): RequestResult<GetPasskeyOptionsResponses, unknown, ThrowOnError> => (options?.client ?? client).post<GetPasskeyOptionsResponses, unknown, ThrowOnError>({ url: '/api/auth/passkeys/options', ...options });
+
+/**
+ * List Passkeys
+ */
+export const listPasskeys = <ThrowOnError extends boolean = false>(options?: Options<ListPasskeysData, ThrowOnError>): RequestResult<ListPasskeysResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListPasskeysResponses, unknown, ThrowOnError>({ url: '/api/auth/passkeys', ...options });
+
+/**
+ * Add Passkey
+ */
+export const addPasskey = <ThrowOnError extends boolean = false>(options: Options<AddPasskeyData, ThrowOnError>): RequestResult<AddPasskeyResponses, AddPasskeyErrors, ThrowOnError> => (options.client ?? client).post<AddPasskeyResponses, AddPasskeyErrors, ThrowOnError>({
+    url: '/api/auth/passkeys',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove Passkey
+ *
+ * Remove a passkey and sign out the devices it signed in. The last one stays.
+ */
+export const removePasskey = <ThrowOnError extends boolean = false>(options: Options<RemovePasskeyData, ThrowOnError>): RequestResult<RemovePasskeyResponses, RemovePasskeyErrors, ThrowOnError> => (options.client ?? client).delete<RemovePasskeyResponses, RemovePasskeyErrors, ThrowOnError>({ url: '/api/auth/passkeys/{passkey_id}', ...options });
+
+/**
+ * List Devices
+ */
+export const listDevices = <ThrowOnError extends boolean = false>(options?: Options<ListDevicesData, ThrowOnError>): RequestResult<ListDevicesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListDevicesResponses, unknown, ThrowOnError>({ url: '/api/auth/sessions', ...options });
+
+/**
+ * Remove Device
+ */
+export const removeDevice = <ThrowOnError extends boolean = false>(options: Options<RemoveDeviceData, ThrowOnError>): RequestResult<RemoveDeviceResponses, RemoveDeviceErrors, ThrowOnError> => (options.client ?? client).delete<RemoveDeviceResponses, RemoveDeviceErrors, ThrowOnError>({ url: '/api/auth/sessions/{session_id}', ...options });
 
 /**
  * Get Push Settings

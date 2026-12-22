@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import { Bell, Check, ChevronRight, type LucideIcon, Palette, Search } from 'lucide-react';
+import { Bell, Check, ChevronRight, type LucideIcon, Palette, Search, Shield } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { DomainMark, PageHeader } from '@/components/app-shell';
 import { DOMAINS, type Domain } from '@/components/domains';
@@ -73,6 +73,13 @@ export function DomainMore({ domain }: { domain: Domain }) {
             <Link to="/settings/notifications" className={`${rowClass} hover:bg-surface-2`}>
               <Chip icon={Bell} />
               Notifications
+              <ChevronRight className="size-4 text-faint" aria-hidden />
+            </Link>
+          </li>
+          <li>
+            <Link to="/settings/security" className={`${rowClass} hover:bg-surface-2`}>
+              <Chip icon={Shield} />
+              Security
               <ChevronRight className="size-4 text-faint" aria-hidden />
             </Link>
           </li>

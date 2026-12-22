@@ -8,7 +8,7 @@ import secrets
 import sys
 import uuid
 from collections.abc import Callable
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import LiteralString
 
@@ -17,14 +17,25 @@ import psycopg
 from psycopg import sql
 from psycopg.rows import TupleRow
 from pydantic import ValidationError
-from sqlalchemy import exists, func, select, text
+from sqlalchemy import delete, exists, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hubnisio.core import push
+from hubnisio.core import push, sessions
 from hubnisio.core.auth import Principal
+from hubnisio.core.auth_api import ENROLMENT_TTL
 from hubnisio.core.db import get_engine, get_sessionmaker
-from hubnisio.core.models import AiLogin, Household, HouseholdMember, HouseholdRole, User
+from hubnisio.core.models import (
+    AiLogin,
+    EnrolmentLink,
+    Household,
+    HouseholdMember,
+    HouseholdRole,
+    LoginSession,
+    Passkey,
+    PushSubscription,
+    User,
+)
 from hubnisio.core.settings import get_settings
 from hubnisio.finance import tasks
 from hubnisio.finance.categorize.run import run_all
@@ -341,6 +352,46 @@ async def garmin_link(
     return 0
 
 
+async def enrol_link(email: str, *, reset: bool) -> int:
+    """Print a one-time link that adds a passkey for a member: the first one, and the way back
+    in after losing a device. `reset` first removes every passkey and signs every device out."""
+    email = email.strip().lower()
+    user_id = await _member_id(email)
+    if user_id is None:
+        print(f"No household member has the email {email}.", file=sys.stderr)
+        return 1
+    token = sessions.new_token()
+    async with get_sessionmaker()() as session, session.begin():
+        if reset:
+            await session.execute(
+                delete(PushSubscription).where(PushSubscription.user_id == user_id)
+            )
+            await session.execute(delete(LoginSession).where(LoginSession.user_id == user_id))
+            await session.execute(delete(Passkey).where(Passkey.user_id == user_id))
+        # A new link replaces the member's earlier one.
+        await session.execute(delete(EnrolmentLink).where(EnrolmentLink.user_id == user_id))
+        session.add(
+            EnrolmentLink(
+                user_id=user_id,
+                token_hash=sessions.hash_token(token),
+                expires_at=datetime.now(UTC) + ENROLMENT_TTL,
+            )
+        )
+        await sessions.record(
+            session,
+            "enrolment_link",
+            client="cli",
+            user_id=user_id,
+            detail="passkeys and devices removed" if reset else "",
+        )
+    if reset:
+        print(f"Removed every passkey of {email} and signed their devices out.")
+    minutes = int(ENROLMENT_TTL.total_seconds() // 60)
+    print(f"Open this on the device to enrol, within {minutes} minutes. It works once:")
+    print(f"{get_settings().public_origin}/enrol#{token}")
+    return 0
+
+
 async def _garmin_connections(email: str | None) -> list[tuple[uuid.UUID, uuid.UUID]] | None:
     """The active Garmin connections (ID, member), of one member or all; None: none found."""
     user_id = None
@@ -548,6 +599,8 @@ async def _run(args: argparse.Namespace) -> int:
         match args.command:
             case "bootstrap":
                 return await bootstrap(args.email, args.name, args.household)
+            case "enrol-link":
+                return await enrol_link(args.email, reset=args.reset)
             case "ai-login":
                 return await ai_login(args.email, revoke=args.revoke)
             case "t212-link":
@@ -593,6 +646,16 @@ def main(argv: list[str] | None = None) -> int:
     bootstrap_parser.add_argument("--email", required=True)
     bootstrap_parser.add_argument("--name", required=True, help="display name")
     bootstrap_parser.add_argument("--household", default="Home", help="household name")
+
+    enrol_parser = commands.add_parser(
+        "enrol-link", help="print a one-time link that adds a passkey for a member"
+    )
+    enrol_parser.add_argument("--email", required=True)
+    enrol_parser.add_argument(
+        "--reset",
+        action="store_true",
+        help="first remove the member's passkeys and sign their devices out (a lost device)",
+    )
 
     ai_login_parser = commands.add_parser(
         "ai-login", help="create a member's Postgres login for AI access, or revoke it"

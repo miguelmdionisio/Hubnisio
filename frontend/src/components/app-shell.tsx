@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { Check, ChevronDown, Ellipsis, Search, WifiOff } from 'lucide-react';
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Ellipsis, Search, Shield, WifiOff } from 'lucide-react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Toaster } from '@/components/ui/sonner';
+import { handleSignedOut } from '@/lib/auth';
 import { useHubUnreachable } from '@/lib/reachability';
 import { ThemeProvider } from '@/lib/theme';
 import { slideFor } from '@/lib/transitions';
@@ -13,12 +14,25 @@ import { DOMAINS, type Domain, domainForPath, FINANCE, HEALTH, navItems } from '
 import { EdgeSwipeBack } from './edge-swipe-back';
 import { HealthFreshness } from './health-freshness';
 import { PullToRefresh } from './pull-to-refresh';
+import { ReauthDialog } from './reauth-dialog';
 import { SearchProvider, useOpenSearch } from './search';
 import { Segmented } from './segmented';
 import { SyncFreshness } from './sync-freshness';
 import { ThemeSwitch } from './theme-switch';
 
+/** Pages shown before the member is known. */
+const SIGNED_OUT_PAGES = new Set(['/login', '/enrol']);
+
 export function AppShell() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  useSignInWhenRefused(pathname);
+  if (SIGNED_OUT_PAGES.has(pathname)) {
+    return (
+      <ThemeProvider>
+        <Outlet />
+      </ThemeProvider>
+    );
+  }
   return (
     <ThemeProvider>
       <ViewProvider>
@@ -28,6 +42,20 @@ export function AppShell() {
       </ViewProvider>
     </ThemeProvider>
   );
+}
+
+/** A 401 from any call: the session ended, so the data goes and the sign-in page comes. */
+function useSignInWhenRefused(pathname: string) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    handleSignedOut(() => {
+      if (SIGNED_OUT_PAGES.has(pathname)) return;
+      queryClient.clear();
+      void navigate({ to: '/login', search: { next: pathname }, replace: true });
+    });
+    return () => handleSignedOut(undefined);
+  }, [pathname, navigate, queryClient]);
 }
 
 /** Desktop: one sidebar (docs/design/navigation.md, B1). Below `md`: a tab bar at the bottom. */
@@ -57,6 +85,7 @@ function Shell() {
       <TabBar domain={domain} />
       <Unreachable />
       <PullToRefresh />
+      <ReauthDialog />
       <EdgeSwipeBack />
       <Toaster />
     </div>
@@ -143,6 +172,13 @@ function Sidebar({ domain }: { domain: Domain }) {
       </nav>
       <div className="mt-auto flex flex-col gap-1 pt-4">
         <ThemeSwitch className="mx-[5px] self-start" />
+        <Link
+          to="/settings/security"
+          className="flex items-center gap-2.5 rounded-lg px-[9px] py-[7px] transition-colors hover:text-sidebar-accent-foreground"
+        >
+          <Shield className="size-4" aria-hidden />
+          Security
+        </Link>
         <button
           type="button"
           onClick={openSearch}

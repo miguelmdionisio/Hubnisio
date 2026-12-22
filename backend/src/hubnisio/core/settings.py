@@ -17,8 +17,15 @@ class Settings(BaseSettings):
     # libpq form (postgresql://user:password@host:port/db); used as-is by the job queue.
     database_url: str
 
-    # The user the API acts as until passkey login exists (see core/auth.py).
+    # In development only: the user a request without a session acts as (see core/auth.py).
     dev_user_email: str | None = None
+
+    # The address the hub is opened at: passkeys belong to its hostname, and requests that
+    # change data must come from it (core/auth.py, core/security.py).
+    public_origin: str = "https://localhost:5173"
+    # A signed-in device is signed out after this long unused, and in any case after this long.
+    session_idle_days: int = 7
+    session_max_days: int = 30
 
     # Secret files. Compose mounts them under /run/secrets; the defaults suit running in backend/.
     # AES-GCM keys for provider secrets, one "v<n>:<base64 key>" per line (see core/crypto.py).

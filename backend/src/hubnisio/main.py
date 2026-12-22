@@ -3,11 +3,14 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
-from hubnisio.core.auth import check_auth_config
+from hubnisio.core.auth import check_auth_config, get_principal
+from hubnisio.core.auth_api import public_router as sign_in_router
+from hubnisio.core.auth_api import router as auth_router
 from hubnisio.core.push_api import router as push_router
 from hubnisio.core.routes import router as core_router
+from hubnisio.core.security import OriginCheck
 from hubnisio.core.settings import get_settings
 from hubnisio.finance.api import router as finance_router
 from hubnisio.finance.budgets_api import router as budgets_router
@@ -36,9 +39,14 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="Hubnisio", version="0.1.0", lifespan=lifespan)
-# Every router, by domain. A new one (e.g. health/sleep_api.py) is added here, nowhere else.
+app.add_middleware(OriginCheck)
+
+# Reachable without signing in: the health check, sign-in and enrolment. Nothing else.
+PUBLIC_ROUTERS = (core_router, sign_in_router)
+# Every other router, by domain: each needs a signed-in member, whatever its endpoints ask for.
+# A new one (e.g. health/sleep_api.py) is added here, nowhere else.
 ROUTERS = (
-    core_router,
+    auth_router,
     push_router,
     # Finance
     finance_router,
@@ -58,5 +66,7 @@ ROUTERS = (
     performance_router,
     today_router,
 )
-for router in ROUTERS:
+for router in PUBLIC_ROUTERS:
     app.include_router(router, prefix="/api")
+for router in ROUTERS:
+    app.include_router(router, prefix="/api", dependencies=[Depends(get_principal)])
