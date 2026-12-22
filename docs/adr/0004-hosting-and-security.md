@@ -1,6 +1,6 @@
 # ADR-0004: Hosting and security
 
-**Status:** Accepted
+**Status:** Accepted; "Where it runs" replaced by [ADR-0010](0010-oracle-free-server.md)
 **Date:** 2026-10-22
 **Deciders:** Miguel Dionísio
 

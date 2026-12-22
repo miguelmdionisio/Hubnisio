@@ -13,5 +13,6 @@ Each significant design decision gets a short record here: the context, the opti
 | [0007](0007-finance-domain-model.md) | Finance domain model | Accepted |
 | [0008](0008-investments.md) | Investments (Trading 212) | Accepted |
 | [0009](0009-health-garmin.md) | Health from Garmin | Accepted |
+| [0010](0010-oracle-free-server.md) | Host on an Oracle Cloud free server | Accepted |
 
 Statuses: **Proposed** (written, awaiting sign-off), **Accepted**, **Deprecated**, **Superseded by ADR-XXXX**.
