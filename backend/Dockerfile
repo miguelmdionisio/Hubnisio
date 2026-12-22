@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # One image for the API, the worker and the migrations. uv builds it and stays out of it.
-FROM python:3.14.11-slim@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76 AS base
+FROM python:3.15.3-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS base
 
 # The distribution's security fixes published since the base image was built.
 RUN apt-get update && apt-get -y upgrade && rm -rf /var/lib/apt/lists/*
