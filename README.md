@@ -11,6 +11,7 @@ A personal hub with one app per domain: finance first, fitness later. Self-hoste
 backend/    Python: FastAPI API + Procrastinate worker, SQLAlchemy, Alembic (uv project)
 frontend/   React + TypeScript SPA, Vite, TanStack Query/Router, Tailwind (pnpm project)
 compose.yaml  Development stack: Postgres, migrations, API, worker, frontend
+compose.prod.yaml  Production stack (the server's)
 ```
 
 ## Run it
@@ -57,6 +58,20 @@ Add `--reset` for a lost device: it removes all your passkeys, signs every devic
 - A device is signed out after 7 days unused, and after 30 days in any case.
 - The **Security** page lists your passkeys and signed-in devices. Changing them, linking a bank and deleting an account ask for the passkey again.
 - A new sign-in or passkey sends a notification to your devices, and sign-ins, failures and passkey changes are kept in `core.audit_log`.
+
+## Production stack
+
+`compose.prod.yaml` is what the server runs ([ADR-0010](docs/adr/0010-oracle-free-server.md)); it also runs on the PC beside the development one, with its own database. Only the web server (Caddy) has a port, on `127.0.0.1:8080`; put `tailscale serve --bg http://127.0.0.1:8080` in front for HTTPS. There is no development user: sign in with a passkey.
+
+1. Copy `.env.prod.example` to `.env.prod` and fill it in.
+2. Put the secrets in `secrets/` (or the folder `HUBNISIO_SECRETS_DIR` names): `enable-banking.pem`, `encryption-keys`, and the folders `ai`, `trading212`, `garmin`, `push`. On Linux the containers run as user 10001, which must be able to read them, and write `ai` and `push`.
+3. Start it:
+   ```bash
+   docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+   ```
+4. Create the user (`bootstrap`, as above, in the `api` service) and an `enrol-link`.
+
+The containers run as non-root with read-only filesystems, no capabilities and memory limits; Postgres has no way out to the internet. Safari sends the session cookie only over HTTPS, so try it locally in Chrome or Edge. CI builds the images for ARM and fails on a known high or critical vulnerability that has a fix, in them or in the locked dependencies.
 
 ## On the iPhone
 

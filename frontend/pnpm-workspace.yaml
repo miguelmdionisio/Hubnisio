@@ -1,0 +1,9 @@
+# Fixed versions of libraries our code generator pins to vulnerable ones (CI runs pnpm audit).
+overrides:
+  js-yaml@4: 4.3.2
+  cross-spawn@7: 7.1.1
+# The shadcn CLI needs zod 3, which has no fix. It only reads our own component list, on the
+# development machine, and never ships.
+auditConfig:
+  ignoreGhsas:
+    - GHSA-mrhx-c7xc-m3w5

@@ -16,15 +16,7 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <!-- Follows the theme and the page's ground (src/lib/theme.tsx). -->
     <meta name="theme-color" content="#0d0e13" />
-    <script>
-      // Dark unless this browser chose otherwise (src/lib/theme.tsx), before the first paint.
-      try {
-        const theme = localStorage.getItem('hubnisio.theme');
-        if (theme === 'light' || (theme === 'system' && !matchMedia('(prefers-color-scheme: dark)').matches)) {
-          document.documentElement.classList.remove('dark');
-        }
-      } catch {}
-    </script>
+    <script src="/theme.js"></script>
   </head>
   <body>
     <div id="root"></div>

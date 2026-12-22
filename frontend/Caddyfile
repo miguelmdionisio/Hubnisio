@@ -1,0 +1,50 @@
+# The production web server (M5 S2): the built app, and /api passed on to the API. Plain HTTP on
+# the machine's loopback only; `tailscale serve` adds HTTPS in front.
+{
+	admin off
+	auto_https off
+	persist_config off
+	servers {
+		# `tailscale serve` and Docker reach this from private addresses; believe what they say
+		# about the client, so sign-in limits count each device apart.
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
+}
+
+:8080 {
+	header {
+		# Scripts only from the hub itself. Styles may be inline (charts and menus set them), and
+		# Enable Banking serves the bank logos on the linking page.
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://enablebanking.com; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		# Not no-referrer: browsers then send "Origin: null" on writes, which the API refuses.
+		Referrer-Policy same-origin
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		-Server
+		-Via
+		defer
+	}
+	request_body {
+		max_size 1MB
+	}
+	handle /api/* {
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle {
+		root * /srv
+		# Built files are named after their content; everything else is checked each time.
+		@built path /assets/*
+		header @built Cache-Control "public, max-age=31536000, immutable"
+		@other not path /assets/*
+		header @other Cache-Control no-cache
+		try_files {path} /index.html
+		file_server
+	}
+}

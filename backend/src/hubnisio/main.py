@@ -11,7 +11,7 @@ from hubnisio.core.auth_api import router as auth_router
 from hubnisio.core.push_api import router as push_router
 from hubnisio.core.routes import router as core_router
 from hubnisio.core.security import OriginCheck
-from hubnisio.core.settings import get_settings
+from hubnisio.core.settings import get_settings, is_development
 from hubnisio.finance.api import router as finance_router
 from hubnisio.finance.budgets_api import router as budgets_router
 from hubnisio.finance.insights_api import router as insights_router
@@ -38,7 +38,16 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         yield
 
 
-app = FastAPI(title="Hubnisio", version="0.1.0", lifespan=lifespan)
+# The API's docs pages are for development only.
+_docs = is_development()
+app = FastAPI(
+    title="Hubnisio",
+    version="0.1.0",
+    lifespan=lifespan,
+    docs_url="/docs" if _docs else None,
+    redoc_url="/redoc" if _docs else None,
+    openapi_url="/openapi.json" if _docs else None,
+)
 app.add_middleware(OriginCheck)
 
 # Reachable without signing in: the health check, sign-in and enrolment. Nothing else.

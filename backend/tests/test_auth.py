@@ -1,4 +1,7 @@
+import os
 import re
+import subprocess
+import sys
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
@@ -133,6 +136,22 @@ def api_routes() -> list[tuple[str, str]]:
         for method in context.methods or {"GET"}
         if context.path not in DOCS
     ]
+
+
+def test_the_docs_pages_are_off_outside_development() -> None:
+    code = "from hubnisio.main import app; print(app.docs_url, app.redoc_url, app.openapi_url)"
+    for environment, expected in (
+        ("production", "None None None"),
+        ("development", "/docs /redoc /openapi.json"),
+    ):
+        result = subprocess.run(  # noqa: S603  # our own interpreter and code
+            [sys.executable, "-c", code],
+            env={**os.environ, "HUBNISIO_ENVIRONMENT": environment},
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert result.stdout.strip() == expected
 
 
 def test_everything_served_is_under_api() -> None:

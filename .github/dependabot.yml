@@ -21,6 +21,14 @@ updates:
     directory: /backend
     schedule:
       interval: weekly
+  - package-ecosystem: docker
+    directories: [/frontend, /db]
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
+    directory: /frontend/caddy
+    schedule:
+      interval: weekly
   - package-ecosystem: docker-compose
     directory: /
     schedule:

@@ -1,0 +1,164 @@
+# Production stack (M5, ADR-0010). Settings come from .env.prod (copy .env.prod.example):
+#   docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
+# Only the web server has a port, on this machine's loopback; `tailscale serve` adds HTTPS.
+name: hubnisio-prod
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+  pids_limit: 200
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+x-backend: &backend
+  <<: *hardened
+  build: ./backend
+  image: hubnisio-backend:prod
+  environment:
+    HUBNISIO_ENVIRONMENT: production
+    HUBNISIO_DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:-hubnisio}
+    HUBNISIO_PUBLIC_ORIGIN: ${HUBNISIO_PUBLIC_ORIGIN:?set HUBNISIO_PUBLIC_ORIGIN in .env.prod}
+    HUBNISIO_ENABLE_BANKING_REDIRECT_URL: ${HUBNISIO_PUBLIC_ORIGIN}/finance/connections/callback
+    HUBNISIO_ENABLE_BANKING_APP_ID: ${HUBNISIO_ENABLE_BANKING_APP_ID:-}
+    HUBNISIO_ENABLE_BANKING_KEY_FILE: /run/secrets/enable_banking_key
+    HUBNISIO_ENCRYPTION_KEYS_FILE: /run/secrets/encryption_keys
+    HUBNISIO_AI_SECRETS_DIR: /run/secrets/ai
+    HUBNISIO_TRADING212_KEYS_DIR: /run/secrets/trading212
+    HUBNISIO_GARMIN_KEYS_DIR: /run/secrets/garmin
+    HUBNISIO_PUSH_KEYS_DIR: /run/secrets/push
+    HUBNISIO_PUSH_SUBJECT: ${HUBNISIO_PUSH_SUBJECT:-mailto:hubnisio@localhost}
+    HUBNISIO_ALERTS_TIME_ZONE: ${HUBNISIO_ALERTS_TIME_ZONE:-Europe/Lisbon}
+    HUBNISIO_AI_ENABLED: ${HUBNISIO_AI_ENABLED:-false}
+    PYTHONDONTWRITEBYTECODE: "1"
+  secrets:
+    - enable_banking_key
+    - encryption_keys
+
+services:
+  db:
+    <<: *hardened
+    build: ./db
+    image: hubnisio-db:prod
+    user: "70:70"
+    tmpfs: [/tmp, "/var/run/postgresql:uid=70,gid=70"]
+    mem_limit: 768m
+    shm_size: 128m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env.prod}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+      POSTGRES_DB: ${POSTGRES_DB:-hubnisio}
+    volumes:
+      - db-data:/var/lib/postgresql
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    secrets: []
+    mem_limit: 512m
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    # No access log: request lines carry searches and the bank's callback code.
+    command:
+      - uvicorn
+      - hubnisio.main:app
+      - --host=0.0.0.0
+      - --port=8000
+      - --proxy-headers
+      - --forwarded-allow-ips=*
+      - --no-access-log
+      - --no-server-header
+    mem_limit: 512m
+    volumes:
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/ai:/run/secrets/ai
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/trading212:/run/secrets/trading212:ro
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/garmin:/run/secrets/garmin:ro
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/push:/run/secrets/push
+    networks: [data, proxy, egress]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *backend
+    command: ["procrastinate", "--app=hubnisio.worker.app", "worker"]
+    mem_limit: 768m
+    volumes:
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/trading212:/run/secrets/trading212:ro
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/garmin:/run/secrets/garmin:ro
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/push:/run/secrets/push:ro
+    networks: [data, egress]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    <<: *hardened
+    build: ./frontend
+    image: hubnisio-web:prod
+    mem_limit: 128m
+    tmpfs: [/tmp, "/config:uid=1000,gid=1000", "/data:uid=1000,gid=1000"]
+    ports:
+      - "127.0.0.1:${HUBNISIO_PORT:-8080}:8080"
+    networks: [proxy, publish]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    depends_on:
+      api:
+        condition: service_healthy
+
+# data: Postgres and who talks to it, with no way out. proxy: the web server to the API.
+# publish: only so the web server's port can be published; it can't reach the internet through
+# it. egress: the banks, Trading 212, Garmin, prices and push.
+networks:
+  data:
+    internal: true
+  proxy:
+    internal: true
+  publish:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  egress:
+
+volumes:
+  db-data:
+
+# Mounted as files, never passed as environment variables (ADR-0004).
+secrets:
+  enable_banking_key:
+    file: ${HUBNISIO_SECRETS_DIR:-./secrets}/enable-banking.pem
+  encryption_keys:
+    file: ${HUBNISIO_SECRETS_DIR:-./secrets}/encryption-keys

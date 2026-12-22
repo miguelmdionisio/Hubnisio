@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  # New vulnerabilities are published against unchanged code too.
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -95,3 +98,47 @@ jobs:
       - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  audit:
+    name: Known vulnerabilities in dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv publishes no moving major tag, so pin the full version.
+      - uses: astral-sh/setup-uv@v10.3.2
+      - name: Audit the backend's locked packages
+        working-directory: backend
+        run: |
+          uv export --no-dev --no-emit-project --format requirements-txt -o /tmp/requirements.txt
+          uvx pip-audit@2.9.0 --disable-pip -r /tmp/requirements.txt
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Audit the frontend's locked packages
+        working-directory: frontend
+        run: pnpm audit --audit-level high
+
+  images:
+    name: Production images (ARM) and their scan
+    # The server is ARM, so the images are built on ARM.
+    runs-on: ubuntu-24.04-arm
+    env:
+      # Only so Compose can read the file; nothing is started.
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ci
+      HUBNISIO_PUBLIC_ORIGIN: http://localhost:8080
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose -f compose.prod.yaml build
+      - name: Fail on a high or critical vulnerability that has a fix
+        run: |
+          for image in hubnisio-backend:prod hubnisio-web:prod hubnisio-db:prod; do
+            echo "::group::$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c \
+              "docker:$image" --only-fixed --fail-on high
+            echo "::endgroup::"
+          done

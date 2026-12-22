@@ -60,6 +60,17 @@ class Settings(BaseSettings):
         return self.database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 
 
+class _Environment(BaseSettings):
+    model_config = Settings.model_config
+
+    environment: str = "development"
+
+
+def is_development() -> bool:
+    """Read on its own: the app is built at import, where no database may be configured."""
+    return _Environment().environment == "development"
+
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()  # pyright: ignore[reportCallIssue]  # filled from the environment
