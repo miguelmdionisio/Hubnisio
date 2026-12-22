@@ -129,6 +129,7 @@ jobs:
       # Only so Compose can read the file; nothing is started.
       POSTGRES_USER: ci
       POSTGRES_PASSWORD: ci
+      HUBNISIO_APP_DB_PASSWORD: ci
       HUBNISIO_PUBLIC_ORIGIN: http://localhost:8080
     steps:
       - uses: actions/checkout@v7

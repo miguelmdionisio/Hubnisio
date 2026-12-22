@@ -20,7 +20,7 @@ Needs Docker Desktop, plus uv for the one-time key generation.
 
 First time only:
 
-1. `cp .env.example .env`, then set a real `POSTGRES_PASSWORD`, your email as `HUBNISIO_DEV_USER_EMAIL`, and the Enable Banking application ID. The ID is the name of the `.pem` file the Control Panel gave you when you registered the application, without `.pem`.
+1. `cp .env.example .env`, then set a real `POSTGRES_PASSWORD` and `HUBNISIO_APP_DB_PASSWORD` (the role the API and worker log in as), your email as `HUBNISIO_DEV_USER_EMAIL`, and the Enable Banking application ID. The ID is the name of the `.pem` file the Control Panel gave you when you registered the application, without `.pem`.
 2. Put that private key file at `secrets/enable-banking.pem`.
 3. In the Enable Banking Control Panel, allow `https://localhost:5173/finance/connections/callback` as the application's redirect URL, and link your own accounts there. In restricted mode that list is only a whitelist: it doesn't give the hub access. The hub still asks each bank for your consent (Bank connections → Link a bank), and Enable Banking returns only the accounts on the list.
 4. Generate the key that encrypts provider secrets. Keep a copy of both files in your password manager; backups are useless without them.
@@ -70,6 +70,8 @@ Add `--reset` for a lost device: it removes all your passkeys, signs every devic
    docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
    ```
 4. Create the user (`bootstrap`, as above, in the `api` service) and an `enrol-link`.
+
+The API and worker log in to Postgres as `hubnisio_app`, which can change rows but not tables; migrations, and `ai-login` (which makes roles), run as the owner in the `migrate` service.
 
 The containers run as non-root with read-only filesystems, no capabilities and memory limits; Postgres has no way out to the internet. Safari sends the session cookie only over HTTPS, so try it locally in Chrome or Edge. CI builds the images for ARM and fails on a known high or critical vulnerability that has a fix, in them or in the locked dependencies.
 
@@ -130,7 +132,7 @@ Claude Code and Claude Desktop can read your data through the hub's MCP server (
    ```
 2. Create your login. The command prints its role name (`hub_ai_…`) and writes its connection string to `secrets/ai/<role>`.
    ```bash
-   docker compose exec api python -m hubnisio.cli ai-login --email you@example.com
+   docker compose run --rm migrate python -m hubnisio.cli ai-login --email you@example.com
    ```
 3. Register the server in Claude Code. Replace `/path/to/Hubnisio` with the folder you cloned into (on Windows, for example `C:/Users/you/projects/Hubnisio`) and `<role>` with your role name. Add `--scope user` to use it from any folder. In Git Bash, put `MSYS_NO_PATHCONV=1` in front, or it turns `/run/secrets/…` into a Windows path.
    ```bash

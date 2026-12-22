@@ -3,6 +3,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,9 @@ class Settings(BaseSettings):
     environment: str = "development"
     # libpq form (postgresql://user:password@host:port/db); used as-is by the job queue.
     database_url: str
+    # Given only to the migrations' service: the password `cli app-login` sets on the login the
+    # API and worker use (database_url names it there).
+    app_db_password: SecretStr | None = None
 
     # In development only: the user a request without a session acts as (see core/auth.py).
     dev_user_email: str | None = None

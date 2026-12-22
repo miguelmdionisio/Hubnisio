@@ -7,8 +7,9 @@ x-backend: &backend
   # Build (from cache, so it's quick) on every `up` and `run`: a stale image would run old
   # migrations, e.g. `docker compose run` before the first `up --build`.
   pull_policy: build
-  environment:
-    HUBNISIO_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-hubnisio}
+  environment: &backend-env
+    # The API and worker log in as a role that can change rows, not tables (migration 0023).
+    HUBNISIO_DATABASE_URL: postgresql://hubnisio_app:${HUBNISIO_APP_DB_PASSWORD:?set HUBNISIO_APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-hubnisio}
     HUBNISIO_DEV_USER_EMAIL: ${HUBNISIO_DEV_USER_EMAIL:?set HUBNISIO_DEV_USER_EMAIL in .env}
     # Where the hub is opened: passkeys belong to this hostname (README, "Signing in").
     HUBNISIO_PUBLIC_ORIGIN: ${HUBNISIO_PUBLIC_ORIGIN:-https://localhost:5173}
@@ -50,9 +51,16 @@ services:
       timeout: 3s
       retries: 10
 
+  # Runs as the owner: migrations, the app's login, and `cli ai-login`.
   migrate:
     <<: *backend
-    command: ["alembic", "upgrade", "head"]
+    command: ["sh", "-c", "alembic upgrade head && python -m hubnisio.cli app-login"]
+    environment:
+      <<: *backend-env
+      HUBNISIO_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-hubnisio}
+      HUBNISIO_APP_DB_PASSWORD: ${HUBNISIO_APP_DB_PASSWORD}
+    volumes:
+      - ./secrets/ai:/run/secrets/ai
     depends_on:
       db:
         condition: service_healthy

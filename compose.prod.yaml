@@ -20,9 +20,10 @@ x-backend: &backend
   <<: *hardened
   build: ./backend
   image: hubnisio-backend:prod
-  environment:
+  environment: &backend-env
     HUBNISIO_ENVIRONMENT: production
-    HUBNISIO_DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:-hubnisio}
+    # The API and worker log in as a role that can change rows, not tables (migration 0023).
+    HUBNISIO_DATABASE_URL: postgresql://hubnisio_app:${HUBNISIO_APP_DB_PASSWORD:?set HUBNISIO_APP_DB_PASSWORD in .env.prod}@db:5432/${POSTGRES_DB:-hubnisio}
     HUBNISIO_PUBLIC_ORIGIN: ${HUBNISIO_PUBLIC_ORIGIN:?set HUBNISIO_PUBLIC_ORIGIN in .env.prod}
     HUBNISIO_ENABLE_BANKING_REDIRECT_URL: ${HUBNISIO_PUBLIC_ORIGIN}/finance/connections/callback
     HUBNISIO_ENABLE_BANKING_APP_ID: ${HUBNISIO_ENABLE_BANKING_APP_ID:-}
@@ -62,11 +63,18 @@ services:
       timeout: 3s
       retries: 10
 
+  # Runs as the owner: migrations, the app's login, and `cli ai-login`.
   migrate:
     <<: *backend
     restart: "no"
-    command: ["alembic", "upgrade", "head"]
+    command: ["sh", "-c", "alembic upgrade head && python -m hubnisio.cli app-login"]
+    environment:
+      <<: *backend-env
+      HUBNISIO_DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@db:5432/${POSTGRES_DB:-hubnisio}
+      HUBNISIO_APP_DB_PASSWORD: ${HUBNISIO_APP_DB_PASSWORD}
     secrets: []
+    volumes:
+      - ${HUBNISIO_SECRETS_DIR:-./secrets}/ai:/run/secrets/ai
     mem_limit: 512m
     networks: [data]
     depends_on:

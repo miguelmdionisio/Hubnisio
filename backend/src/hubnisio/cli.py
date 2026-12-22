@@ -466,6 +466,48 @@ async def garmin_renormalize(email: str | None) -> int:
     return 0
 
 
+# The API's and worker's login, and the group migration 0023 grants to.
+APP_LOGIN, APP_GROUP = "hubnisio_app", "hub_app"
+
+
+async def app_login() -> int:
+    """Create the login the API and worker use, or set its password again (M5 S3). Run by the
+    migrations' service, as the owner; the password comes from HUBNISIO_APP_DB_PASSWORD."""
+    password = get_settings().app_db_password
+    if password is None or not password.get_secret_value():
+        print("HUBNISIO_APP_DB_PASSWORD is not set.", file=sys.stderr)
+        return 1
+    async with get_sessionmaker()() as session, session.begin():
+        driver = await _driver_connection(session)
+        role = sql.Identifier(APP_LOGIN)
+        exists_ = await session.scalar(
+            text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": APP_LOGIN}
+        )
+        if not exists_:
+            await driver.execute(sql.SQL("CREATE ROLE {}").format(role))
+        # Hashed here, so the password never reaches the server, or its logs, in the clear.
+        verifier = driver.pgconn.encrypt_password(
+            password.get_secret_value().encode(), APP_LOGIN.encode(), b"scram-sha-256"
+        )
+        await driver.execute(
+            sql.SQL(
+                "ALTER ROLE {} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION "
+                "NOBYPASSRLS PASSWORD {}"
+            ).format(role, sql.Literal(verifier.decode()))
+        )
+        await driver.execute(sql.SQL("GRANT {} TO {}").format(sql.Identifier(APP_GROUP), role))
+    print(f"The login {APP_LOGIN} is ready.")
+    return 0
+
+
+async def _creates_roles(session: AsyncSession) -> bool:
+    return bool(
+        await session.scalar(
+            text("SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname = current_user")
+        )
+    )
+
+
 AI_GROUP = "hub_ai"
 # Set on every AI login: read-only transactions and short statements by default. The grants
 # are what keep it out of everything but `analytics`; these only make the defaults safe.
@@ -487,6 +529,13 @@ async def ai_login(email: str, *, revoke: bool) -> int:
     email = email.strip().lower()
     settings = get_settings()
     async with get_sessionmaker()() as session, session.begin():
+        if not await _creates_roles(session):
+            print(
+                "ai-login makes database roles, so it runs as the owner: "
+                "docker compose run --rm migrate python -m hubnisio.cli ai-login …",
+                file=sys.stderr,
+            )
+            return 1
         user_id = await session.scalar(
             select(User.id).where(
                 User.email == email, exists().where(HouseholdMember.user_id == User.id)
@@ -601,6 +650,8 @@ async def _run(args: argparse.Namespace) -> int:
                 return await bootstrap(args.email, args.name, args.household)
             case "enrol-link":
                 return await enrol_link(args.email, reset=args.reset)
+            case "app-login":
+                return await app_login()
             case "ai-login":
                 return await ai_login(args.email, revoke=args.revoke)
             case "t212-link":
@@ -655,6 +706,10 @@ def main(argv: list[str] | None = None) -> int:
         "--reset",
         action="store_true",
         help="first remove the member's passkeys and sign their devices out (a lost device)",
+    )
+
+    commands.add_parser(
+        "app-login", help="create the database login of the API and worker (run as the owner)"
     )
 
     ai_login_parser = commands.add_parser(
