@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
+import { currentMonth, monthStart, shiftMonth } from '@/lib/months';
 import {
   account,
   budget,
@@ -10,7 +11,7 @@ import {
   spendingRank,
   transaction,
 } from '@/test/fixtures';
-import { mockApi, renderAt } from '@/test/render';
+import { mockApi, renderAt, touch } from '@/test/render';
 
 afterEach(() => {
   cleanup();
@@ -195,4 +196,41 @@ test("a joint account's own page shows what each owner put in", async () => {
   expect(within(card).queryByText('Other money in')).toBeNull();
   const call = calls.find((c) => c.path.endsWith('/contributions'));
   expect(call?.search.get('month')).toBe('2026-09-01');
+});
+
+/** A sideways swipe over the month's figures, from the middle of the screen. */
+function swipe(on: HTMLElement, dx: number) {
+  touch(on, 'touchstart', [{ x: 200, y: 300 }]);
+  touch(on, 'touchmove', [{ x: 200 + dx / 2, y: 304 }]);
+  touch(on, 'touchmove', [{ x: 200 + dx, y: 304 }]);
+  touch(on, 'touchend', [{ x: 200 + dx, y: 304 }]);
+}
+
+test('swiping the figures sideways changes the month, never past this one', async () => {
+  const calls = mockSpending();
+  const asked = () =>
+    calls
+      .filter((call) => call.path === '/api/finance/insights/spending/month')
+      .map((call) => call.search.get('month'));
+  const [before, now] = [shiftMonth(currentMonth(), -1), currentMonth()].map(monthStart);
+  renderAt('/finance/spending');
+  await screen.findByText('€3 avg. per day');
+  expect(new Set(asked())).toEqual(new Set([now]));
+
+  swipe(screen.getByText('€3 avg. per day'), -150); // on to a month that hasn't come
+  expect(screen.getByRole('button', { name: 'Next month' })).toHaveProperty('disabled', true);
+  swipe(screen.getByText('€3 avg. per day'), 20); // too short
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  expect(screen.getByText('This month', { selector: '[aria-live]' })).toBeTruthy();
+
+  swipe(screen.getByText('€3 avg. per day'), 150);
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Next month' })).toHaveProperty('disabled', false),
+  );
+  expect(asked()).toContain(before);
+
+  swipe(await screen.findByText('€3 avg. per day'), -150);
+  await waitFor(() =>
+    expect(screen.getByText('This month', { selector: '[aria-live]' })).toBeTruthy(),
+  );
 });

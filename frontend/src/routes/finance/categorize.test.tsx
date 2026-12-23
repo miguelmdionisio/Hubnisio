@@ -184,3 +184,57 @@ test('on the phone the sheet drags down to close, and springs back from a short 
   drag(200);
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });
+
+/** Swipe a row sideways, by `dx`. */
+function swipe(row: HTMLElement, dx: number) {
+  touch(row, 'touchstart', [{ x: 200, y: 300 }]);
+  touch(row, 'touchmove', [{ x: 200 + dx / 2, y: 302 }]);
+  touch(row, 'touchmove', [{ x: 200 + dx, y: 302 }]);
+  touch(row, 'touchend', [{ x: 200 + dx, y: 302 }]);
+}
+
+test('swiping a transaction left goes straight to its category; one tap sets it', async () => {
+  const calls = api({
+    'PATCH /api/finance/transactions/t1': () => ({ transaction: continente, offer: null }),
+  });
+  renderAt('/finance/transactions');
+  const row = await screen.findByRole('button', { name: /Continente/ });
+
+  swipe(row, -20); // too short, however quick
+  swipe(row, 150); // nothing to approve
+  swipe(screen.getByRole('button', { name: /To Revolut/ }), -150); // a transfer has none
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  swipe(row, -150);
+  const sheet = within(await screen.findByRole('dialog', { name: 'Continente' }));
+  expect(sheet.queryByText('From the bank')).toBeNull(); // only the categories
+  fireEvent.click(sheet.getByRole('button', { name: 'Groceries' }));
+
+  await waitFor(() =>
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      category_id: 'c-groceries',
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(1);
+});
+
+test('swiping a transaction right approves its AI suggestion', async () => {
+  const suggested = transaction('t1', {
+    counterparty_name: 'Mercado',
+    category: { id: 'c-groceries', name: 'Groceries', group_name: 'Food', source: 'ai' },
+  });
+  const calls = api({
+    'GET /api/finance/transactions': () => ({ items: [suggested], next_cursor: null }),
+    'POST /api/finance/transactions/approve-suggestions': () => ({ approved: 1 }),
+  });
+  renderAt('/finance/transactions');
+
+  swipe(await screen.findByRole('button', { name: /Mercado/ }), 150);
+
+  await waitFor(() =>
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
+      { transaction_ids: ['t1'] },
+    ]),
+  );
+});

@@ -13,6 +13,7 @@ import { QueryView } from '@/routes/overview/panel';
 import { TransactionDays } from '../transaction-rows';
 import { useAccounts } from '../use-accounts';
 import { DayBars, Donut, RunningTotal, type Slice } from './charts';
+import { MonthSwipe } from './month-swipe';
 import {
   Change,
   Partial,
@@ -22,7 +23,13 @@ import {
   SpendingControls,
   Total,
 } from './parts';
-import { type SpendingSearch, useSpendingMonth, useSpendingTransactions } from './search';
+import {
+  type SpendingSearch,
+  toMonthSearch,
+  usePrefetchSpendingMonth,
+  useSpendingMonth,
+  useSpendingTransactions,
+} from './search';
 
 const whole = (amount: string | number) => formatWholeMoney(amount, 'EUR');
 const MERCHANT_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'];
@@ -41,14 +48,21 @@ export function SpendingPage() {
   const search = useSearch({ from: '/finance/spending' });
   const setSearch = useSetSpendingSearch('/finance/spending');
   const month = useSpendingMonth(search);
+  const prefetch = usePrefetchSpendingMonth(search);
   return (
     <>
       <PageHeader title="Spending" />
       <SpendingControls search={search} setSearch={setSearch} />
       <PutIn search={search} />
-      <QueryView query={month} skeleton="mt-5 h-72 rounded-[18px]">
-        {(data) => <Figures data={data} search={search} setSearch={setSearch} />}
-      </QueryView>
+      <MonthSwipe
+        month={search.month ?? currentMonth()}
+        onPeek={prefetch}
+        onChange={(to) => setSearch(toMonthSearch(to))}
+      >
+        <QueryView query={month} skeleton="mt-5 h-72 rounded-[18px]">
+          {(data) => <Figures data={data} search={search} setSearch={setSearch} />}
+        </QueryView>
+      </MonthSwipe>
     </>
   );
 }

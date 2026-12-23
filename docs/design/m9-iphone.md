@@ -56,6 +56,7 @@ Each slice is one fresh session, committed and pushed to `main` once its checks 
 - Pull to refresh on the main pages: refetches the page's queries (not a bank sync, which has its own button and limits).
   - Reworked on 2026-12-23 after the user's test: the page itself comes down under the finger with a spinner above it, as in iPhone apps; it refreshes on reaching the mark, not on letting go. iOS's own bounce at the ends of a page is back on (`index.css`), and the phone's header is solid.
 - Added on 2026-12-23: the tab bar floats and can be slid along, as can segmented controls (`lib/slide-along.ts`, `components/tab-bar.tsx`), and compact controls sink under the finger.
+- Added on 2026-12-23: swiping Spending's figures changes month (`spending/month-swipe.tsx`); swiping a transaction left sets its category, right approves an AI suggestion (`components/swipe-row.tsx`). Both read the finger with `lib/side-swipe.ts`.
 - Swipe from the left edge to go back, if iOS doesn't give it to installed web apps; checked on the phone first.
 - **Done when:** each gesture works on the phone and nothing scrolls the page behind an open sheet.
 

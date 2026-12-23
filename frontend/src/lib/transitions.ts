@@ -24,7 +24,7 @@ export function slideFor(from: string | undefined, to: string): SlideType | unde
   return undefined;
 }
 
-function reducedMotion(): boolean {
+export function reducedMotion(): boolean {
   return (
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true

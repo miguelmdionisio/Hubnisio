@@ -1,14 +1,21 @@
-import { ArrowLeftRight, Check } from 'lucide-react';
+import { ArrowLeftRight, Check, Tag } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import type { TransactionOut } from '@/api/types.gen';
 import { Chip, useCategoryStyles } from '@/components/category-chip';
+import { SwipeRow } from '@/components/swipe-row';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDay, formatMoney, LOCALE, parseDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { isRepayment, repaymentLabel } from './repayments';
-import { signedMoney, TransactionSheet, transactionTitle } from './transaction-sheet';
+import {
+  CategorySheet,
+  signedMoney,
+  TransactionSheet,
+  takesCategory,
+  transactionTitle,
+} from './transaction-sheet';
 import { useAccounts } from './use-accounts';
-import { SOURCE_LABELS } from './use-transaction-edits';
+import { SOURCE_LABELS, useApproveSuggestions } from './use-transaction-edits';
 
 export const rowClass =
   'grid w-full grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3.5 rounded-[14px] px-3 py-2.5 text-left transition-colors hover:bg-surface-2';
@@ -120,7 +127,10 @@ function TransactionRow({
   );
 }
 
-/** Transactions grouped by day, newest first; a row opens the transaction's sheet. */
+/**
+ * Transactions grouped by day, newest first; a row opens the transaction's sheet. On a touch
+ * screen, swiping it left goes straight to its category, and right approves an AI suggestion.
+ */
 export function TransactionDays({
   items,
   pending,
@@ -138,6 +148,8 @@ export function TransactionDays({
 }) {
   const { names } = useAccounts();
   const [openId, setOpenId] = useState<string | null>(null);
+  const [categoryOf, setCategoryOf] = useState<string | null>(null);
+  const approve = useApproveSuggestions();
   if (pending) return <Skeleton className="mt-4 h-40 w-full rounded-[18px]" />;
   if (!items?.length) return <p className="py-7 text-center text-muted-foreground">{empty}</p>;
   const days = new Map<string, TransactionOut[]>();
@@ -158,12 +170,36 @@ export function TransactionDays({
             <ul>
               {list.map((transaction) => (
                 <li key={transaction.id}>
-                  <TransactionRow
-                    transaction={transaction}
-                    accountName={names.get(transaction.account_id) ?? '—'}
-                    onOpen={() => setOpenId(transaction.id)}
-                    onApprove={onApprove && (() => onApprove(transaction))}
-                  />
+                  <SwipeRow
+                    left={
+                      takesCategory(transaction)
+                        ? {
+                            label: 'Category',
+                            icon: Tag,
+                            tone: 'bg-primary text-primary-foreground',
+                            run: () => setCategoryOf(transaction.id),
+                          }
+                        : undefined
+                    }
+                    right={
+                      transaction.category?.source === 'ai'
+                        ? {
+                            label: 'Approve',
+                            icon: Check,
+                            tone: 'bg-good text-background',
+                            run: () =>
+                              approve.mutate({ body: { transaction_ids: [transaction.id] } }),
+                          }
+                        : undefined
+                    }
+                  >
+                    <TransactionRow
+                      transaction={transaction}
+                      accountName={names.get(transaction.account_id) ?? '—'}
+                      onOpen={() => setOpenId(transaction.id)}
+                      onApprove={onApprove && (() => onApprove(transaction))}
+                    />
+                  </SwipeRow>
                 </li>
               ))}
             </ul>
@@ -175,6 +211,10 @@ export function TransactionDays({
         transaction={open}
         accountName={open ? (names.get(open.account_id) ?? '—') : ''}
         onOpenChange={(isOpen) => !isOpen && setOpenId(null)}
+      />
+      <CategorySheet
+        transaction={items.find((item) => item.id === categoryOf)}
+        onOpenChange={(isOpen) => !isOpen && setCategoryOf(null)}
       />
     </>
   );

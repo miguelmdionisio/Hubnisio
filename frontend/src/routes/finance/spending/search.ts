@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getSpendingMonthOptions, listTransactionsOptions } from '@/api/@tanstack/react-query.gen';
 import type { TransactionOut } from '@/api/types.gen';
 import { currentMonth, isMonth, monthStart } from '@/lib/months';
@@ -31,11 +31,30 @@ export function validateSpendingSearch(search: Record<string, unknown>): Spendin
   };
 }
 
+/** Going to a month: this one is left out of the URL, and a day picked in another goes. */
+export function toMonthSearch(month: string): Partial<SpendingSearch> {
+  return { month: month === currentMonth() ? undefined : month, day: undefined };
+}
+
 /** The accounts the filter offers: not investments. A shared pot shows its own spending. */
 export function useSpendingAccounts() {
   const accounts = useAccounts();
   const options = accounts.listed.filter((account) => !account.is_investment);
   return { ...accounts, options };
+}
+
+/** The query for one month's spending, for an account or all of them. */
+const spendingMonth = (month: string, account: string | undefined) =>
+  getSpendingMonthOptions({ query: { month: monthStart(month), account_id: account } });
+
+/** Fetches another month ahead of a swipe to it. */
+export function usePrefetchSpendingMonth(search: SpendingSearch) {
+  const queryClient = useQueryClient();
+  const { options } = useSpendingAccounts();
+  const account = options.some((option) => option.id === search.account)
+    ? search.account
+    : undefined;
+  return (month: string) => void queryClient.prefetchQuery(spendingMonth(month, account));
 }
 
 /** One month's spending as the page's controls narrow it. */

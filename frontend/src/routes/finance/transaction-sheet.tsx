@@ -92,6 +92,72 @@ export function TransactionSheet({
   );
 }
 
+/** Only the categories, for a swiped row: one tap sets it and closes. */
+export function CategorySheet({
+  transaction,
+  onOpenChange,
+}: {
+  transaction: TransactionOut | undefined;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const desktop = useIsDesktop();
+  const update = useUpdateTransaction();
+  const approve = useApproveSuggestions();
+  const pick = (id: string) => {
+    if (!transaction) return;
+    const { category } = transaction;
+    if (category?.source === 'ai' && category.id === id) {
+      approve.mutate({ body: { transaction_ids: [transaction.id] } });
+    } else {
+      update.mutate({ path: { transaction_id: transaction.id }, body: { category_id: id } });
+    }
+    onOpenChange(false);
+  };
+  return (
+    <Sheet open={transaction !== undefined} onOpenChange={onOpenChange}>
+      <SheetContent
+        side={desktop ? 'right' : 'bottom'}
+        // The sheet itself takes the focus: a ring on the first category would look like a choice.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement | null)?.focus();
+        }}
+        className={cn(
+          'gap-0 overflow-y-auto bg-background shadow-pop outline-none',
+          desktop
+            ? 'w-full sm:max-w-[400px]'
+            : 'max-h-[80dvh] rounded-t-[22px] border-0 pb-[env(safe-area-inset-bottom)]',
+        )}
+      >
+        {transaction && (
+          <div className="px-[22px] pt-6 pb-6 text-sm">
+            <SheetTitle className="truncate pr-8 text-[17px] font-[650]">
+              {transactionTitle(transaction)}
+            </SheetTitle>
+            <SheetDescription className="text-muted-foreground tabular-nums">
+              {signedMoney(transaction)}
+            </SheetDescription>
+            <CategoryGrid
+              current={transaction.category?.id ?? null}
+              income={takesIncomeCategory(transaction)}
+              disabled={false}
+              onPick={pick}
+              action={null}
+            />
+          </div>
+        )}
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+const takesIncomeCategory = (transaction: TransactionOut) =>
+  Number(transaction.amount) > 0 && transaction.kind === 'income';
+
+/** A transfer between the user's own accounts has no category to set. */
+export const takesCategory = (transaction: TransactionOut) =>
+  transaction.kind !== 'transfer' || transaction.category !== null;
+
 function Details({
   transaction,
   accountName,
@@ -171,10 +237,10 @@ function Details({
         )}
       </dl>
 
-      {(transaction.kind !== 'transfer' || category) && (
+      {takesCategory(transaction) && (
         <CategoryGrid
           current={category?.id ?? null}
-          income={amount > 0 && transaction.kind === 'income'}
+          income={takesIncomeCategory(transaction)}
           disabled={busy}
           onPick={(id) =>
             category?.source === 'ai' && category.id === id

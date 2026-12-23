@@ -16,7 +16,12 @@ import {
 import { currentMonth, monthStart } from '@/lib/months';
 import { cn } from '@/lib/utils';
 import { ListPanel, rowClass } from '../transaction-rows';
-import { type SpendingChart, type SpendingSearch, useSpendingAccounts } from './search';
+import {
+  type SpendingChart,
+  type SpendingSearch,
+  toMonthSearch,
+  useSpendingAccounts,
+} from './search';
 
 const eur = (amount: string | number, currency = 'EUR') => formatMoney(amount, currency);
 const whole = (amount: string | number) => formatWholeMoney(amount, 'EUR');
@@ -65,9 +70,7 @@ export function SpendingControls({
       />
       <MonthStepper
         month={search.month ?? currentMonth()}
-        onChange={(month) =>
-          setSearch({ month: month === currentMonth() ? undefined : month, day: undefined })
-        }
+        onChange={(month) => setSearch(toMonthSearch(month))}
       />
       {grouping && (
         <Pill

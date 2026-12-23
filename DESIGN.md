@@ -220,6 +220,11 @@ Soft and round. Controls are fully rounded pills (9999px); list panels 18px; row
 - **Sidebar:** the domain switcher on top (a 22px round mark in the domain accent, the domain's name, a chevron; opens a menu of built domains: Finance and Health), then the pages in groups. Items are mute at rest, ink on hover; the current one has the nav-on fill, semibold ink text and an accent icon. Footer: the theme switch and Search with its `Ctrl K` hint.
 - **Tab bar:** a floating pill (popover tone, pop shadow) of icons over labels, muted at rest; the current one in the accent on a primary-soft highlight. The highlight glides between tabs, and follows a finger sliding along the bar, which opens the tab it's lifted on; straying 90px away opens nothing. More is current on any page not in the tabs.
 
+### Swiping
+- **Shortcuts only:** whatever a swipe does is also a tap away. Swipes follow the finger, count from 76–80px or a quick flick, and spring back otherwise.
+- **Spending's figures** move sideways to the month before or after; that month's name shows in the gap, in the accent once letting go goes there.
+- **A transaction's row** uncovers its action (icon over label): left for the category (accent), right to approve an AI suggestion (good). Soft-2 until letting go would do it.
+
 ### Pressing
 - **On touch screens** a compact control sinks to 93% and dims under the finger at once (70ms), and eases back in 280ms with no bounce. Wide rows only dim. With reduced motion nothing sinks or glides; the dim stays.
 
