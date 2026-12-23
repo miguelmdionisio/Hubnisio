@@ -1,6 +1,6 @@
 # ADR-0005: Household data model
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-0011](0011-independent-users.md)
 **Date:** 2026-10-22
 **Deciders:** Miguel Dionísio
 

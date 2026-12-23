@@ -1,6 +1,6 @@
 # ADR-0010: Host on an Oracle Cloud free server
 
-**Status:** Accepted
+**Status:** Accepted; "only over Tailscale" replaced by [ADR-0011](0011-independent-users.md)
 **Date:** 2026-12-22
 **Deciders:** Miguel Dionísio
 
