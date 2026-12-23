@@ -1,22 +1,18 @@
 """Keys entered in the app (M10 U5): tried first, kept encrypted and bound to their row, and
 never shown again."""
 
-import json
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import httpx
 import psycopg
 import pytest
-from analytics_data import email_of
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
-from health_data import seed_health
 from people import Home, api
 from psycopg import sql
 from sqlalchemy import select, update
@@ -24,7 +20,7 @@ from test_auth import browser, clean, enrol, production  # noqa: F401 (fixtures)
 from test_people import administrator
 
 from hubnisio import cli
-from hubnisio.cli import check_secrets, keys_import
+from hubnisio.cli import check_secrets
 from hubnisio.core.crypto import SecretBox, get_box
 from hubnisio.core.db import get_sessionmaker
 from hubnisio.core.models import AuditEvent, LoginSession
@@ -32,7 +28,7 @@ from hubnisio.core.settings import get_settings
 from hubnisio.finance import keys, keys_api
 from hubnisio.finance.models import BankApp, Connection, ConnectionStatus, ProviderName
 from hubnisio.finance.providers.enable_banking.client import EnableBankingClient
-from hubnisio.finance.providers.trading212.client import Trading212Client
+from hubnisio.finance.providers.trading212.client import ApiKey, Trading212Client
 from hubnisio.health import sync as health_sync
 from hubnisio.health.models import Connection as HealthConnection
 from hubnisio.health.models import ConnectionStatus as HealthStatus
@@ -245,88 +241,63 @@ async def test_another_application_needs_the_banks_linked_again(home: Home, pem:
     assert await save(OTHER_APP) == (ConnectionStatus.EXPIRED, None)
 
 
-async def test_key_files_move_into_the_database_once(
-    home: Home,
-    pem: str,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+async def test_stored_keys_open_for_the_sync_and_are_checked_after_a_restore(
+    home: Home, pem: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    files = {"bank.pem": pem, "invest": "key=T-KEY\nsecret=T-SECRET\n", "garmin": "key=G-KEY\n"}
-    for name, content in files.items():
-        (tmp_path / name).write_text(content, encoding="utf-8")
-    monkeypatch.setenv("HUBNISIO_ENABLE_BANKING_APP_ID", APP_ID)
-    monkeypatch.setenv("HUBNISIO_ENABLE_BANKING_KEY_FILE", str(tmp_path / "bank.pem"))
-    monkeypatch.setenv("HUBNISIO_TRADING212_KEYS_DIR", str(tmp_path))
-    monkeypatch.setenv("HUBNISIO_GARMIN_KEYS_DIR", str(tmp_path))
-    get_settings.cache_clear()
+    async def checked() -> tuple[int, int]:
+        """How many stored secrets open, of how many: other tests leave some behind."""
+        code = await check_secrets()
+        words = capsys.readouterr().out.split()
+        opened, stored = int(words[2]), int(words[4])
+        assert code == (0 if opened == stored else 1)
+        return opened, stored
+
     for module in (cli, keys, health_sync):
         monkeypatch.setattr(module, "get_secret_box", lambda: BOX)
+    opened_before, stored_before = await checked()
+    user_id = home.owner.user_id
     async with get_sessionmaker()() as session, session.begin():
+        await keys.save_bank_app(session, BOX, user_id, APP_ID, pem)
         broker = Connection(
-            user_id=home.owner.user_id,
+            user_id=user_id,
             provider=ProviderName.TRADING212,
             institution_name="Trading 212",
             status=ConnectionStatus.ACTIVE,
-            key_file="invest",
         )
         watch = HealthConnection(
-            user_id=home.owner.user_id,
+            user_id=user_id,
             provider=HealthProvider.GARMIN,
             status=HealthStatus.ACTIVE,
-            key_file="missing",
             backfill_from=date.today(),
-            key_expires_on=date.today() + timedelta(days=90),
         )
         session.add_all([broker, watch])
-    # Somebody else's missing file is no concern of this person's.
-    await seed_health(home.member.user_id)
-    email = await email_of(home.owner)
+        await session.flush()
+        broker.key_encrypted = keys.seal_api_key(BOX, broker.id, ApiKey("T-KEY", "T-SECRET"))
+        watch.key_encrypted = BOX.encrypt("G-KEY", health_sync.key_context(watch.id))
     try:
-        # One file missing: nothing moves.
-        assert await keys_import(email) == 1
-        assert await app_of(home.owner.user_id) is None
-        async with get_sessionmaker()() as session, session.begin():
-            (await session.get_one(HealthConnection, watch.id)).key_file = "garmin"
-
-        assert await keys_import(email) == 0
-        assert await keys_import(email) == 0
-        out = capsys.readouterr()
-        assert out.out.splitlines() == [
-            "Moved into the database: Enable Banking, Trading 212, Garmin.",
-            "Moved into the database: nothing new.",
-        ]
-        for secret in ("T-KEY", "T-SECRET", "G-KEY", pem.splitlines()[1]):
-            assert secret not in out.out + out.err
-
         async with get_sessionmaker()() as session:
-            stored = await session.get_one(Connection, broker.id)
-            opened = await keys.open_client(session, stored)
+            opened = await keys.open_client(session, await session.get_one(Connection, broker.id))
             assert isinstance(opened, Trading212Client)
             await opened.aclose()
-            context = keys.connection_key_context(broker.id)
-            assert json.loads(BOX.decrypt(stored.key_encrypted or "", context)) == {
-                "key": "T-KEY",
-                "secret": "T-SECRET",
-            }
-            garmin = await session.get_one(HealthConnection, watch.id)
-            sealed = BOX.decrypt(garmin.key_encrypted or "", health_sync.key_context(watch.id))
-            assert sealed == "G-KEY"
-            await health_sync.default_client(garmin).aclose()
-
-        # After a restore, `check-secrets` counts these too.
+            await (await keys.bank_client(session, user_id)).aclose()
+            await health_sync.default_client(
+                await session.get_one(HealthConnection, watch.id)
+            ).aclose()
+        assert await checked() == (opened_before + 3, stored_before + 3)
+        # Another key file than the one they were sealed with.
         monkeypatch.setattr(cli, "get_secret_box", lambda: SecretBox({1: bytes([1]) * 32}))
-        assert await check_secrets() == 1
+        opened_now, stored_now = await checked()
+        assert stored_now == stored_before + 3
+        assert opened_now <= stored_before
     finally:
         async with get_sessionmaker()() as session, session.begin():
             for found in (
-                await session.get(BankApp, home.owner.user_id),
+                await session.get(BankApp, user_id),
                 await session.get(Connection, broker.id),
                 await session.get(HealthConnection, watch.id),
             ):
                 if found is not None:
                     await session.delete(found)
-        get_settings.cache_clear()
 
 
 @pytest.mark.usefixtures("production", "clean")

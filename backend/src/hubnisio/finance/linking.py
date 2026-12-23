@@ -350,7 +350,6 @@ async def link_trading212(
         )
     connection.status = ConnectionStatus.ACTIVE
     connection.key_encrypted = seal_api_key(box, connection.id, key)
-    connection.key_file = None
     session.add(
         ProviderPayload(
             connection_id=connection.id,

@@ -21,22 +21,22 @@ Needs Docker Desktop, plus uv for the one-time key generation.
 First time only:
 
 1. `cp .env.example .env`, then set a real `POSTGRES_PASSWORD` and `HUBNISIO_APP_DB_PASSWORD` (the role the API and worker log in as) and your email as `HUBNISIO_DEV_USER_EMAIL`.
-2. Make an empty file at `secrets/enable-banking.pem`: Compose still expects one there. The real key is saved in the app (Bank connections → Enable Banking key, a guide from registering the application to choosing the bank), encrypted in the database; its application ID is the name of the `.pem` file the Control Panel gave you.
-3. In the Enable Banking Control Panel, allow `https://localhost:5173/finance/connections/callback` as the application's redirect URL, and link your own accounts there. In restricted mode that list is only a whitelist: it doesn't give the hub access. The hub still asks each bank for your consent (Bank connections → Link a bank), and Enable Banking returns only the accounts on the list.
-4. Generate the key that encrypts provider secrets. Keep a copy in your password manager; backups are useless without it.
+2. Generate the key that encrypts provider secrets. Keep a copy in your password manager; backups are useless without it.
    ```bash
    cd backend && uv run python scripts/generate_encryption_key.py ../secrets/encryption-keys
    ```
-5. Start the stack. The first start builds the images and creates the database tables.
+3. Start the stack. The first start builds the images and creates the database tables.
    ```bash
    docker compose up --build
    ```
-6. In another terminal, create your user, the hub's administrator. In development the API acts as this user when nobody is signed in.
+4. In another terminal, create your user, the hub's administrator. In development the API acts as this user when nobody is signed in.
    ```bash
    docker compose run --rm api python -m hubnisio.cli bootstrap --email you@example.com --name "Your Name"
    ```
 
 After that, `docker compose up` starts everything.
+
+The app's **Set up** page (`/setup`) walks each person through linking their banks, Trading 212 and Garmin with their own keys, which are kept encrypted in the database.
 
 - App: https://localhost:5173. It uses a self-signed certificate (Enable Banking only redirects
   to https URLs), so the browser warns the first time: accept it once, before linking a bank.
@@ -66,7 +66,7 @@ Add `--reset` for a lost device: it removes all your passkeys, signs every devic
 `compose.prod.yaml` is what the server runs ([ADR-0010](docs/adr/0010-oracle-free-server.md)); it also runs on the PC beside the development one, with its own database. Only the web server (Caddy) has a port, on `127.0.0.1:8080`; put `tailscale serve --bg http://127.0.0.1:8080` in front for HTTPS. There is no development user: sign in with a passkey.
 
 1. Copy `.env.prod.example` to `.env.prod` and fill it in.
-2. Put the secrets in `secrets/` (or the folder `HUBNISIO_SECRETS_DIR` names): `enable-banking.pem`, `encryption-keys`, and the folders `ai`, `trading212`, `garmin`, `push`, `backup` ([Backups](#backups)). On Linux the containers run as user 10001, which must be able to read them, and write `ai` and `push`.
+2. Put the secrets in `secrets/` (or the folder `HUBNISIO_SECRETS_DIR` names): `encryption-keys`, and the folders `ai`, `push`, `backup` ([Backups](#backups)). On Linux the containers run as user 10001, which must be able to read them, and write `ai` and `push`.
 3. Start it:
    ```bash
    docker compose --env-file .env.prod -f compose.prod.yaml up -d --build

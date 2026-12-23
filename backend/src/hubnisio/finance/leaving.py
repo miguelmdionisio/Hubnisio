@@ -94,7 +94,6 @@ async def forget_person(session: AsyncSession, user_id: uuid.UUID) -> None:
             session_id_encrypted=None,
             auth_state_hash=None,
             valid_until=None,
-            key_file=None,
             key_encrypted=None,
         )
         .execution_options(synchronize_session=False)

@@ -228,7 +228,6 @@ async def delete_connection(
     connection.status = ConnectionStatus.REVOKED
     connection.session_id_encrypted = None
     connection.key_encrypted = None
-    connection.key_file = None
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

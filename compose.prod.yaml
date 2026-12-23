@@ -26,12 +26,8 @@ x-backend: &backend
     HUBNISIO_DATABASE_URL: postgresql://hubnisio_app:${HUBNISIO_APP_DB_PASSWORD:?set HUBNISIO_APP_DB_PASSWORD in .env.prod}@db:5432/${POSTGRES_DB:-hubnisio}
     HUBNISIO_PUBLIC_ORIGIN: ${HUBNISIO_PUBLIC_ORIGIN:?set HUBNISIO_PUBLIC_ORIGIN in .env.prod}
     HUBNISIO_ENABLE_BANKING_REDIRECT_URL: ${HUBNISIO_PUBLIC_ORIGIN}/finance/connections/callback
-    HUBNISIO_ENABLE_BANKING_APP_ID: ${HUBNISIO_ENABLE_BANKING_APP_ID:-}
-    HUBNISIO_ENABLE_BANKING_KEY_FILE: /run/secrets/enable_banking_key
     HUBNISIO_ENCRYPTION_KEYS_FILE: /run/secrets/encryption_keys
     HUBNISIO_AI_SECRETS_DIR: /run/secrets/ai
-    HUBNISIO_TRADING212_KEYS_DIR: /run/secrets/trading212
-    HUBNISIO_GARMIN_KEYS_DIR: /run/secrets/garmin
     HUBNISIO_PUSH_KEYS_DIR: /run/secrets/push
     HUBNISIO_PUSH_SUBJECT: ${HUBNISIO_PUSH_SUBJECT:-mailto:hubnisio@localhost}
     HUBNISIO_ALERTS_TIME_ZONE: ${HUBNISIO_ALERTS_TIME_ZONE:-Europe/Lisbon}
@@ -40,7 +36,6 @@ x-backend: &backend
     HUBNISIO_BACKUPS_EXPECTED: "true"
     PYTHONDONTWRITEBYTECODE: "1"
   secrets:
-    - enable_banking_key
     - encryption_keys
 
 services:
@@ -99,8 +94,6 @@ services:
     mem_limit: 512m
     volumes:
       - ${HUBNISIO_SECRETS_DIR:-./secrets}/ai:/run/secrets/ai
-      - ${HUBNISIO_SECRETS_DIR:-./secrets}/trading212:/run/secrets/trading212:ro
-      - ${HUBNISIO_SECRETS_DIR:-./secrets}/garmin:/run/secrets/garmin:ro
       - ${HUBNISIO_SECRETS_DIR:-./secrets}/push:/run/secrets/push
     networks: [data, proxy, egress]
     healthcheck:
@@ -123,8 +116,6 @@ services:
     command: ["procrastinate", "--app=hubnisio.worker.app", "worker"]
     mem_limit: 768m
     volumes:
-      - ${HUBNISIO_SECRETS_DIR:-./secrets}/trading212:/run/secrets/trading212:ro
-      - ${HUBNISIO_SECRETS_DIR:-./secrets}/garmin:/run/secrets/garmin:ro
       - ${HUBNISIO_SECRETS_DIR:-./secrets}/push:/run/secrets/push:ro
     networks: [data, egress]
     depends_on:
@@ -195,7 +186,5 @@ volumes:
 
 # Mounted as files, never passed as environment variables (ADR-0004).
 secrets:
-  enable_banking_key:
-    file: ${HUBNISIO_SECRETS_DIR:-./secrets}/enable-banking.pem
   encryption_keys:
     file: ${HUBNISIO_SECRETS_DIR:-./secrets}/encryption-keys

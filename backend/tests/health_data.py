@@ -49,7 +49,6 @@ async def seed_health(user_id: uuid.UUID) -> date:
             user_id=user_id,
             provider=ProviderName.GARMIN,
             status=ConnectionStatus.ACTIVE,
-            key_file="invented.json",
             time_zone=TIME_ZONE,
             backfill_from=today - timedelta(days=DAYS),
         ),

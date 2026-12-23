@@ -30,12 +30,6 @@ class RateLimited(Trading212Error):
     CODE = "RATE_LIMITED"
 
 
-class KeyFileError(Trading212Error):
-    """The key's file is missing, unreadable, or not in the documented format."""
-
-    CODE = "KEY_FILE"
-
-
 class WrongAccount(Trading212Error):
     """The key reads another Trading 212 account than the one the connection links."""
 

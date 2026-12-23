@@ -18,7 +18,6 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from pathlib import Path
 from types import TracebackType
 from typing import Any, Self, cast
 
@@ -26,7 +25,6 @@ import httpx
 
 from hubnisio.finance.providers.base import Fetched
 from hubnisio.finance.providers.trading212.errors import (
-    KeyFileError,
     MissingPermission,
     PaginationError,
     RateLimited,
@@ -67,32 +65,6 @@ MAX_WAIT = 120.0  # never wait longer than this for one reset (the longest perio
 class ApiKey:
     key: str = field(repr=False)
     secret: str = field(repr=False)
-
-
-def read_key_file(path: Path) -> ApiKey:
-    """A key file holds two lines, `key=<API key>` and `secret=<API secret>`. Blank lines and
-    lines starting with # are ignored. Errors name the file and the line, never a value."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise KeyFileError(f"Can't read the key file {path}: {reason}.") from None
-    values: dict[str, str] = {}
-    for number, line in enumerate(text.splitlines(), start=1):
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        name, sep, value = line.partition("=")
-        name = name.strip().lower()
-        if not sep or name not in ("key", "secret"):
-            raise KeyFileError(f"Line {number} of {path} isn't `key=…` or `secret=…`.")
-        if name in values:
-            raise KeyFileError(f"{path} has more than one `{name}=` line.")
-        values[name] = value.strip()
-    missing = [name for name in ("key", "secret") if not values.get(name)]
-    if missing:
-        raise KeyFileError(f"{path} has no {' or '.join(f'`{name}=`' for name in missing)} line.")
-    return ApiKey(values["key"], values["secret"])
 
 
 class Trading212Client:

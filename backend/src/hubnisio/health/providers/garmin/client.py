@@ -23,7 +23,6 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
 
@@ -31,7 +30,6 @@ import httpx
 
 from hubnisio.health.providers.garmin.errors import (
     GarminError,
-    KeyFileError,
     KeyRejected,
     RateLimited,
     error_for,
@@ -115,34 +113,6 @@ class Fetched:
     raw: Any
     day_from: date | None = None
     day_to: date | None = None
-
-
-def read_key_file(path: Path) -> ApiKey:
-    """A key file holds one line, `key=<personal API key>` or the bare key. Blank lines and
-    lines starting with # are ignored. Errors name the file and the line, never a value."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError as exc:
-        reason = exc.strerror or type(exc).__name__
-        raise KeyFileError(f"Can't read the key file {path}: {reason}.") from None
-    key: str | None = None
-    for number, line in enumerate(text.splitlines(), start=1):
-        line = line.strip()
-        if not line or line.startswith("#"):
-            continue
-        name, sep, value = line.partition("=")
-        if sep and name.strip().lower() == "key":
-            found = value.strip()
-        elif not any(ch.isspace() for ch in line) and not (sep and name.isalpha()):
-            found = line  # the bare key on a line of its own, as Garmin shows it
-        else:
-            raise KeyFileError(f"Line {number} of {path} isn't `key=…`.")
-        if key is not None:
-            raise KeyFileError(f"{path} has more than one `key=` line.")
-        key = found
-    if not key:
-        raise KeyFileError(f"{path} has no `key=` line.")
-    return ApiKey(key)
 
 
 def token_expiry(token: str) -> float | None:

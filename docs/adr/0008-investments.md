@@ -1,8 +1,10 @@
 # ADR-0008: Investments (Trading 212)
 
-**Status:** Accepted
+**Status:** Accepted; the key file replaced by [ADR-0011](0011-independent-users.md)
 **Date:** 2026-10-24
 **Deciders:** Miguel Dionísio
+
+**Replaced in part (2026-12-23):** the key is no longer a file, and the commands that linked one are gone. It's entered in the app and kept encrypted in the database ([ADR-0011](0011-independent-users.md)).
 
 ## Context
 

@@ -91,9 +91,8 @@ class Connection(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
     provider: Mapped[ProviderName] = mapped_column(_enum(ProviderName, "provider"))
     status: Mapped[ConnectionStatus] = mapped_column(_enum(ConnectionStatus, "connection_status"))
-    # Encrypted and bound to this row (health/linking.py). Null only before `cli keys-import`.
+    # Encrypted and bound to this row (health/linking.py).
     key_encrypted: Mapped[str | None] = mapped_column(Text)
-    key_file: Mapped[str | None] = mapped_column(String(100))
     # The key lasts a year at most and the API doesn't say when it lapses: given when linking.
     key_expires_on: Mapped[date | None] = mapped_column(Date)
     # The member's time zone at the provider (an IANA name): what "today" is for them.

@@ -11,8 +11,8 @@ Each significant design decision gets a short record here: the context, the opti
 | [0005](0005-household-data-model.md) | Household data model | Superseded by ADR-0011 |
 | [0006](0006-ai-access.md) | AI access to hub data | Accepted |
 | [0007](0007-finance-domain-model.md) | Finance domain model | Accepted |
-| [0008](0008-investments.md) | Investments (Trading 212) | Accepted |
-| [0009](0009-health-garmin.md) | Health from Garmin | Accepted |
+| [0008](0008-investments.md) | Investments (Trading 212) | Accepted; key files replaced by ADR-0011 |
+| [0009](0009-health-garmin.md) | Health from Garmin | Accepted; key files replaced by ADR-0011 |
 | [0010](0010-oracle-free-server.md) | Host on an Oracle Cloud free server | Accepted |
 | [0011](0011-independent-users.md) | Independent users instead of households | Accepted |
 

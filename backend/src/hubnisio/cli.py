@@ -34,19 +34,15 @@ from hubnisio.finance.categorize.run import run_all
 from hubnisio.finance.fx.sources import FxClient
 from hubnisio.finance.fx.store import earliest_transaction_day, rate_summary, refresh_rates
 from hubnisio.finance.ingest.renormalize import renormalize_account
-from hubnisio.finance.models import Account, BankApp, Connection, RecurringSeries
+from hubnisio.finance.models import Account, Connection, RecurringSeries
 from hubnisio.finance.prices.sources import PriceClient
 from hubnisio.finance.prices.store import price_summary, refresh_prices, set_symbol
-from hubnisio.finance.providers.trading212.client import read_key_file as read_trading212_key
-from hubnisio.finance.providers.trading212.errors import KeyFileError
 from hubnisio.finance.recurring.run import detect_recurring
 from hubnisio.health import sync as health_sync
 from hubnisio.health.ingest import fact_counts, renormalize_member
 from hubnisio.health.models import Connection as HealthConnection
 from hubnisio.health.models import ConnectionStatus as HealthStatus
-from hubnisio.health.providers.garmin import errors as garmin
 from hubnisio.health.providers.garmin.client import GarminClient
-from hubnisio.health.providers.garmin.client import read_key_file as read_garmin_key
 from hubnisio.health.scoping import of_member
 from hubnisio.people import add_person
 
@@ -207,58 +203,6 @@ async def prices_symbol(ticker: str, symbol: str | None) -> int:
 async def _member_id(email: str) -> uuid.UUID | None:
     async with get_sessionmaker()() as session:
         return await session.scalar(select(User.id).where(User.email == email))
-
-
-async def keys_import(email: str) -> int:
-    """Move one person's key files into the database (ADR-0011): the Enable Banking application
-    of HUBNISIO_ENABLE_BANKING_APP_ID, and their connections' own keys. The files stay
-    until somebody deletes them. Prints no key. Safe to run again."""
-    settings = get_settings()
-    user_id = await _member_id(email.strip().lower())
-    if user_id is None:
-        print(f"No user has the email {email}.", file=sys.stderr)
-        return 1
-    box = get_secret_box()
-    moved: list[str] = []
-    try:
-        async with get_sessionmaker()() as session, session.begin():
-            if settings.enable_banking_app_id and await session.get(BankApp, user_id) is None:
-                pem = settings.enable_banking_key_file.read_text(encoding="utf-8")
-                await bank_keys.bank_app_client(settings.enable_banking_app_id, pem).aclose()
-                await bank_keys.save_bank_app(
-                    session, box, user_id, settings.enable_banking_app_id, pem
-                )
-                moved.append("Enable Banking")
-            brokers = await session.scalars(
-                select(Connection).where(
-                    Connection.user_id == user_id,
-                    Connection.key_file.is_not(None),
-                    Connection.key_encrypted.is_(None),
-                )
-            )
-            for broker in brokers:
-                key = read_trading212_key(settings.trading212_keys_dir / (broker.key_file or ""))
-                broker.key_encrypted = bank_keys.seal_api_key(box, broker.id, key)
-                moved.append("Trading 212")
-            watches = await session.scalars(
-                select(HealthConnection).where(
-                    of_member(HealthConnection, user_id),
-                    HealthConnection.key_file.is_not(None),
-                    HealthConnection.key_encrypted.is_(None),
-                )
-            )
-            for watch in watches:
-                found = read_garmin_key(settings.garmin_keys_dir / (watch.key_file or ""))
-                watch.key_encrypted = box.encrypt(found.key, health_sync.key_context(watch.id))
-                moved.append("Garmin")
-    except (KeyFileError, garmin.KeyFileError) as exc:
-        print(f"Nothing moved. {exc.message}", file=sys.stderr)
-        return 1
-    except (OSError, bank_keys.BadKey) as exc:
-        print(f"Nothing moved. Enable Banking key: {exc}", file=sys.stderr)
-        return 1
-    print(f"Moved into the database: {', '.join(moved) or 'nothing new'}.")
-    return 0
 
 
 async def enrol_link(email: str, *, reset: bool) -> int:
@@ -612,8 +556,6 @@ async def _run(args: argparse.Namespace) -> int:
                 return await app_login()
             case "ai-login":
                 return await ai_login(args.email, revoke=args.revoke)
-            case "keys-import":
-                return await keys_import(args.email)
             case "renormalize":
                 return await renormalize(args.account)
             case "garmin-sync":
@@ -677,12 +619,6 @@ def main(argv: list[str] | None = None) -> int:
     ai_login_parser.add_argument(
         "--revoke", action="store_true", help="drop the login and its connection string"
     )
-
-    keys_parser = commands.add_parser(
-        "keys-import",
-        help="move a person's bank, Trading 212 and Garmin key files into the database",
-    )
-    keys_parser.add_argument("--email", required=True, help="whose key files they are")
 
     garmin_sync_parser = commands.add_parser(
         "garmin-sync", help="sync Garmin now, from where the last sync stopped"

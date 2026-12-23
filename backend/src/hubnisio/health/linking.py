@@ -84,7 +84,6 @@ async def link_garmin(
     connection.status = ConnectionStatus.ACTIVE
     await session.flush()
     connection.key_encrypted = box.encrypt(key, key_context(connection.id))
-    connection.key_file = None
     connection.key_expires_on = body.key_expires_on
     connection.time_zone = time_zone or connection.time_zone
     await sessions.record(

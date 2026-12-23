@@ -1,4 +1,4 @@
-"""Linking Trading 212 with `cli t212-link`, syncing it and reading it through the API, against a
+"""Linking Trading 212 in the app, syncing it and reading it through the API, against a
 fake Trading 212 (ADR-0008, slices T1 to T3). Synthetic data only."""
 
 import base64

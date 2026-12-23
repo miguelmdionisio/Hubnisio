@@ -38,14 +38,9 @@ class Settings(BaseSettings):
     # Secret files. Compose mounts them under /run/secrets; the defaults suit running in backend/.
     # AES-GCM keys for provider secrets, one "v<n>:<base64 key>" per line (see core/crypto.py).
     encryption_keys_file: Path = Path("../secrets/encryption-keys")
-    enable_banking_key_file: Path = Path("../secrets/enable-banking.pem")
     # Where `cli ai-login` writes each member's AI connection string (ADR-0006), one file per
     # login. Compose bind-mounts secrets/ai there, since the command writes it.
     ai_secrets_dir: Path = Path("../secrets/ai")
-    # Trading 212 API keys (ADR-0008), one file per account; a connection names its file.
-    trading212_keys_dir: Path = Path("../secrets/trading212")
-    # Garmin personal API keys (ADR-0009), one file per member; a health connection names its file.
-    garmin_keys_dir: Path = Path("../secrets/garmin")
     # Web Push (M9 P6): the VAPID key the hub signs its pushes with, written by `cli push-keys`
     # into this folder; the contact sent with them to the push service (Apple's, for an iPhone);
     # and the time zone whose daytime (08:00 to 22:00) alerts wait for.
@@ -57,9 +52,8 @@ class Settings(BaseSettings):
     ai_enabled: bool = False
     ai_dsn_file: Path | None = None
 
-    # Enable Banking (ADR-0003): the application ID (the name of its .pem key file), and the URL the
-    # bank sends the browser back to after authorization (https; allowed in the Control Panel).
-    enable_banking_app_id: str | None = None
+    # Enable Banking (ADR-0003): the URL the bank sends the browser back to after authorization
+    # (https; each person's application has to allow it). Their keys are in the database.
     enable_banking_redirect_url: str = "https://localhost:5173/finance/connections/callback"
 
     @property

@@ -2,7 +2,6 @@
 
 import base64
 from datetime import date
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -13,10 +12,8 @@ from hubnisio.finance.providers.trading212.client import (
     MAX_ATTEMPTS,
     ApiKey,
     Trading212Client,
-    read_key_file,
 )
 from hubnisio.finance.providers.trading212.errors import (
-    KeyFileError,
     KeyRejected,
     MissingPermission,
     PaginationError,
@@ -295,25 +292,3 @@ async def test_errors_by_status(status: int, error: type[Trading212Error], code:
             await t212.get_summary()
     assert raised.value.code == code
     assert str(raised.value) == f"Trading 212 error {code}"
-
-
-@pytest.mark.parametrize(
-    ("text", "complaint"),
-    [
-        ("key=KEYVALUE\n", "no `secret=` line"),
-        ("secret=SECRETVALUE\n", "no `key=` line"),
-        ("KEYVALUE\nSECRETVALUE\n", "Line 1"),
-        ("key=KEYVALUE\nkey=OTHERVALUE\nsecret=SECRETVALUE\n", "more than one `key=`"),
-        ("key=\nsecret=SECRETVALUE\n", "no `key=` line"),
-    ],
-)
-def test_malformed_key_files_say_why_without_values(
-    tmp_path: Path, text: str, complaint: str
-) -> None:
-    path = tmp_path / "invest"
-    path.write_text(text, encoding="utf-8")
-    with pytest.raises(KeyFileError) as raised:
-        read_key_file(path)
-    assert complaint in raised.value.message
-    for value in ("KEYVALUE", "OTHERVALUE", "SECRETVALUE"):
-        assert value not in raised.value.message

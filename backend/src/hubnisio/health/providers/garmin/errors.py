@@ -24,12 +24,6 @@ class RateLimited(GarminError):
     CODE = "RATE_LIMITED"
 
 
-class KeyFileError(GarminError):
-    """The key's file is missing, unreadable, or not in the documented format."""
-
-    CODE = "KEY_FILE"
-
-
 def error_for(status: int) -> GarminError:
     match status:
         case 401:

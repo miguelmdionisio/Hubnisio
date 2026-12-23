@@ -2,13 +2,15 @@
 
 Drafted on 2026-12-22, after the user chose Oracle Cloud's free tier. The same day the user asked for maximum safety and a penetration test at the end. Approved by the user on 2026-12-22. The hosting decision is [ADR-0010](../adr/0010-oracle-free-server.md).
 
-Move Hubnisio from the user's PC to a free, always-on Oracle Cloud server, so syncs, alerts and the iPhone app work with the PC off. Only the user's own devices can reach it, over Tailscale, and it asks for a passkey.
+Move Hubnisio from the user's PC to a free, always-on Oracle Cloud server, so syncs, alerts and the iPhone app work with the PC off. It asks for a passkey, and until its penetration test passes only the user's own devices can reach it, over Tailscale.
+
+Updated on 2026-12-23 for [M10](m10-independent-users.md): people are independent, provider keys are in the database, and the hub gets a public address once S6 passes.
 
 ## Constraints
 
 - **Safety first.** Where safety and convenience conflict, safety wins.
 - **No cost.** Stay on a free-only Oracle account and inside the Always Free limits.
-- **Nothing public.** No open ports on the server once Tailscale works, no Tailscale Funnel.
+- **One public door.** No open ports on the server once Tailscale works. The hub's own pages go public through Tailscale Funnel, but not before S6 passes; SSH and everything else stay on Tailscale for good.
 - **Login before the move.** The API has no login today and refuses to start outside `development` (`core/auth.py`). No real data goes on the server until passkeys and backups work and the penetration test (S6) has no serious finding open.
 - **The server can disappear.** Oracle may reclaim or shut down free servers, so it must be possible to rebuild it from the repo, the secrets and a backup.
 
@@ -63,7 +65,7 @@ One fresh session each, committed and pushed to `main` once its checks pass. S1 
 - The server's backup key can add backups but not permanently delete them, so someone who breaks in can't destroy the history. Old ones are pruned from the PC.
 - Database roles aren't in `pg_dump`: the restore recreates them.
 - An iPhone alert when the last good backup is over 48 hours old.
-- A restore runbook. The user keeps the restic password, encryption keys and bank key in a password manager.
+- A restore runbook. The user keeps the restic password and encryption keys in a password manager; the provider keys are inside the backup, encrypted.
 - **Done when:** a backup restores into an empty stack with matching row counts, and provider secrets decrypt.
 
 ### S5: The server
@@ -71,18 +73,20 @@ One fresh session each, committed and pushed to `main` once its checks pass. S1 
 - The user creates the Oracle account and server; a script in the repo sets up the rest: Ubuntu LTS, Docker, Tailscale, automatic security updates.
 - Start at 2 cores and 4 GB of RAM: enough for two people, and real use should stay above the 20% memory line. Measured after a week, then resized if needed.
 - SSH opens to the user's IP for setup only; then every inbound rule is removed and SSH goes over Tailscale. Tailscale key expiry is off for the server.
+- Set up privately: `tailscale serve` to Caddy's port 8080, no Funnel yet.
 - Tailscale rules: the user's devices reach only HTTPS, and only the PC reaches SSH, which asks to sign in again. New devices need approval.
 - Database, secrets and Docker's data live on a separate encrypted (LUKS) volume. The key is never stored on the server, so the user unlocks it over SSH after each reboot. Security updates install by themselves; reboots are done by hand.
 - **Done when:** the empty production stack answers on its Tailscale name from the iPhone on 4G, a port scan of the public IP finds nothing, and after a reboot the data stays locked until the user unlocks it.
 
 ### S6: Penetration test
 
-On the real server with made-up data, two members and a private account, before anything real is on it. Only the user's own server and app are tested, without load or denial-of-service tests, and after checking Oracle's rules for testing one's own server.
+On the real server with made-up data, before anything real is on it: two independent users, a joint account they share, one account each of their own, and an invite nobody has used. Only the user's own server and app are tested, without load or denial-of-service tests, and after checking Oracle's rules for testing one's own server.
 
-- **From the internet:** port scan of the public IP, over IPv4 and IPv6.
+- **From the internet:** port scan of the public IP, over IPv4 and IPv6. Funnel is on only for this test, with made-up data: `scripts/check_public.py`, then the same through the real Funnel address, to see that it sends each visitor's own address and that a tailnet device gets the same treatment.
 - **From the tailnet:** what a device can reach beyond HTTPS, and what a device outside the rules can reach.
 - **Login:** passkey replay and wrong origin, reused enrolment links, session theft, fixation and expiry, CSRF, rate limits.
-- **Access:** every route without a session; one member reading or changing the other's private accounts and health data by guessing ids.
+- **Access:** every route without a session; one user reading or changing the other's accounts, categories, keys and health data by guessing ids; what each sees of a joint account; joining or keeping an account without the other's agreement.
+- **Invites and people:** a used, expired, replaced or guessed link; the People page and its API as somebody who isn't the administrator; what's left after removing a person.
 - **Input:** SQL injection, stored script in notes, tags and merchant names, requests the server can be tricked into making, oversized and malformed input.
 - **After a break-in:** what a taken-over API container reaches: the database, secrets, backups, Oracle's metadata service, the host.
 - **AI access:** the MCP login can't see another member's rows or write beyond category suggestions.
@@ -92,15 +96,16 @@ On the real server with made-up data, two members and a private account, before 
 
 ### S7: The move
 
-1. Add the new callback address in Enable Banking's Control Panel (user), and check the Trading 212 key isn't limited to the home IP.
+1. Add the new callback address in Enable Banking's Control Panel (user), and check the Trading 212 key isn't limited to the home IP. Anyone else with their own Enable Banking application does the same.
 2. Stop the PC's worker and API, so two workers never sync at once: the banks allow 4 unattended fetches a day per account.
-3. Back up, copy the secrets over Tailscale, restore, and compare counts.
+3. Back up, copy `encryption-keys` and the other secrets over Tailscale, restore, and compare counts. The provider keys come with the database; `cli check-secrets` shows they open.
 4. Enrol the user's passkeys and start the server's worker.
 5. Reinstall the iPhone app from the new address and switch notifications on there.
 6. Point Claude's MCP server at the hub over Tailscale SSH, and create the AI login again.
 7. A deploy command: pull, build, migrate, restart, health check; back up first.
 
 8. Test again with real data in place: public ports, routes without a session, tailnet rules, and that logs hold no personal data. Read-only.
+9. Switch Funnel on for good (README, "A public address"), only once that is clean. Then invite others.
 
 **Done when:** the re-test is clean, and bank, Trading 212 and Garmin syncs and a push alert all arrive with the PC off for a day. The PC's database is kept until the user says to delete it; development then uses made-up data.
 

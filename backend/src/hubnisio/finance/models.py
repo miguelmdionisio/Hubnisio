@@ -188,8 +188,6 @@ class Connection(Base):
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Trading 212: the API key and secret, encrypted (finance/keys.py).
     key_encrypted: Mapped[str | None] = mapped_column(Text)
-    # The key's file before `cli keys-import` moved it in.
-    key_file: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

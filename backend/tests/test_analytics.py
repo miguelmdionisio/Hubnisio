@@ -631,7 +631,7 @@ async def test_health_views_are_the_members_own_rows(
                     if column in model.__table__.columns:
                         assert same(value, getattr(expected, column)), (view, column)
             assert "user_id" not in found[0] and "raw" not in found[0], view
-            assert "key_file" not in found[0], view
+            assert "key_encrypted" not in found[0], view
 
         # The activities carry what was derived from each one's file, under its own name.
         derived = {
@@ -720,4 +720,11 @@ async def test_another_member_sees_none_of_the_members_health(
         "SELECT column_name FROM information_schema.columns"
         " WHERE table_schema = 'analytics' AND table_name LIKE 'health%%'",
     )
-    assert not {name for (name,) in columns} & {"lat", "lon", "raw", "data", "response", "key_file"}
+    assert not {name for (name,) in columns} & {
+        "lat",
+        "lon",
+        "raw",
+        "data",
+        "response",
+        "key_encrypted",
+    }

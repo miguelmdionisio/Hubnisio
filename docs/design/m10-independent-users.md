@@ -149,6 +149,7 @@ One at a time, each committed once its checks pass. U2 to U5 end with a security
   - S6: the penetration test adds two independent users, a joint account, invites, and attacks from the open internet. Funnel is on only while testing made-up data.
   - S7: encrypted keys move instead of files. Funnel goes on for good only after the test is clean.
 - Apply to the live database: backup first, then migrate, compare counts and totals, move the keys, sync.
+- **Built** on 2026-12-23 (migration 0030): `key_file` is gone from both `connections` tables, with the settings, Compose mounts and `keys-import` command that served the files. Nothing reads or needs `secrets/enable-banking.pem`, `secrets/trading212/` or `secrets/garmin/` any more; the user deletes them.
 
 ## Risks
 

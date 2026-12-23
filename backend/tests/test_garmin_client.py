@@ -2,7 +2,6 @@
 Bearer token and its reuse, a 401 retried once, 429 back-off, and windows."""
 
 from datetime import UTC, date, datetime
-from pathlib import Path
 
 import httpx
 import pytest
@@ -18,13 +17,11 @@ from hubnisio.health.providers.garmin.client import (
     USER_AGENT,
     ApiKey,
     GarminClient,
-    read_key_file,
     token_expiry,
     windows,
 )
 from hubnisio.health.providers.garmin.errors import (
     GarminError,
-    KeyFileError,
     KeyRejected,
     RateLimited,
 )
@@ -262,25 +259,3 @@ def test_token_expiry_reads_the_exp_claim() -> None:
     assert token_expiry(jwt(1_900_000_000)) == 1_900_000_000
     assert token_expiry("not-a-jwt") is None
     assert token_expiry("a.!!!.c") is None
-
-
-def test_read_key_file(tmp_path: Path) -> None:
-    path = tmp_path / "garmin"
-    path.write_text("# my key\n\nkey = abc-123 \n", encoding="utf-8")
-    assert read_key_file(path).key == "abc-123"
-    bare = tmp_path / "bare"
-    bare.write_text("abc-123==\n", encoding="utf-8")
-    assert read_key_file(bare).key == "abc-123=="
-    assert "abc" not in repr(read_key_file(path))
-
-    for text, message in [
-        ("secret=x\n", "isn't `key=…`"),
-        ("key=a\nkey=b\n", "more than one"),
-        ("# nothing\n", "no `key=` line"),
-    ]:
-        path.write_text(text, encoding="utf-8")
-        with pytest.raises(KeyFileError) as error:
-            read_key_file(path)
-        assert message in error.value.message
-    with pytest.raises(KeyFileError):
-        read_key_file(tmp_path / "missing")
