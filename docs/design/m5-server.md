@@ -78,6 +78,14 @@ One fresh session each, committed and pushed to `main` once its checks pass. S1 
 - Database, secrets and Docker's data live on a separate encrypted (LUKS) volume. The key is never stored on the server, so the user unlocks it over SSH after each reboot. Security updates install by themselves; reboots are done by hand.
 - **Done when:** the empty production stack answers on its Tailscale name from the iPhone on 4G, a port scan of the public IP finds nothing, and after a reboot the data stays locked until the user unlocks it.
 
+**As built (2026-12-23).** `deploy/server-setup.sh` has a stage for each step (`base`, `volume`, `close-ssh`, `hub`) and `deploy/tailnet-policy.hujson` the tailnet's rules; README, "The server". Oracle gave 2 cores and 4 GB, with Ubuntu 26.04.
+
+- Checked: no TCP port answers on the public IP (all 65,535, from outside); from the tailnet only 443 and, for the PC, 22; the hub opens on the iPhone; after a reboot the data stays locked and Docker off until `sudo hub-unlock`.
+- Docker's images live in containerd, so its folder is on the encrypted disk too.
+- Tailscale's firewall accepts everything bound for the tailnet before Docker's `DOCKER-USER` chain runs, so a container could reach the PC. The containers' rules are in the mangle table instead. Containers reach the internet (API, worker, backup) but not the tailnet, Oracle's metadata service or the server itself; web and database reach nothing outside.
+- Left: backups have no repository yet (Backblaze B2), and memory is measured after a week (about 1.2 GB of 3.8 used when empty).
+- For S6: UDP and IPv6 scans; Oracle's cloud agent, which stays installed, and what it lets the Oracle account do.
+
 ### S6: Penetration test
 
 On the real server with made-up data, before anything real is on it: two independent users, a joint account they share, one account each of their own, and an invite nobody has used. Only the user's own server and app are tested, without load or denial-of-service tests, and after checking Oracle's rules for testing one's own server.

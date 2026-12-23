@@ -1,0 +1,35 @@
+// Who reaches what on the tailnet (M5 S5). Paste it in the Tailscale admin console, under
+// "Access controls", with the two devices' own addresses; then tag the server `server`
+// (Machines > ... > Edit ACL tags). Anything not granted here is refused.
+{
+  "hosts": {
+    "pc": "<the PC's 100.x address>",
+    "iphone": "<the iPhone's 100.x address>",
+  },
+
+  "tagOwners": { "tag:server": ["autogroup:owner"] },
+
+  "grants": [
+    // The hub's pages, from any of the members' own devices.
+    { "src": ["autogroup:member"], "dst": ["tag:server"], "ip": ["tcp:443"] },
+    // SSH, from the PC alone.
+    { "src": ["pc"], "dst": ["tag:server"], "ip": ["tcp:22"] },
+    // The PC's own copy of the hub, until the move (S7).
+    { "src": ["autogroup:member"], "dst": ["autogroup:self"], "ip": ["tcp:443"] },
+    // Nothing starts from the server: a break-in there gets no further.
+  ],
+
+  "ssh": [
+    // "check": sign in to Tailscale again, at most 12 hours apart. Never as root.
+    { "action": "check", "src": ["autogroup:owner"], "dst": ["tag:server"], "users": ["ubuntu"] },
+  ],
+
+  // No "nodeAttrs" with "funnel": nothing can be made public before S6 passes.
+
+  // Checked by Tailscale at every save, which it refuses if one fails.
+  "tests": [
+    { "src": "pc", "accept": ["tag:server:443", "tag:server:22"], "deny": ["tag:server:8080", "tag:server:5432"] },
+    { "src": "iphone", "accept": ["tag:server:443"], "deny": ["tag:server:22", "tag:server:8080"] },
+    { "src": "tag:server", "deny": ["pc:443", "pc:22", "iphone:443"] },
+  ],
+}

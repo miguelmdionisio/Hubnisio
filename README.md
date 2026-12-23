@@ -77,6 +77,24 @@ The API and worker log in to Postgres as `hubnisio_app`, which can change rows b
 
 The containers run as non-root with read-only filesystems, no capabilities and memory limits; Postgres has no way out to the internet. Safari sends the session cookie only over HTTPS, so try it locally in Chrome or Edge. CI builds the images for ARM and fails on a known high or critical vulnerability that has a fix, in them or in the locked dependencies.
 
+### The server
+
+The hub's own server is an Oracle Cloud Always Free ARM machine with Ubuntu, set up by [deploy/server-setup.sh](deploy/server-setup.sh). To build it again:
+
+1. In Oracle: a server (`deploy/oracle-retry.sh` keeps asking until there is one) and an empty 50 GB block volume, attached as paravirtualized.
+2. Copy the script over and run `sudo ./server-setup.sh base`, then reboot.
+3. Join the tailnet: `sudo tailscale up --ssh --accept-dns=false --hostname=hubnisio`.
+4. `sudo ./server-setup.sh volume`, which asks for the disk's passphrase. Keep it in a password manager: without it the data is gone.
+5. Once SSH works over Tailscale, `sudo ./server-setup.sh close-ssh`.
+6. `sudo ./server-setup.sh hub` clones `main` to the encrypted disk, makes the passwords and the encryption key there, builds and starts the hub. Run again, it updates to the latest `main`.
+7. Put [deploy/tailnet-policy.hujson](deploy/tailnet-policy.hujson) in Tailscale's access controls and tag the server `server`.
+
+After every reboot the data stays locked and the hub off until you unlock it:
+
+```bash
+ssh -t ubuntu@hubnisio "sudo hub-unlock"
+```
+
 ### A public address
 
 Not switched on until the penetration test has passed (M5, S6). [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives the hub a normal web address with nothing to install, through a second port (`HUBNISIO_PUBLIC_PORT`, 8081) that answers only when Funnel says who the visitor is:
