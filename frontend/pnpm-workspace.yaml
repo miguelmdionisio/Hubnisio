@@ -1,7 +1,9 @@
-# Fixed versions of libraries our code generator pins to vulnerable ones (CI runs pnpm audit).
+# Fixed versions of libraries that our code generator, and Recharts (es-toolkit), would otherwise
+# bring in at vulnerable ones (CI runs pnpm audit).
 overrides:
   js-yaml@4: 4.3.2
   cross-spawn@7: 7.1.1
+  es-toolkit@1: 1.53.2
 # The shadcn CLI needs zod 3, which has no fix. It only reads our own component list, on the
 # development machine, and never ships.
 auditConfig:
