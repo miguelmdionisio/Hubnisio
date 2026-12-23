@@ -34,6 +34,7 @@ import {
 import { errorMessage } from '@/lib/errors';
 import { formatMoney, formatRelative } from '@/lib/format';
 import { CategoryPicker, categoryNames, useCategories } from './category-picker';
+import { Counts, JointRequests } from './joint-requests';
 import { NetWorth } from './net-worth';
 import { ListPanel } from './transaction-rows';
 import { useAccounts } from './use-accounts';
@@ -75,6 +76,7 @@ export function AccountsPage() {
           </Button>
         }
       />
+      <JointRequests />
       <NetWorth />
       {accounts.isPending && <Skeleton className="h-48 w-full" />}
       {accounts.isError && (
@@ -131,6 +133,8 @@ export function AccountsPage() {
                       </Button>
                     </div>
                     <p className="truncate text-[13px] text-muted-foreground">
+                      {account.shared_with.length > 0 &&
+                        `With ${account.shared_with.join(' and ')} · `}
                       {account.institution_name}
                       {account.is_investment && ' · investments'}
                       {account.iban_masked && (
@@ -157,22 +161,35 @@ export function AccountsPage() {
                   </div>
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 pl-[54px] text-[13px] text-muted-foreground">
-                  <Toggle
-                    label="In net worth"
-                    aria-label={`Count ${account.name} in net worth`}
-                    checked={account.include_in_net_worth}
-                    disabled={update.isPending}
-                    onChange={(checked) => change(account, { include_in_net_worth: checked })}
-                  />
-                  <Toggle
-                    label="Shared pot"
-                    title={POT_NOTE}
-                    aria-label={`${account.name} is a shared pot`}
-                    checked={account.is_pot}
-                    disabled={update.isPending}
-                    onChange={(checked) => change(account, { is_pot: checked })}
-                  />
-                  {account.is_pot && (
+                  {!(account.is_pot && account.shared_with.length > 0) && (
+                    <Toggle
+                      label="In net worth"
+                      aria-label={`Count ${account.name} in net worth`}
+                      checked={account.include_in_net_worth}
+                      disabled={update.isPending}
+                      onChange={(checked) => change(account, { include_in_net_worth: checked })}
+                    />
+                  )}
+                  {account.shared_with.length > 0 && (
+                    <Counts
+                      name={account.name}
+                      isPot={account.is_pot}
+                      categoryId={account.pot_category_id}
+                      disabled={update.isPending}
+                      onChange={(body) => change(account, body)}
+                    />
+                  )}
+                  {account.shared_with.length === 0 && (
+                    <Toggle
+                      label="Shared pot"
+                      title={POT_NOTE}
+                      aria-label={`${account.name} is a shared pot`}
+                      checked={account.is_pot}
+                      disabled={update.isPending}
+                      onChange={(checked) => change(account, { is_pot: checked })}
+                    />
+                  )}
+                  {account.is_pot && account.shared_with.length === 0 && (
                     <span className="flex items-center gap-1">
                       <Badge variant="outline">Not in totals</Badge>
                       <CategoryPicker
@@ -231,6 +248,11 @@ export function AccountsPage() {
       <DeleteDialog key={deleting?.id} account={deleting} onClose={() => setDeleting(null)} />
     </>
   );
+}
+
+/** A joint account isn't yours alone to delete: you leave it, and the other owner keeps it. */
+function removal(account: AccountOut) {
+  return account.shared_with.length > 0 ? 'Leave' : 'Delete';
 }
 
 /** One total per currency, over the accounts counted in net worth. */
@@ -321,10 +343,10 @@ function HiddenAccounts({
                         variant="outline"
                         size="sm"
                         className="text-destructive"
-                        aria-label={`Delete ${account.name}`}
+                        aria-label={`${removal(account)} ${account.name}`}
                         onClick={() => onDelete(account)}
                       >
-                        Delete
+                        {removal(account)}
                       </Button>
                     </div>
                   </TableCell>
@@ -423,11 +445,12 @@ function DeleteDialog({ account, onClose }: { account: AccountOut | null; onClos
     ...deleteAccountMutation(),
     onSuccess: () => {
       queryClient.invalidateQueries();
-      toast.success(`Deleted ${account?.name}.`);
+      toast.success(others ? `You left ${account?.name}.` : `Deleted ${account?.name}.`);
       onClose();
     },
   });
   const count = account?.transaction_count ?? 0;
+  const others = account?.shared_with.join(' and ');
 
   useEffect(() => {
     if (!account || account.transaction_count === 0) return;
@@ -454,11 +477,15 @@ function DeleteDialog({ account, onClose }: { account: AccountOut | null; onClos
             }}
           >
             <DialogHeader>
-              <DialogTitle>Delete {account.name}?</DialogTitle>
+              <DialogTitle>
+                {removal(account)} {account.name}?
+              </DialogTitle>
               <DialogDescription>
-                {count === 0
-                  ? 'It has no transactions.'
-                  : `Its ${count} ${count === 1 ? 'transaction goes' : 'transactions go'} with it, with their categories, notes and tags.`}
+                {others
+                  ? `You stop seeing it, and your categories, notes and tags on it go. It stays with ${others}.`
+                  : count === 0
+                    ? 'It has no transactions.'
+                    : `Its ${count} ${count === 1 ? 'transaction goes' : 'transactions go'} with it, with their categories, notes and tags.`}
               </DialogDescription>
             </DialogHeader>
             {count > 0 && <TransfersLine blocked={blocked} />}
@@ -487,7 +514,7 @@ function DeleteDialog({ account, onClose }: { account: AccountOut | null; onClos
                 Cancel
               </Button>
               <Button type="submit" variant="destructive" disabled={!ready || remove.isPending}>
-                Delete account
+                {others ? 'Leave account' : 'Delete account'}
               </Button>
             </DialogFooter>
           </form>

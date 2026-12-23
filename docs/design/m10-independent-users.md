@@ -73,6 +73,14 @@ One at a time, each committed once its checks pass. U2 to U5 end with a security
 
 - Matching across users on linking, the confirm-or-refuse step on both sides, the choice of how it counts, the account page with what each put in, and leaving.
 - **Done when:** with two made-up users linking the same account, transactions appear once, each keeps their own categories and totals, a refused or unanswered request shows nothing, and no route, alert or AI view reveals the other's private accounts.
+- **Built** on 2026-12-23 (migration 0026, `finance/joint.py`), with these differences:
+  - The newcomer gets their own copy at once, not only after a no: a bank gives its full history only right after linking, so waiting for an answer could lose it. Joining moves the copy into the first owner's account, matching transactions by reference, then text, then day and amount.
+  - Both confirm with their passkey, in turn: the first owner is told who asks; the newcomer learns who the other owner is only once they agreed, then joins or keeps their copy.
+  - A push alert, "A joint account to confirm", goes to whoever's turn it is.
+  - An account has two owners at most; somebody else linking it keeps their own copy.
+  - One connection fetches a joint account; another takes over when it ends, is hidden, or hasn't succeeded for 36 hours.
+  - The account's own page is Spending with that account picked, which adds what each owner put in. That uses each owner's transfer pairs: how much, never from where.
+  - Not checked against a real bank yet: whether Revolut gives both holders the same references. The hub copes either way.
 
 ### U4: Adding people
 

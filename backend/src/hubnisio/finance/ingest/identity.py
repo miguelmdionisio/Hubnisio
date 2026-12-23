@@ -17,10 +17,10 @@ import logging
 import re
 import unicodedata
 import uuid
-from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections import Counter, defaultdict, deque
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from hubnisio.finance.models import TransactionStatus
@@ -36,6 +36,43 @@ class SeenRecord:
     record: TransactionRecord
     payload_id: uuid.UUID
     seen_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Known:
+    """What tells one booked transaction from another when its bank reference can't."""
+
+    id: uuid.UUID
+    entry_reference: str | None
+    fingerprint: str
+    occurred_on: date
+    amount: Decimal
+    currency: str
+
+
+def pair_up(news: Sequence[Known], olds: Sequence[Known]) -> dict[uuid.UUID, uuid.UUID]:
+    """Which of `olds` each of `news` is, for one account seen through two people's links: the
+    same reference; else the same fingerprint; else the same day and amount. Each is used once,
+    in the order given. A bank may give each holder references and texts of their own."""
+    keys: list[Callable[[Known], object]] = [
+        lambda item: item.entry_reference,
+        lambda item: item.fingerprint,
+        lambda item: (item.occurred_on, item.amount, item.currency),
+    ]
+    pairs: dict[uuid.UUID, uuid.UUID] = {}
+    left, free = list(news), list(olds)
+    for key in keys:
+        options: dict[object, deque[Known]] = defaultdict(deque)
+        for old in free:
+            if key(old) is not None:
+                options[key(old)].append(old)
+        for new in left:
+            if key(new) is not None and options[key(new)]:
+                pairs[new.id] = options[key(new)].popleft().id
+        used = set(pairs.values())
+        left = [new for new in left if new.id not in pairs]
+        free = [old for old in free if old.id not in used]
+    return pairs
 
 
 @dataclass(frozen=True, slots=True)

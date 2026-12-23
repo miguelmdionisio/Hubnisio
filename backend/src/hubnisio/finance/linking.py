@@ -7,8 +7,8 @@ A bank:
 2. The bank redirects the browser back with `code` and `state`.
 3. `complete_connection`: turn the code into a session, then match each account it gives
    access to against the user's own accounts, so linking again keeps its history. Another user's
-   account is never matched, even with the same IBAN: a joint account is shared only once both
-   its owners agree (ADR-0011).
+   account is never matched, even with the same IBAN: the user gets a copy of their own, and
+   both are asked whether to share it (finance/joint.py).
 
 Trading 212: `link_trading212`, once `cli t212-link` has checked the member's key against the
 account summary.
@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from hubnisio.core.auth import Principal
 from hubnisio.core.crypto import SecretBox
 from hubnisio.core.models import User
+from hubnisio.finance.joint import request_shares
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
@@ -184,6 +185,7 @@ async def complete_connection(
             .on_conflict_do_nothing()
         )
     await _retire_replaced(session, principal, connection.id, linked)
+    await request_shares(session, principal.user_id)
     return connection, True
 
 

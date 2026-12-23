@@ -7,7 +7,7 @@ import ipaddress
 import time
 import uuid
 from collections.abc import AsyncIterator, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -19,10 +19,12 @@ from sqlalchemy.orm import aliased
 
 from hubnisio.core.auth import Principal, require_recent_passkey
 from hubnisio.core.crypto import SecretBox, get_secret_box
+from hubnisio.core.models import User
 from hubnisio.core.settings import get_settings
-from hubnisio.finance import linking, schemas, tasks
+from hubnisio.finance import joint, linking, schemas, tasks
 from hubnisio.finance.balances import latest_balances
 from hubnisio.finance.deps import CurrentPrincipal, DbSession
+from hubnisio.finance.insights.spending import add_months, month_start
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
@@ -264,8 +266,10 @@ async def list_accounts(
     ids = [account.id for account, _ in accounts]
     balances = await latest_balances(session, ids)
     counts = await _transaction_counts(session, ids)
+    shared = await _shared_with(session, principal, ids)
     return [
-        _account_out(account, own, balances.get(account.id), counts) for account, own in accounts
+        _account_out(account, own, balances.get(account.id), counts, shared)
+        for account, own in accounts
     ]
 
 
@@ -292,9 +296,7 @@ async def update_account(
     if "pot_category_id" in body.model_fields_set:
         own.pot_category_id = body.pot_category_id
     await session.commit()
-    balances = await latest_balances(session, [account.id])
-    counts = await _transaction_counts(session, [account.id])
-    return _account_out(account, own, balances.get(account.id), counts)
+    return await _one_account_out(session, principal, account, own)
 
 
 @router.delete(
@@ -341,7 +343,152 @@ async def delete_account(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+# Joint accounts
+
+
+@router.get("/joint-requests", operation_id="listJointRequests")
+async def list_joint_requests(
+    session: DbSession, principal: CurrentPrincipal
+) -> list[schemas.JointRequestOut]:
+    """Accounts you and somebody else both linked, until you agree to share them or don't."""
+    return [
+        schemas.JointRequestOut(
+            id=request.id,
+            step=request.step,
+            account_id=request.account.id,
+            account_name=account_name(request.account),
+            person=request.person,
+        )
+        for request in await joint.open_requests(session, principal.user_id)
+    ]
+
+
+@router.post(
+    "/joint-requests/{request_id}/agree",
+    status_code=status.HTTP_204_NO_CONTENT,
+    operation_id="agreeJointRequest",
+    dependencies=[Depends(require_recent_passkey)],
+)
+async def agree_joint_request(
+    request_id: uuid.UUID, session: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """As the account's first owner: the other person may see it, with its whole history."""
+    try:
+        await joint.agree(session, principal.user_id, request_id)
+    except joint.RequestGone as exc:
+        raise _no_request() from exc
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/joint-requests/{request_id}/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+    operation_id="declineJointRequest",
+)
+async def decline_joint_request(
+    request_id: uuid.UUID, session: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """Each keeps a copy of their own."""
+    try:
+        await joint.decline(session, principal.user_id, request_id)
+    except joint.RequestGone as exc:
+        raise _no_request() from exc
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/joint-requests/{request_id}/join",
+    operation_id="joinAccount",
+    dependencies=[Depends(require_recent_passkey)],
+)
+async def join_account(
+    request_id: uuid.UUID,
+    body: schemas.JoinAccount,
+    session: DbSession,
+    principal: CurrentPrincipal,
+) -> schemas.AccountOut:
+    """As the newcomer, once the first owner agreed: your copy becomes part of their account,
+    now yours too. What you decided about its transactions stays yours."""
+    if body.pot_category_id is not None:
+        await _pot_category(session, principal, body.pot_category_id)
+    try:
+        account_id = await joint.join(
+            session,
+            principal.user_id,
+            request_id,
+            is_pot=body.is_pot,
+            pot_category_id=body.pot_category_id,
+        )
+    except joint.RequestGone as exc:
+        raise _no_request() from exc
+    except joint.StillSyncing as exc:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This account is still syncing. Try again in a minute."
+        ) from exc
+    await session.commit()
+    account, own = await _own_account(session, principal, account_id)
+    return await _one_account_out(session, principal, account, own)
+
+
+@router.get("/accounts/{account_id}/contributions", operation_id="getAccountContributions")
+async def get_account_contributions(
+    account_id: uuid.UUID, month: date, session: DbSession, principal: CurrentPrincipal
+) -> schemas.AccountContributions:
+    """What each owner put into one of your accounts in `month`'s month."""
+    account, _ = await _own_account(session, principal, account_id)
+    start = month_start(month)
+    rows = await joint.put_in(session, account.id, start, add_months(start, 1))
+    names = {
+        user_id: name
+        for user_id, name in await session.execute(
+            select(User.id, User.display_name).where(User.id.in_([row.user_id for row in rows]))
+        )
+    }
+    owners = [
+        schemas.PutInOut(
+            name=names[row.user_id], is_you=row.user_id == principal.user_id, amount=row.amount
+        )
+        for row in rows
+        if row.user_id is not None
+    ]
+    return schemas.AccountContributions(
+        currency=account.currency,
+        owners=sorted(owners, key=lambda owner: (not owner.is_you, owner.name or "")),
+        other=next(row.amount for row in rows if row.user_id is None),
+    )
+
+
 # Helpers
+
+
+def _no_request() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, "Nothing to answer here any more.")
+
+
+async def _shared_with(
+    session: AsyncSession, principal: Principal, account_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[str]]:
+    """The other owners' names, for accounts the principal owns."""
+    found: dict[uuid.UUID, list[str]] = {}
+    for account_id, name in await session.execute(
+        select(AccountOwner.account_id, User.display_name)
+        .join(User, User.id == AccountOwner.user_id)
+        .where(AccountOwner.account_id.in_(account_ids), AccountOwner.user_id != principal.user_id)
+        .order_by(User.display_name)
+    ):
+        found.setdefault(account_id, []).append(name)
+    return found
+
+
+async def _one_account_out(
+    session: AsyncSession, principal: Principal, account: Account, own: AccountOwner
+) -> schemas.AccountOut:
+    balances = await latest_balances(session, [account.id])
+    counts = await _transaction_counts(session, [account.id])
+    shared = await _shared_with(session, principal, [account.id])
+    return _account_out(account, own, balances.get(account.id), counts, shared)
 
 
 async def _own_account(
@@ -566,6 +713,7 @@ def _account_out(
     own: AccountOwner,
     balance: BalanceSnapshot | None,
     transaction_counts: dict[uuid.UUID, int],
+    shared_with: dict[uuid.UUID, list[str]],
 ) -> schemas.AccountOut:
     return schemas.AccountOut(
         id=account.id,
@@ -580,6 +728,7 @@ def _account_out(
         pot_category_id=own.pot_category_id,
         is_investment=account.is_investment,
         transaction_count=transaction_counts.get(account.id, 0),
+        shared_with=shared_with.get(account.id, []),
         balance=(
             schemas.Balance(
                 balance_type=balance.balance_type,

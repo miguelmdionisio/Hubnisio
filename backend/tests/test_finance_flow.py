@@ -23,10 +23,12 @@ from hubnisio.core.db import get_sessionmaker
 from hubnisio.core.models import User
 from hubnisio.finance import api as finance_api
 from hubnisio.finance import sync
+from hubnisio.finance.alerts import joint_alerts
 from hubnisio.finance.ingest.apply import APPLY_FAILED
 from hubnisio.finance.ingest.renormalize import renormalize_account
-from hubnisio.finance.linking import session_id_context
+from hubnisio.finance.linking import complete_connection, session_id_context
 from hubnisio.finance.models import (
+    Account,
     AccountOwner,
     Connection,
     ConnectionStatus,
@@ -676,3 +678,309 @@ async def test_a_sync_pairs_transfers_and_names_counterparties(hub: Hub, people:
         )
     assert transfers == 1
     assert names == {"Pastelaria Exemplo", "Ana"}
+
+
+# Joint accounts (finance/joint.py)
+
+
+@dataclass(frozen=True)
+class Joint:
+    """Ana and Rui each linked the joint account; Rui also linked one of his own."""
+
+    ana: dict[str, Any]  # connections
+    rui: dict[str, Any]
+    account: str  # Ana's, the first
+    copy: str  # Rui's
+
+
+SHARED = [
+    tx("J1", "10.00", 20, text="CAFE"),
+    tx("J2", "25.00", 9, text="PINGO DOCE"),
+    tx("J3", "500.00", 8, direction="CRDT", text="TRANSFERENCIA"),
+]
+
+
+async def both_link(hub: Hub, people: People, *, ruis: list[dict[str, Any]] | None = None) -> Joint:
+    """The IBAN is new each time: the database isn't reset between tests."""
+    iban = f"PT50{uuid.uuid4().int % 10**21:021d}"
+    hub.bank.session_accounts = [bank_account("ana-1", uuid.uuid4().hex, iban)]
+    hub.bank.transactions["ana-1"] = SHARED
+    ana = await hub.link(people.owner)
+    await hub.sync(ana, sync.SyncTrigger.INITIAL)
+    own = f"PT50{uuid.uuid4().int % 10**21:021d}"
+    hub.bank.session_accounts = [
+        bank_account("rui-1", uuid.uuid4().hex, iban),
+        bank_account("rui-2", uuid.uuid4().hex, own),
+    ]
+    hub.bank.transactions["rui-1"] = SHARED if ruis is None else ruis
+    hub.bank.transactions["rui-2"] = [tx("P1", "500.00", 8, text="TRANSFERENCIA")]
+    rui = await hub.link(people.member)
+    await hub.sync(rui, sync.SyncTrigger.INITIAL)
+    return Joint(
+        ana=ana,
+        rui=rui,
+        account=str(await account_for(ana, "ana-1")),
+        copy=str(await account_for(rui, "rui-1")),
+    )
+
+
+async def asked(hub: Hub, principal: Principal) -> list[tuple[str, str, str | None]]:
+    async with hub.api(principal) as client:
+        response = await client.get("/api/finance/joint-requests")
+    return [(item["step"], item["account_id"], item["person"]) for item in response.json()]
+
+
+async def answer(hub: Hub, principal: Principal, what: str, body: Any = None) -> httpx.Response:
+    async with hub.api(principal) as client:
+        (request,) = (await client.get("/api/finance/joint-requests")).json()
+        return await client.post(f"/api/finance/joint-requests/{request['id']}/{what}", json=body)
+
+
+async def share(hub: Hub, people: People, **body: Any) -> None:
+    assert (await answer(hub, people.owner, "agree")).status_code == 204
+    joined = await answer(hub, people.member, "join", body)
+    assert joined.status_code == 200, joined.text
+
+
+async def items_on(hub: Hub, principal: Principal, account: str) -> list[dict[str, Any]]:
+    async with hub.api(principal) as client:
+        page = await client.get("/api/finance/transactions", params={"account_id": account})
+    return page.json()["items"]
+
+
+async def test_a_joint_account_is_shared_once_both_agree(hub: Hub, people: People) -> None:
+    joint = await both_link(hub, people)
+    assert await asked(hub, people.owner) == [("confirm", joint.account, "Rui")]
+    # The newcomer isn't told who has it, nor that they do anything with it.
+    assert await asked(hub, people.member) == [("waiting", joint.copy, None)]
+    async with hub.api(people.member) as client:  # nor can they answer for the owner
+        (request,) = (await client.get("/api/finance/joint-requests")).json()
+        for what, body in (("agree", None), ("decline", None), ("join", {})):
+            url = f"/api/finance/joint-requests/{request['id']}/{what}"
+            assert (await client.post(url, json=body)).status_code == 404, what
+    assert await items_on(hub, people.member, joint.account) == []
+
+    notes = {}
+    for person, account in ((people.owner, joint.account), (people.member, joint.copy)):
+        item = next(
+            i for i in await items_on(hub, person, account) if i["description"] == "PINGO DOCE"
+        )
+        async with hub.api(person) as client:
+            await client.patch(
+                f"/api/finance/transactions/{item['id']}", json={"note": f"of {person.user_id}"}
+            )
+        notes[person.user_id] = f"of {person.user_id}"
+
+    assert (await answer(hub, people.owner, "agree")).status_code == 204
+    assert await asked(hub, people.owner) == []
+    assert await asked(hub, people.member) == [("join", joint.copy, "Ana")]
+    joined = await answer(hub, people.member, "join", {})
+    assert joined.status_code == 200, joined.text
+    assert (joined.json()["id"], joined.json()["is_pot"]) == (joint.account, True)
+    assert joined.json()["shared_with"] == ["Ana"]
+    assert await asked(hub, people.member) == []
+
+    ids = []
+    for person in (people.owner, people.member):
+        items = await items_on(hub, person, joint.account)
+        assert sorted(i["description"] for i in items) == ["CAFE", "PINGO DOCE", "TRANSFERENCIA"]
+        assert [i["note"] for i in items if i["note"]] == [notes[person.user_id]]
+        ids.append({i["id"] for i in items})
+    assert ids[0] == ids[1]
+    assert await items_on(hub, people.member, joint.copy) == []
+
+    # What each put in: Rui's deposit is paired with his own account, which Ana can't see.
+    month = (TODAY - timedelta(days=8)).isoformat()
+    async with hub.api(people.owner) as client:
+        put_in = await client.get(
+            f"/api/finance/accounts/{joint.account}/contributions", params={"month": month}
+        )
+        accounts = (await client.get("/api/finance/accounts")).json()
+    assert put_in.json() == {
+        "currency": "EUR",
+        "owners": [
+            {"name": "Ana", "is_you": True, "amount": "0"},
+            {"name": "Rui", "is_you": False, "amount": "500.0000"},
+        ],
+        "other": "0",
+    }
+    assert [(a["id"], a["shared_with"], a["is_pot"]) for a in accounts] == [
+        (joint.account, ["Rui"], False)
+    ]
+
+    # Renormalizing replays both people's fetches and changes nothing.
+    async with get_sessionmaker()() as session, session.begin():
+        result = await renormalize_account(session, uuid.UUID(joint.account))
+    assert (result.syncs, result.transactions, result.removed) == (2, 3, 0)
+
+
+async def test_a_declined_joint_account_stays_two(hub: Hub, people: People) -> None:
+    joint = await both_link(hub, people)
+    async with hub.api(people.owner) as client:
+        (request,) = (await client.get("/api/finance/joint-requests")).json()
+    url = f"/api/finance/joint-requests/{request['id']}"
+    assert (await answer(hub, people.owner, "decline")).status_code == 204
+    assert (await asked(hub, people.owner), await asked(hub, people.member)) == ([], [])
+    async with hub.api(people.member) as client:
+        assert (await client.post(f"{url}/join", json={})).status_code == 404
+    assert len(await items_on(hub, people.member, joint.copy)) == 3
+    assert await items_on(hub, people.member, joint.account) == []
+
+    # Linking again doesn't ask again, but the first owner can change their mind.
+    await hub.link(people.member)
+    assert await asked(hub, people.owner) == []
+    async with hub.api(people.owner) as client:
+        assert (await client.post(f"{url}/agree")).status_code == 204
+    # The newcomer can say no too.
+    assert (await answer(hub, people.member, "decline")).status_code == 204
+    assert (await asked(hub, people.owner), await asked(hub, people.member)) == ([], [])
+
+
+async def test_the_newcomers_older_history_comes_along(hub: Hub, people: People) -> None:
+    """With a rule and a pot category of theirs; the reference and the text a bank gives each
+    holder can differ, and the transaction is still one."""
+    ruis = [
+        tx("OLD", "7.00", 200, text="ANTIGA"),
+        tx("RUI-1", "10.00", 20, text="CAFE"),
+        tx("RUI-2", "25.00", 9, text="Compra Pingo"),
+        tx("RUI-3", "500.00", 8, direction="CRDT", text="TRANSFERENCIA"),
+    ]
+    joint = await both_link(hub, people, ruis=ruis)
+    async with hub.api(people.member) as client:
+        rent, food = [
+            (
+                await client.post("/api/finance/categories", json={"name": name, "kind": "expense"})
+            ).json()["id"]
+            for name in ("Rent", "Food")
+        ]
+        rule = {
+            "name": "Conta",
+            "conditions": [{"field": "account", "op": "is", "value": joint.copy}],
+            "actions": [{"type": "set_category", "category_id": food}],
+        }
+        made = await client.post("/api/finance/rules", json=rule)
+        assert made.status_code == 201, made.text
+    await share(hub, people, is_pot=True, pot_category_id=rent)
+
+    for person in (people.owner, people.member):
+        assert len(await items_on(hub, person, joint.account)) == 4
+    async with hub.api(people.member) as client:
+        (rule_now,) = [
+            r for r in (await client.get("/api/finance/rules")).json() if r["name"] == "Conta"
+        ]
+        (account, _) = (await client.get("/api/finance/accounts")).json()
+    assert rule_now["conditions"][0]["value"] == joint.account
+    assert (account["id"], account["pot_category_id"]) == (joint.account, rent)
+
+    # Ana's bank access ends: Rui's connection takes over, and nothing is stored twice.
+    async with hub.api(people.owner) as client:
+        await client.delete(f"/api/finance/connections/{joint.ana['id']}")
+    hub.bank.transactions["rui-1"] = [*ruis, tx("RUI-4", "10.00", 9, text="CAFE")]
+    await hub.sync(joint.rui)
+    assert len(await items_on(hub, people.owner, joint.account)) == 5
+    async with get_sessionmaker()() as session, session.begin():
+        result = await renormalize_account(session, uuid.UUID(joint.account))
+    assert (result.transactions, result.removed) == (5, 0)
+
+
+async def test_one_connection_at_a_time_syncs_a_joint_account(hub: Hub, people: People) -> None:
+    joint = await both_link(hub, people)
+    await share(hub, people)
+
+    async def fetched(connection: dict[str, Any]) -> list[str]:
+        hub.bank.requests.clear()
+        outcome = await hub.sync(connection)
+        assert outcome.failed == 0
+        return sorted({r.url.path.split("/")[2] for r in hub.bank.calls("/accounts/.+")})
+
+    # Rui's synced it last, before joining: it keeps the account, and Ana's leaves it alone.
+    assert await fetched(joint.ana) == []
+    assert await fetched(joint.rui) == ["rui-1", "rui-2"]
+    async with hub.api(people.owner) as client:
+        (connection,) = (await client.get("/api/finance/connections")).json()
+    assert connection["last_synced_at"] is not None  # up to date all the same
+
+    # Hidden by Rui, it's only Ana's to sync.
+    async with hub.api(people.member) as client:
+        await client.patch(f"/api/finance/accounts/{joint.account}", json={"hidden": True})
+    assert await fetched(joint.rui) == ["rui-2"]
+    assert await fetched(joint.ana) == ["ana-1"]
+
+    # When it leaves the account, the other's stays as it was.
+    async with hub.api(people.member) as client:
+        url = f"/api/finance/accounts/{joint.account}"
+        assert (await client.delete(url, params={"confirm": True})).status_code == 204
+    assert await fetched(joint.rui) == ["rui-2"]
+    async with hub.api(people.owner) as client:
+        (account,) = (await client.get("/api/finance/accounts")).json()
+    assert (account["shared_with"], account["transaction_count"]) == ([], 3)
+
+
+async def test_only_two_people_share_an_account(hub: Hub, people: People) -> None:
+    joint = await both_link(hub, people)
+    async with get_sessionmaker()() as session, session.begin():
+        eva = User(email=f"eva-{uuid.uuid4().hex[:8]}@example.com", display_name="Eva")
+        session.add(eva)
+    third = Principal(eva.id, is_admin=False)
+    async with get_sessionmaker()() as session:
+        account = await session.get_one(Account, uuid.UUID(joint.account))
+        iban = account.iban
+    hub.bank.session_accounts = [bank_account("eva-1", uuid.uuid4().hex, iban or "")]
+    await hub.link(third)
+    assert sorted(p for _, _, p in await asked(hub, people.owner) if p) == ["Eva", "Rui"]
+
+    async with hub.api(people.owner) as client:
+        for request in (await client.get("/api/finance/joint-requests")).json():
+            await client.post(f"/api/finance/joint-requests/{request['id']}/agree")
+    async with hub.api(third) as client:
+        (evas,) = (await client.get("/api/finance/joint-requests")).json()
+    # An agreed request is only its newcomer's to answer: not Eva's, nor the first owner's.
+    async with hub.api(people.member) as client:
+        (ruis,) = (await client.get("/api/finance/joint-requests")).json()
+    for person in (third, people.owner):
+        async with hub.api(person) as client:
+            taken = await client.post(f"/api/finance/joint-requests/{ruis['id']}/join", json={})
+        assert taken.status_code == 404
+    assert (await answer(hub, people.member, "join", {})).status_code == 200
+    # Rui was first: there's nothing left for Eva to join, or to see.
+    assert await asked(hub, third) == []
+    async with hub.api(third) as client:
+        url = f"/api/finance/joint-requests/{evas['id']}/join"
+        assert (await client.post(url, json={})).status_code == 404
+    assert await items_on(hub, third, joint.account) == []
+
+
+async def test_two_people_linking_at_once_are_still_asked(hub: Hub, people: People) -> None:
+    """Whoever stores the account second finds the first one's."""
+    iban = f"PT50{uuid.uuid4().int % 10**21:021d}"
+    hub.bank.session_accounts = [bank_account("x-1", uuid.uuid4().hex, iban)]
+    states = []
+    for person in (people.owner, people.member):
+        async with hub.api(person) as client:
+            body = {"institution_name": "Banco BPI", "country": "PT"}
+            await client.post("/api/finance/connections", json=body)
+            states.append((person, hub.bank.state()))
+
+    async def finish(person: Principal, state: str) -> None:
+        async with get_sessionmaker()() as session, session.begin(), hub.client() as client:
+            await complete_connection(session, client, BOX, person, code="c", state=state)
+            await asyncio.sleep(0.2)
+
+    await asyncio.gather(*(finish(*pair) for pair in states))
+    steps = [step for p in (people.owner, people.member) for step, _, _ in await asked(hub, p)]
+    assert sorted(steps) == ["confirm", "waiting"]
+
+
+async def test_the_joint_account_alert_goes_to_whose_turn_it_is(hub: Hub, people: People) -> None:
+    await both_link(hub, people)
+
+    async def alerts() -> list[list[str]]:
+        async with get_sessionmaker()() as session:
+            return [
+                [alert.body for alert in await joint_alerts(session, person.user_id)]
+                for person in (people.owner, people.member)
+            ]
+
+    assert await alerts() == [["Rui linked Conta à Ordem too. Share it?"], []]
+    await answer(hub, people.owner, "agree")
+    assert await alerts() == [[], ["Ana agreed to share Conta à Ordem."]]

@@ -28,6 +28,7 @@ from hubnisio.core.db import get_sessionmaker
 from hubnisio.core.settings import get_settings
 from hubnisio.finance.categorize.run import after_sync
 from hubnisio.finance.ingest.apply import APPLY_FAILED, NORMALIZERS, apply_payloads
+from hubnisio.finance.joint import syncs_elsewhere
 from hubnisio.finance.models import (
     AccountOwner,
     Connection,
@@ -57,6 +58,9 @@ from hubnisio.finance.providers.trading212.client import Trading212Client
 logger = logging.getLogger(__name__)
 
 OVERLAP = timedelta(days=14)
+# How long another owner's connection may go without a success before this one takes over a
+# joint account: a full day of scheduled syncs missed.
+TAKE_OVER_AFTER = timedelta(hours=36)
 
 
 class SyncTrigger(enum.StrEnum):
@@ -142,7 +146,13 @@ async def sync_connection(
         user_id = connection.user_id
         links = (
             await session.execute(
-                select(ProviderAccount.provider_account_uid, ProviderAccount.account_id)
+                select(
+                    ProviderAccount.provider_account_uid,
+                    ProviderAccount.account_id,
+                    ProviderAccount.account_id.in_(
+                        syncs_elsewhere(connection_id, user_id, started_at - TAKE_OVER_AFTER)
+                    ).label("elsewhere"),
+                )
                 .join(AccountOwner, AccountOwner.account_id == ProviderAccount.account_id)
                 # An account this user hid is retired: the bank isn't asked for it any more.
                 .where(
@@ -156,7 +166,9 @@ async def sync_connection(
 
     outcome = SyncOutcome(provider)
     async with client_factory(connection) as client:
-        for uid, account_id in links:
+        for uid, account_id, elsewhere in links:
+            if elsewhere:
+                continue
             result = await _sync_account(
                 client,
                 connection_id=connection_id,
@@ -180,13 +192,15 @@ async def sync_connection(
                     await _expire_connection(connection_id)
                     break
 
-    if outcome.succeeded:
+    # Up to date too when every account is a joint one that another connection keeps so.
+    if outcome.succeeded or (links and all(link.elsewhere for link in links)):
         async with sessionmaker() as session, session.begin():
             connection = await session.get(Connection, connection_id)
             if connection is not None:
                 connection.last_synced_at = datetime.now(UTC)
+    if outcome.succeeded:
         await _refresh_user_layers(
-            [account_id for _, account_id in links],
+            [link.account_id for link in links if not link.elsewhere],
             started_at,
             initial=trigger is SyncTrigger.INITIAL,
         )

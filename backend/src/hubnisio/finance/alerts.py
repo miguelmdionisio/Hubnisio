@@ -15,13 +15,16 @@ from hubnisio.core.auth import Principal, all_principals
 from hubnisio.core.models import AlertKind
 from hubnisio.core.push import Alert
 from hubnisio.finance.budgets import budgets_for_month
+from hubnisio.finance.joint import open_requests
 from hubnisio.finance.models import (
     Connection,
     ConnectionStatus,
+    JointStep,
     SyncRun,
     SyncStatus,
     TransactionKind,
 )
+from hubnisio.finance.naming import account_name
 from hubnisio.finance.recurring_api import upcoming_payments
 
 # A connection is failing once its last success is this old and its latest attempt failed.
@@ -136,6 +139,31 @@ async def connection_alerts(
     return alerts
 
 
+async def joint_alerts(session: AsyncSession, user_id: uuid.UUID) -> list[Alert]:
+    """An account two people linked, when it's this user's turn to answer. Once per step."""
+    alerts = []
+    for request in await open_requests(session, user_id):
+        if request.step is JointStep.WAITING:
+            continue
+        name = account_name(request.account)
+        body = (
+            f"{request.person} linked {name} too. Share it?"
+            if request.step is JointStep.CONFIRM
+            else f"{request.person} agreed to share {name}."
+        )
+        alerts.append(
+            Alert(
+                user_id=user_id,
+                kind=AlertKind.JOINT_ACCOUNT,
+                key=f"joint_account:{request.id}:{request.step}",
+                title="Joint account",
+                body=body,
+                url="/finance/accounts",
+            )
+        )
+    return alerts
+
+
 async def finance_alerts(session: AsyncSession, now: datetime, today: date) -> list[Alert]:
     """Every member's finance alerts, as of `now` (and `today`, in the alerts' time zone)."""
     alerts: list[Alert] = []
@@ -143,4 +171,5 @@ async def finance_alerts(session: AsyncSession, now: datetime, today: date) -> l
         alerts += await bill_alerts(session, principal, today)
         alerts += await budget_alerts(session, principal, today)
         alerts += await connection_alerts(session, principal.user_id, now)
+        alerts += await joint_alerts(session, principal.user_id)
     return alerts

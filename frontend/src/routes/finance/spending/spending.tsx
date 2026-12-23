@@ -1,14 +1,17 @@
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ChartColumn } from 'lucide-react';
+import { getAccountContributionsOptions } from '@/api/@tanstack/react-query.gen';
 import type { SpendingMonth } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
 import { useCategoryStyles } from '@/components/category-chip';
 import { formatMoney, formatWholeMoney } from '@/lib/format';
 import { useIsDesktop } from '@/lib/media';
-import { currentMonth } from '@/lib/months';
+import { currentMonth, monthStart } from '@/lib/months';
 import { cn } from '@/lib/utils';
 import { QueryView } from '@/routes/overview/panel';
 import { TransactionDays } from '../transaction-rows';
+import { useAccounts } from '../use-accounts';
 import { DayBars, Donut, RunningTotal, type Slice } from './charts';
 import {
   Change,
@@ -42,10 +45,57 @@ export function SpendingPage() {
     <>
       <PageHeader title="Spending" />
       <SpendingControls search={search} setSearch={setSearch} />
+      <PutIn search={search} />
       <QueryView query={month} skeleton="mt-5 h-72 rounded-[18px]">
         {(data) => <Figures data={data} search={search} setSearch={setSearch} />}
       </QueryView>
     </>
+  );
+}
+
+/** For one joint account: what each owner put into it this month. */
+function PutIn({ search }: { search: SpendingSearch }) {
+  const { listed } = useAccounts();
+  const account = listed.find((item) => item.id === search.account);
+  const joint = account !== undefined && account.shared_with.length > 0;
+  const query = useQuery({
+    ...getAccountContributionsOptions({
+      path: { account_id: account?.id ?? '' },
+      query: { month: monthStart(search.month ?? currentMonth()) },
+    }),
+    enabled: joint,
+  });
+  if (!joint) return null;
+  return (
+    <section
+      aria-label={`Put into ${account.name}`}
+      className="mt-4 rounded-[18px] bg-surface px-4 py-3"
+    >
+      <QueryView query={query} skeleton="h-14">
+        {({ owners, other, currency }) => (
+          <dl className="flex flex-wrap gap-x-8 gap-y-2">
+            {owners.map((owner) => (
+              <div key={owner.is_you ? 'you' : owner.name}>
+                <dt className="text-[13px] text-muted-foreground">
+                  {owner.is_you ? 'You put in' : `${owner.name} put in`}
+                </dt>
+                <dd className="text-[15px] font-semibold tabular-nums">
+                  {formatMoney(owner.amount, currency)}
+                </dd>
+              </div>
+            ))}
+            {Number(other) !== 0 && (
+              <div>
+                <dt className="text-[13px] text-muted-foreground">Other money in</dt>
+                <dd className="text-[15px] font-semibold tabular-nums">
+                  {formatMoney(other, currency)}
+                </dd>
+              </div>
+            )}
+          </dl>
+        )}
+      </QueryView>
+    </section>
   );
 }
 

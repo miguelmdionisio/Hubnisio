@@ -41,7 +41,7 @@ What BPI's, Revolut's and Trading 212's own apps can't do:
 ## Capabilities and Constraints
 
 - Pages today: Overview (spent, left to spend, due soon, net worth, budgets, coming up, spent per day), Spending (with category and merchant pages), Transactions, Categories, Merchants, Rules, Budgets, Recurring, Accounts, Bank connections, Investments.
-- **Totals are the user's own:** they count what the user moves into shared pots, not what the pot spends. Another user's accounts never show, not even by name.
+- **Totals are the user's own:** they count what the user moves into shared pots, not what the pot spends. Another user's accounts never show, not even by name; a joint account shows once both owners agreed.
 - Money is multi-currency (EUR, MAD, instruments in other currencies), shown in EUR.
 - Desktop and mobile web both count: the user is on iPhone, and quick glances and alerts will happen there. Every page and the navigation are designed for both. No native app planned.
 - More domains will join finance (sport and others), each with its own pages; navigation and the design system must hold several domains.

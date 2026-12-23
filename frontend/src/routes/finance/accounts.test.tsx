@@ -23,6 +23,7 @@ function account(id: string, overrides: Partial<AccountOut>): AccountOut {
     pot_category_id: null,
     is_investment: false,
     transaction_count: 0,
+    shared_with: [],
     balance: {
       balance_type: 'ITAV',
       amount: '90.0000',
@@ -265,4 +266,84 @@ test('shows net worth with its change over 30 days, above the accounts', async (
   expect(section.getByText('+€120.00')).toBeDefined();
   expect(section.getByText('in 30 days')).toBeDefined();
   expect(section.getByText('3 without a price')).toBeDefined();
+});
+
+const ASK = { id: 'j1', step: 'confirm', account_id: 'a1', account_name: 'Conta', person: 'Rui' };
+
+test("somebody else's link of an account is confirmed or kept separate", async () => {
+  let requests: unknown[] = [ASK];
+  const calls = mockApi({
+    'GET /api/finance/accounts': () => [account('a1', { name: 'Conta' })],
+    'GET /api/finance/joint-requests': () => requests,
+    'POST /api/finance/joint-requests/j1/agree': () => {
+      requests = [];
+      return new Response(null, { status: 204 });
+    },
+    'POST /api/finance/joint-requests/j1/decline': () => {
+      requests = [];
+      return new Response(null, { status: 204 });
+    },
+  });
+  renderAt('/finance/accounts');
+
+  expect(await screen.findByRole('heading', { name: 'Rui linked Conta too' })).toBeDefined();
+  fireEvent.click(screen.getByRole('button', { name: 'Keep separate' }));
+  // Taken back from the toast, once the card is gone.
+  fireEvent.click(await screen.findByRole('button', { name: 'Share it after all' }));
+  await waitFor(() => expect(calls.some((call) => call.path.endsWith('/j1/agree'))).toBe(true));
+  expect(screen.queryByRole('heading', { name: 'Rui linked Conta too' })).toBeNull();
+});
+
+test('the newcomer waits, then joins and picks how it counts', async () => {
+  let step = 'waiting';
+  const calls = mockApi({
+    'GET /api/finance/accounts': () => [account('a1', { name: 'Conta' })],
+    'GET /api/finance/joint-requests': () => [
+      { ...ASK, step, person: step === 'waiting' ? null : 'Ana' },
+    ],
+    'POST /api/finance/joint-requests/j1/join': () => account('a9', {}),
+  });
+  const first = renderAt('/finance/accounts');
+  expect(await screen.findByText(/waiting for its other owner to confirm/)).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Keep separate' })).toBeNull();
+  first.unmount();
+
+  step = 'join';
+  renderAt('/finance/accounts');
+  await screen.findByRole('heading', { name: 'Share Conta with Ana?' });
+  expect(screen.getByRole('button', { name: 'What I put in' }).ariaPressed).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: 'In full' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Share it' }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+      is_pot: false,
+      pot_category_id: null,
+    }),
+  );
+});
+
+test('a joint account names its other owner, and is left rather than deleted', async () => {
+  const calls = mockApi({
+    'GET /api/finance/accounts': () => [
+      account('a1', { name: 'Conta', shared_with: ['Rui'] }),
+      account('a2', { name: 'Antiga', shared_with: ['Rui'], hidden_at: HIDDEN_AT }),
+    ],
+    'PATCH /api/finance/accounts/a1': () => account('a1', { is_pot: true }),
+    'DELETE /api/finance/accounts/a2': () => new Response(null, { status: 204 }),
+  });
+  renderAt('/finance/accounts');
+
+  expect(await screen.findByText(/With Rui/)).toBeDefined();
+  expect(screen.queryByRole('switch', { name: /shared pot/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'What I put in' }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ is_pot: true }),
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: /Hidden accounts/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Leave Antiga' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Leave Antiga?' });
+  expect(within(dialog).getByText(/It stays with Rui/)).toBeDefined();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Leave account' }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'DELETE')).toBe(true));
 });

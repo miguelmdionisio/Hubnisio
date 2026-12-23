@@ -168,6 +168,7 @@ class AlertKind(enum.StrEnum):
     SYNC_FAILING = "sync_failing"  # a bank or Garmin connection failing for a day
     KEY_LAPSING = "key_lapsing"  # the Garmin key lapses within two weeks
     BACKUP_STALE = "backup_stale"  # no good backup for two days, to administrators
+    JOINT_ACCOUNT = "joint_account"  # somebody else linked an account the user has too
 
 
 class Backup(Base):

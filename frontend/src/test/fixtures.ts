@@ -33,6 +33,7 @@ export const account: AccountOut = {
   is_investment: false,
   transaction_count: 0,
   balance: null,
+  shared_with: [],
 };
 
 export function transaction(id: string, overrides: Partial<TransactionOut> = {}): TransactionOut {

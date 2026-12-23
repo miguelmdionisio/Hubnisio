@@ -174,3 +174,25 @@ test('the month stepper stops at this month', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
   await waitFor(() => expect(router.state.location.search).toHaveProperty('month'));
 });
+
+test("a joint account's own page shows what each owner put in", async () => {
+  const calls = mockSpending({
+    'GET /api/finance/accounts': () => [account, { ...pot, shared_with: ['Rui'] }],
+    'GET /api/finance/accounts/a-pot/contributions': () => ({
+      currency: 'EUR',
+      owners: [
+        { name: 'Ana', is_you: true, amount: '500.0000' },
+        { name: 'Rui', is_you: false, amount: '450.0000' },
+      ],
+      other: '0',
+    }),
+  });
+  renderAt('/finance/spending?month=2026-09&account=a-pot');
+
+  const card = await screen.findByRole('region', { name: 'Put into Joint pot' });
+  expect(await within(card).findByText('You put in')).toBeDefined();
+  expect(within(card).getByText('€450.00')).toBeDefined();
+  expect(within(card).queryByText('Other money in')).toBeNull();
+  const call = calls.find((c) => c.path.endsWith('/contributions'));
+  expect(call?.search.get('month')).toBe('2026-09-01');
+});

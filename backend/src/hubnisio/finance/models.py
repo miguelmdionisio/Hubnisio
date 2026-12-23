@@ -128,6 +128,22 @@ class RecurringStatus(enum.StrEnum):
     CANCELLED = "cancelled"  # three missed in a row, or the user said it stopped
 
 
+class JointStatus(enum.StrEnum):
+    """Where sharing an account two people both linked stands (finance/joint.py)."""
+
+    ASKED = "asked"  # the first owner hasn't answered
+    AGREED = "agreed"  # they agreed; the newcomer hasn't joined
+    DECLINED = "declined"  # either said no: each keeps their own copy
+
+
+class JointStep(enum.StrEnum):
+    """Where a request stands, as one of its two people sees it."""
+
+    CONFIRM = "confirm"  # the first owner is asked
+    WAITING = "waiting"  # the newcomer, until they answer
+    JOIN = "join"  # they agreed: the newcomer is asked
+
+
 class Review(enum.StrEnum):
     """What the user made of a detected series. Only confirmed ones count (ADR-0007)."""
 
@@ -224,6 +240,27 @@ class AccountOwner(Base):
     pot_category_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.categories.id", ondelete="SET NULL")
     )
+
+
+class JointRequest(Base):
+    """A newcomer's copy of an account somebody else already has, and whether the two agreed to
+    share it (finance/joint.py). Joining deletes the copy, and this with it."""
+
+    __tablename__ = "joint_requests"
+    __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.accounts.id", ondelete="CASCADE"), unique=True
+    )
+    target_account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.accounts.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[JointStatus] = mapped_column(
+        _enum(JointStatus, "joint_status"), server_default=JointStatus.ASKED
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class ProviderAccount(Base):

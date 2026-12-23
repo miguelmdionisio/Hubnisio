@@ -988,6 +988,214 @@
         }
       }
     },
+    "/api/finance/joint-requests": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "List Joint Requests",
+        "description": "Accounts you and somebody else both linked, until you agree to share them or don't.",
+        "operationId": "listJointRequests",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/JointRequestOut"
+                  },
+                  "type": "array",
+                  "title": "Response Listjointrequests"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/joint-requests/{request_id}/agree": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Agree Joint Request",
+        "description": "As the account's first owner: the other person may see it, with its whole history.",
+        "operationId": "agreeJointRequest",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/joint-requests/{request_id}/decline": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Decline Joint Request",
+        "description": "Each keeps a copy of their own.",
+        "operationId": "declineJointRequest",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/joint-requests/{request_id}/join": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Join Account",
+        "description": "As the newcomer, once the first owner agreed: your copy becomes part of their account,\nnow yours too. What you decided about its transactions stays yours.",
+        "operationId": "joinAccount",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinAccount"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/accounts/{account_id}/contributions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Get Account Contributions",
+        "description": "What each owner put into one of your accounts in `month`'s month.",
+        "operationId": "getAccountContributions",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountContributions"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/finance/transactions": {
       "get": {
         "tags": [
@@ -3330,6 +3538,33 @@
   },
   "components": {
     "schemas": {
+      "AccountContributions": {
+        "properties": {
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "owners": {
+            "items": {
+              "$ref": "#/components/schemas/PutInOut"
+            },
+            "type": "array",
+            "title": "Owners"
+          },
+          "other": {
+            "type": "string",
+            "title": "Other"
+          }
+        },
+        "type": "object",
+        "required": [
+          "currency",
+          "owners",
+          "other"
+        ],
+        "title": "AccountContributions",
+        "description": "What each owner put into a joint account in a month, less what they took back."
+      },
       "AccountDeleteBlocked": {
         "properties": {
           "detail": {
@@ -3444,6 +3679,13 @@
                 "type": "null"
               }
             ]
+          },
+          "shared_with": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Shared With"
           }
         },
         "type": "object",
@@ -3460,7 +3702,8 @@
           "pot_category_id",
           "is_investment",
           "transaction_count",
-          "balance"
+          "balance",
+          "shared_with"
         ],
         "title": "AccountOut"
       },
@@ -4917,7 +5160,8 @@
           "budget_over",
           "sync_failing",
           "key_lapsing",
-          "backup_stale"
+          "backup_stale",
+          "joint_account"
         ],
         "title": "AlertKind",
         "description": "What a push alert is about (M9 P6). Each can be turned off per member."
@@ -7615,6 +7859,82 @@
         ],
         "title": "InvestmentsOut"
       },
+      "JoinAccount": {
+        "properties": {
+          "is_pot": {
+            "type": "boolean",
+            "title": "Is Pot",
+            "default": true
+          },
+          "pot_category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pot Category Id"
+          }
+        },
+        "type": "object",
+        "title": "JoinAccount",
+        "description": "How a joint account counts for whoever joins it: what they put in, or in full."
+      },
+      "JointRequestOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "step": {
+            "$ref": "#/components/schemas/JointStep"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Account Id"
+          },
+          "account_name": {
+            "type": "string",
+            "title": "Account Name"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "step",
+          "account_id",
+          "account_name",
+          "person"
+        ],
+        "title": "JointRequestOut",
+        "description": "An account two people linked, and whose turn it is (finance/joint.py)."
+      },
+      "JointStep": {
+        "type": "string",
+        "enum": [
+          "confirm",
+          "waiting",
+          "join"
+        ],
+        "title": "JointStep",
+        "description": "Where a request stands, as one of its two people sees it."
+      },
       "LastNight": {
         "properties": {
           "day": {
@@ -8566,6 +8886,36 @@
           "alerts"
         ],
         "title": "PushSettings"
+      },
+      "PutInOut": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "is_you": {
+            "type": "boolean",
+            "title": "Is You"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "is_you",
+          "amount"
+        ],
+        "title": "PutInOut"
       },
       "RacePrediction": {
         "properties": {

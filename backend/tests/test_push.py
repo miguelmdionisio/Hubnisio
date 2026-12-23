@@ -76,6 +76,7 @@ async def test_settings_subscribe_and_choose_alerts(home: Home, service: FakePus
             "sync_failing": True,
             "key_lapsing": True,
             "backup_stale": True,
+            "joint_account": True,
         }
 
         assert (await client.put("/api/push/subscriptions", json=phone)).status_code == 204

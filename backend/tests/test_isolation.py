@@ -12,7 +12,7 @@ from typing import Any, LiteralString
 
 import psycopg
 import pytest
-from analytics_data import Login, email_of, forget, populate
+from analytics_data import Login, email_of, forget, new_account, populate
 from health_data import seed_health
 from people import Home, add, api, make_home
 from psycopg import sql
@@ -22,7 +22,14 @@ from hubnisio.cli import ai_login, ai_role_name
 from hubnisio.core.db import get_sessionmaker
 from hubnisio.core.settings import get_settings
 from hubnisio.finance import api as finance_api
-from hubnisio.finance.models import Connection, Counterparty, RecurringSeries, Rule, Transfer
+from hubnisio.finance.models import (
+    Connection,
+    Counterparty,
+    JointRequest,
+    RecurringSeries,
+    Rule,
+    Transfer,
+)
 from hubnisio.health.models import Activity
 from hubnisio.main import app
 
@@ -54,6 +61,7 @@ class Theirs:
     rule: uuid.UUID
     series: uuid.UUID
     connection: uuid.UUID
+    request: uuid.UUID
     activity: int
 
 
@@ -97,6 +105,16 @@ REFUSED: dict[tuple[str, str], list[Write]] = {
     ],
     ("POST", "/api/finance/connections/{connection_id}/sync"): [
         lambda t, me: (f"connections/{t.connection}/sync", None)
+    ],
+    ("POST", "/api/finance/joint-requests/{request_id}/agree"): [
+        lambda t, me: (f"joint-requests/{t.request}/agree", None)
+    ],
+    ("POST", "/api/finance/joint-requests/{request_id}/decline"): [
+        lambda t, me: (f"joint-requests/{t.request}/decline", None)
+    ],
+    ("POST", "/api/finance/joint-requests/{request_id}/join"): [
+        lambda t, me: (f"joint-requests/{t.request}/join", {}),
+        lambda t, me: (f"joint-requests/{t.request}/join", {"pot_category_id": str(t.category)}),
     ],
     ("PATCH", "/api/finance/transactions/{transaction_id}"): [
         lambda t, me: (f"transactions/{t.transaction}", {"note": "mine"}),
@@ -182,6 +200,9 @@ READS: dict[str, Callable[[Theirs], list[dict[str, Any]]]] = {
         {"month": "2026-10-01", "category_id": str(t.category)},
         {"month": "2026-10-01", "merchant": str(t.counterparty)},
     ],
+    "/api/finance/accounts/{account_id}/contributions": lambda t: [
+        {"account_id": str(t.account), "month": "2026-10-01"}
+    ],
     "/api/health/activities/{activity_id}": lambda t: [{"activity_id": str(t.activity)}],
     "/api/health/activities/{activity_id}/file": lambda t: [{"activity_id": str(t.activity)}],
 }
@@ -206,6 +227,11 @@ async def fill(home: Home) -> Theirs:
     data = await populate(home)
     await seed_health(home.owner.user_id)
     owner = home.owner.user_id
+    # The second person linked the first's own account too, and waits for an answer.
+    copy = await new_account(home, "Pessoal", home.member)
+    async with get_sessionmaker()() as session, session.begin():
+        request = JointRequest(account_id=copy, target_account_id=home.private)
+        session.add(request)
     async with get_sessionmaker()() as session:
 
         async def one(query: Any) -> Any:
@@ -225,6 +251,7 @@ async def fill(home: Home) -> Theirs:
             rule=await one(select(Rule.id).where(Rule.user_id == owner)),
             series=await one(select(RecurringSeries.id).where(RecurringSeries.user_id == owner)),
             connection=await one(select(Connection.id).where(Connection.user_id == owner)),
+            request=request.id,
             activity=await one(
                 select(Activity.activity_id)
                 .where(Activity.user_id == owner)
@@ -327,8 +354,9 @@ async def test_two_people_never_meet(
             # Asked for by ID, theirs is empty or not there.
             for path, cases in READS.items():
                 for params in cases(theirs):
-                    url = path.format(**params) if "{" in path else path
-                    response = await client.get(url, params={} if "{" in path else params)
+                    url = path.format(**params)
+                    query = {name: v for name, v in params.items() if f"{{{name}}}" not in path}
+                    response = await client.get(url, params=query)
                     assert response.status_code in (200, 404), (path, response.text)
                     echoed = set(params.values())
                     leaked = [id_ for id_ in ids - echoed if id_ in response.text]

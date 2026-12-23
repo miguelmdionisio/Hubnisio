@@ -8,18 +8,20 @@ moving any user layer on a replaced pending row to the row it became.
 
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import TextClause, delete, insert, literal_column, select, text, update
+from sqlalchemy import TextClause, delete, func, insert, literal_column, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hubnisio.finance.ingest.identity import Identified, SeenRecord, identify
+from hubnisio.finance.ingest.identity import Identified, Known, SeenRecord, identify, pair_up
 from hubnisio.finance.models import (
     BalanceSnapshot,
     CategoryAssignment,
+    Connection,
+    SyncRun,
     Transaction,
     TransactionAnnotation,
     TransactionStatus,
@@ -69,7 +71,7 @@ async def store_transactions(
     seen: Sequence[SeenRecord],
 ) -> StoreResult:
     """Store everything one sync fetched for one account. Call once per sync, with all pages."""
-    identified = identify(seen)
+    identified = await _known_by_another_name(session, account_id, identify(seen))
     booked = [item for item in identified if item.seen.record.status is TransactionStatus.BOOKED]
     pending = [item for item in identified if item.seen.record.status is TransactionStatus.PENDING]
 
@@ -109,6 +111,79 @@ async def store_transactions(
         added=sum(1 for _, inserted in written if inserted),
         booked_ids=booked_ids,
     )
+
+
+async def _known_by_another_name(
+    session: AsyncSession, account_id: uuid.UUID, identified: list[Identified]
+) -> list[Identified]:
+    """For a joint account synced through more than one person's connection: a booked
+    transaction whose reference is new may be one the other's connection brought under a
+    reference of its own. It keeps the stored one, so it isn't stored twice.
+
+    A stored one that this fetch lists by its own reference is never taken: through one
+    person's connection alone, a second equal payment is always a second payment."""
+    people = await session.scalar(
+        select(func.count(Connection.user_id.distinct()))
+        .select_from(SyncRun)
+        .join(Connection, Connection.id == SyncRun.connection_id)
+        .where(SyncRun.account_id == account_id)
+    )
+    booked = {
+        item.entry_reference: item
+        for item in identified
+        if item.seen.record.status is TransactionStatus.BOOKED and item.entry_reference
+    }
+    if (people or 0) < 2 or not booked:
+        return identified
+    days = [item.seen.record.occurred_on for item in booked.values()]
+    stored = [
+        Known(*row)
+        for row in await session.execute(
+            select(
+                Transaction.id,
+                Transaction.entry_reference,
+                Transaction.fingerprint,
+                Transaction.occurred_on,
+                Transaction.amount,
+                Transaction.currency,
+            )
+            .where(
+                Transaction.account_id == account_id,
+                Transaction.status == TransactionStatus.BOOKED,
+                Transaction.entry_reference.is_not(None),
+                Transaction.occurred_on.between(min(days), max(days)),
+            )
+            .order_by(Transaction.occurred_on, Transaction.id)
+        )
+    ]
+    references = {known.id: known.entry_reference for known in stored}
+    known_references = set(references.values())
+    news = {
+        uuid.uuid7(): item
+        for reference, item in booked.items()
+        if reference not in known_references
+    }
+    pairs = pair_up(
+        [
+            Known(
+                id_,
+                item.entry_reference,
+                item.fingerprint,
+                item.seen.record.occurred_on,
+                item.seen.record.amount,
+                item.seen.record.currency,
+            )
+            for id_, item in news.items()
+        ],
+        [known for known in stored if known.entry_reference not in booked],
+    )
+    renamed = {news[new].entry_reference: references[old] for new, old in pairs.items()}
+    return [
+        replace(item, entry_reference=renamed[item.entry_reference])
+        if item.seen.record.status is TransactionStatus.BOOKED and item.entry_reference in renamed
+        else item
+        for item in identified
+    ]
 
 
 async def _carry_over(

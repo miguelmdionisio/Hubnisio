@@ -12,6 +12,7 @@ from hubnisio.finance.models import (
     Cadence,
     CategoryKind,
     ConnectionStatus,
+    JointStep,
     Overspend,
     ProviderName,
     RecurringStatus,
@@ -85,6 +86,38 @@ class AccountOut(BaseModel):
     is_investment: bool
     transaction_count: int
     balance: Balance | None
+    shared_with: list[str]  # the other owners' names
+
+
+class JointRequestOut(BaseModel):
+    """An account two people linked, and whose turn it is (finance/joint.py)."""
+
+    id: uuid.UUID
+    step: JointStep  # confirm (you're asked first), waiting (for them), join (they agreed)
+    account_id: uuid.UUID  # your own
+    account_name: str
+    person: str | None  # who the other is; null while you wait
+
+
+class JoinAccount(BaseModel):
+    """How a joint account counts for whoever joins it: what they put in, or in full."""
+
+    is_pot: bool = True
+    pot_category_id: uuid.UUID | None = None
+
+
+class PutInOut(BaseModel):
+    name: str | None  # null: money in that no owner's transfer explains
+    is_you: bool
+    amount: Decimal
+
+
+class AccountContributions(BaseModel):
+    """What each owner put into a joint account in a month, less what they took back."""
+
+    currency: str
+    owners: list[PutInOut]
+    other: Decimal
 
 
 class AccountUpdate(BaseModel):

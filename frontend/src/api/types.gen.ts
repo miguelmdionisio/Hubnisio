@@ -5,6 +5,26 @@ export type ClientOptions = {
 };
 
 /**
+ * AccountContributions
+ *
+ * What each owner put into a joint account in a month, less what they took back.
+ */
+export type AccountContributions = {
+    /**
+     * Currency
+     */
+    currency: string;
+    /**
+     * Owners
+     */
+    owners: Array<PutInOut>;
+    /**
+     * Other
+     */
+    other: string;
+};
+
+/**
  * AccountDeleteBlocked
  *
  * Why a delete needs `confirm=true`: what would go with the account.
@@ -77,6 +97,10 @@ export type AccountOut = {
      */
     transaction_count: number;
     balance: Balance | null;
+    /**
+     * Shared With
+     */
+    shared_with: Array<string>;
 };
 
 /**
@@ -691,7 +715,7 @@ export type AgePoint = {
  *
  * What a push alert is about (M9 P6). Each can be turned off per member.
  */
-export type AlertKind = 'bill_due' | 'budget_over' | 'sync_failing' | 'key_lapsing' | 'backup_stale';
+export type AlertKind = 'bill_due' | 'budget_over' | 'sync_failing' | 'key_lapsing' | 'backup_stale' | 'joint_account';
 
 /**
  * AlertSetting
@@ -2093,6 +2117,54 @@ export type InvestmentsOut = {
 };
 
 /**
+ * JoinAccount
+ *
+ * How a joint account counts for whoever joins it: what they put in, or in full.
+ */
+export type JoinAccount = {
+    /**
+     * Is Pot
+     */
+    is_pot?: boolean;
+    /**
+     * Pot Category Id
+     */
+    pot_category_id?: string | null;
+};
+
+/**
+ * JointRequestOut
+ *
+ * An account two people linked, and whose turn it is (finance/joint.py).
+ */
+export type JointRequestOut = {
+    /**
+     * Id
+     */
+    id: string;
+    step: JointStep;
+    /**
+     * Account Id
+     */
+    account_id: string;
+    /**
+     * Account Name
+     */
+    account_name: string;
+    /**
+     * Person
+     */
+    person: string | null;
+};
+
+/**
+ * JointStep
+ *
+ * Where a request stands, as one of its two people sees it.
+ */
+export type JointStep = 'confirm' | 'waiting' | 'join';
+
+/**
  * LastNight
  */
 export type LastNight = {
@@ -2581,6 +2653,24 @@ export type PushSettings = {
      * Alerts
      */
     alerts: Array<AlertSetting>;
+};
+
+/**
+ * PutInOut
+ */
+export type PutInOut = {
+    /**
+     * Name
+     */
+    name: string | null;
+    /**
+     * Is You
+     */
+    is_you: boolean;
+    /**
+     * Amount
+     */
+    amount: string;
 };
 
 /**
@@ -5371,6 +5461,149 @@ export type UpdateAccountResponses = {
 };
 
 export type UpdateAccountResponse = UpdateAccountResponses[keyof UpdateAccountResponses];
+
+export type ListJointRequestsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/finance/joint-requests';
+};
+
+export type ListJointRequestsResponses = {
+    /**
+     * Response Listjointrequests
+     *
+     * Successful Response
+     */
+    200: Array<JointRequestOut>;
+};
+
+export type ListJointRequestsResponse = ListJointRequestsResponses[keyof ListJointRequestsResponses];
+
+export type AgreeJointRequestData = {
+    body?: never;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/finance/joint-requests/{request_id}/agree';
+};
+
+export type AgreeJointRequestErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AgreeJointRequestError = AgreeJointRequestErrors[keyof AgreeJointRequestErrors];
+
+export type AgreeJointRequestResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type AgreeJointRequestResponse = AgreeJointRequestResponses[keyof AgreeJointRequestResponses];
+
+export type DeclineJointRequestData = {
+    body?: never;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/finance/joint-requests/{request_id}/decline';
+};
+
+export type DeclineJointRequestErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeclineJointRequestError = DeclineJointRequestErrors[keyof DeclineJointRequestErrors];
+
+export type DeclineJointRequestResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeclineJointRequestResponse = DeclineJointRequestResponses[keyof DeclineJointRequestResponses];
+
+export type JoinAccountData = {
+    body: JoinAccount;
+    path: {
+        /**
+         * Request Id
+         */
+        request_id: string;
+    };
+    query?: never;
+    url: '/api/finance/joint-requests/{request_id}/join';
+};
+
+export type JoinAccountErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type JoinAccountError = JoinAccountErrors[keyof JoinAccountErrors];
+
+export type JoinAccountResponses = {
+    /**
+     * Successful Response
+     */
+    200: AccountOut;
+};
+
+export type JoinAccountResponse = JoinAccountResponses[keyof JoinAccountResponses];
+
+export type GetAccountContributionsData = {
+    body?: never;
+    path: {
+        /**
+         * Account Id
+         */
+        account_id: string;
+    };
+    query: {
+        /**
+         * Month
+         */
+        month: string;
+    };
+    url: '/api/finance/accounts/{account_id}/contributions';
+};
+
+export type GetAccountContributionsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetAccountContributionsError = GetAccountContributionsErrors[keyof GetAccountContributionsErrors];
+
+export type GetAccountContributionsResponses = {
+    /**
+     * Successful Response
+     */
+    200: AccountContributions;
+};
+
+export type GetAccountContributionsResponse = GetAccountContributionsResponses[keyof GetAccountContributionsResponses];
 
 export type ListTransactionsData = {
     body?: never;
