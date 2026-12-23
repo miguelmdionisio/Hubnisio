@@ -28,6 +28,15 @@ class Aspsp(_Model):
     beta: bool = False
 
 
+class Application(_Model):
+    """The application the key belongs to, as registered in the Control Panel."""
+
+    active: bool
+    environment: str  # PRODUCTION or SANDBOX
+    redirect_urls: list[str]
+    countries: list[str]
+
+
 class AspspList(_Model):
     aspsps: list[Aspsp]
 

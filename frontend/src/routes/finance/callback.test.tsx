@@ -49,6 +49,19 @@ test("shows the bank's reason when authorization didn't complete", async () => {
   expect(calls.some((call) => call.path.endsWith('/complete'))).toBe(false);
 });
 
+test('a bank that sent no accounts says where to add them', async () => {
+  const none = { ...linked, account_ids: [] };
+  mockApi({
+    'POST /api/finance/connections/complete': () => none,
+    'GET /api/finance/connections': () => [none],
+  });
+
+  renderAt('/finance/connections/callback?code=abc&state=s1');
+
+  expect(await screen.findByText(/No accounts came through/)).toBeDefined();
+  expect(screen.getByRole('link', { name: 'step 3' }).getAttribute('href')).toBe('/setup/banks');
+});
+
 test('explains a failed completion', async () => {
   mockApi({
     'POST /api/finance/connections/complete': () =>

@@ -5,6 +5,7 @@ import { getEnrolOptions, verifyEnrol } from '@/api/sdk.gen';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/errors';
 import { createPasskey, passkeyError, passkeysSupported } from '@/lib/passkeys';
+import { nothingLinked } from '../setup/setup';
 import { AuthFrame } from './frame';
 
 /**
@@ -30,7 +31,10 @@ export function EnrolPage() {
       });
       queryClient.clear();
       // Replaced, so the used link doesn't stay in the history.
-      await navigate({ to: '/', replace: true });
+      await navigate({
+        to: (await nothingLinked(queryClient)) ? '/setup' : '/',
+        replace: true,
+      });
     } catch (caught) {
       setError(passkeyError(caught, errorMessage));
       setBusy(false);

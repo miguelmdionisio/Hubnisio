@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import httpx
 import psycopg
@@ -59,11 +60,19 @@ def pem() -> str:
 
 
 @asynccontextmanager
-async def bank_answering(status: int, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
+async def bank_answering(
+    status: int, monkeypatch: pytest.MonkeyPatch, **application: Any
+) -> AsyncIterator[None]:
     """Enable Banking, answering every request this way."""
+    fine = {
+        "active": True,
+        "environment": "PRODUCTION",
+        "redirect_urls": [get_settings().enable_banking_redirect_url],
+        "countries": ["PT", "LT"],
+    }
 
     def answer(_request: httpx.Request) -> httpx.Response:
-        body = {"aspsps": []} if status == 200 else {"error": "NO", "message": "no"}
+        body = {**fine, **application} if status == 200 else {"error": "NO", "message": "no"}
         return httpx.Response(status, json=body)
 
     real = keys.bank_app_client
@@ -77,6 +86,7 @@ async def bank_answering(status: int, monkeypatch: pytest.MonkeyPatch) -> AsyncI
         )
 
     app.dependency_overrides[keys_api.bank_app_factory] = lambda: fake
+    monkeypatch.setattr(keys, "bank_app_client", fake)
     app.dependency_overrides[get_box] = lambda: BOX
     monkeypatch.setattr(keys, "get_secret_box", lambda: BOX)
     try:
@@ -158,6 +168,37 @@ async def test_a_refused_bank_key_is_not_saved(
     assert await app_of(home.owner.user_id) is None
 
 
+@pytest.mark.parametrize(
+    ("application", "says"),
+    [
+        ({"environment": "SANDBOX"}, "Production"),
+        ({"redirect_urls": ["https://elsewhere.test/callback"]}, "/finance/connections/callback"),
+        ({"active": False}, "Activate by linking accounts"),
+    ],
+)
+async def test_an_application_that_cant_link_banks_says_what_to_do(
+    home: Home, pem: str, monkeypatch: pytest.MonkeyPatch, application: dict[str, Any], says: str
+) -> None:
+    async with bank_answering(200, monkeypatch, **application), api(home.owner) as client:
+        body = {"app_id": APP_ID, "private_key": pem}
+        refused = await client.put("/api/finance/bank-app", json=body)
+    assert refused.status_code == 400
+    assert says in refused.json()["detail"]
+    assert await app_of(home.owner.user_id) is None
+
+
+async def test_the_countries_are_those_of_the_persons_own_application(
+    home: Home, pem: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with bank_answering(200, monkeypatch), api(home.owner) as client:
+        assert (await client.get("/api/finance/bank-countries")).status_code == 409
+        body = {"app_id": APP_ID, "private_key": pem}
+        assert (await client.put("/api/finance/bank-app", json=body)).status_code == 204
+        assert (await client.get("/api/finance/bank-countries")).json() == ["LT", "PT"]
+        async with api(home.member) as other:
+            assert (await other.get("/api/finance/bank-countries")).status_code == 409
+
+
 async def test_what_is_not_a_bank_key_is_refused_without_repeating_it(
     home: Home, pem: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -234,6 +275,7 @@ async def test_key_files_move_into_the_database_once(
             provider=HealthProvider.GARMIN,
             status=HealthStatus.ACTIVE,
             key_file="missing",
+            backfill_from=date.today(),
             key_expires_on=date.today() + timedelta(days=90),
         )
         session.add_all([broker, watch])

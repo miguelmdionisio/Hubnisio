@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
+import { Link, Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { Check, ChevronDown, Ellipsis, Search, Shield, Users, WifiOff } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getMeOptions } from '@/api/@tanstack/react-query.gen';
@@ -24,7 +24,7 @@ const SIGNED_OUT_PAGES = new Set(['/login', '/enrol']);
 
 export function AppShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  useSignInWhenRefused(pathname);
+  useSignInWhenRefused();
   if (SIGNED_OUT_PAGES.has(pathname)) {
     return (
       <ThemeProvider>
@@ -42,17 +42,20 @@ export function AppShell() {
 }
 
 /** A 401 from any call: the session ended, so the data goes and the sign-in page comes. */
-function useSignInWhenRefused(pathname: string) {
-  const navigate = useNavigate();
+function useSignInWhenRefused() {
+  const router = useRouter();
   const queryClient = useQueryClient();
   useEffect(() => {
     handleSignedOut(() => {
+      // The whole address: a bank's one-time code comes back in it, perhaps to a browser that
+      // isn't signed in (an iPhone opens Safari, not the installed app).
+      const { pathname, href } = router.state.location;
       if (SIGNED_OUT_PAGES.has(pathname)) return;
       queryClient.clear();
-      void navigate({ to: '/login', search: { next: pathname }, replace: true });
+      void router.navigate({ to: '/login', search: { next: href }, replace: true });
     });
     return () => handleSignedOut(undefined);
-  }, [pathname, navigate, queryClient]);
+  }, [router, queryClient]);
 }
 
 /** Desktop: one sidebar (docs/design/navigation.md, B1). Below `md`: a tab bar at the bottom. */

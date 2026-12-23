@@ -11,25 +11,13 @@ afterEach(() => {
   delete document.documentElement.dataset.domain;
 });
 
-test('with no watch linked, takes a key and its expiry date', async () => {
-  const calls = mockApi({
-    'GET /api/health/connection': () => ({ linked: false }),
-    'PUT /api/health/connection': () => new Response(null, { status: 204 }),
-  });
+test('with no watch linked, leads to the guide', async () => {
+  mockApi({ 'GET /api/health/connection': () => ({ linked: false }) });
   renderAt('/health/garmin');
 
-  expect(await screen.findByText('Not linked')).toBeTruthy();
+  const link = await screen.findByRole('link', { name: 'Link Garmin' });
+  expect(link.getAttribute('href')).toBe('/setup/garmin');
   expect(screen.queryByRole('button', { name: 'Sync now' })).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Link Garmin' }));
-  const key = await screen.findByLabelText('API key');
-  fireEvent.change(key, { target: { value: 'k' } });
-  fireEvent.change(screen.getByLabelText('Expires on'), { target: { value: '2027-11-01' } });
-  fireEvent.submit(key);
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
-    key: 'k',
-    key_expires_on: '2027-11-01',
-  });
 });
 
 test('shows the last sync, the key and what is stored per kind', async () => {

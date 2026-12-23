@@ -43,6 +43,10 @@ import { HomePage } from './routes/home';
 import { NotificationsPage } from './routes/settings/notifications';
 import { PeoplePage } from './routes/settings/people';
 import { SecurityPage } from './routes/settings/security';
+import { BanksGuide } from './routes/setup/banks';
+import { GarminGuide } from './routes/setup/garmin';
+import { SetupPage } from './routes/setup/setup';
+import { Trading212Guide } from './routes/setup/trading212';
 
 const rootRoute = createRootRoute({
   component: AppShell,
@@ -179,6 +183,15 @@ const routeTree = rootRoute.addChildren([
     path: '/settings/people',
     component: PeoplePage,
   }),
+  // Linking banks, Trading 212 and Garmin, step by step (M10 U6).
+  createRoute({ getParentRoute: () => rootRoute, path: '/setup', component: SetupPage }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/setup/banks', component: BanksGuide }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/setup/trading212',
+    component: Trading212Guide,
+  }),
+  createRoute({ getParentRoute: () => rootRoute, path: '/setup/garmin', component: GarminGuide }),
   // Passkey login (M5): these two stand outside the app's shell.
   createRoute({
     getParentRoute: () => rootRoute,

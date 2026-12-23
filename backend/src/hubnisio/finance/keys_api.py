@@ -19,6 +19,7 @@ from hubnisio.finance.deps import CurrentPrincipal, DbSession
 from hubnisio.finance.models import BankApp
 from hubnisio.finance.providers.enable_banking.client import EnableBankingClient
 from hubnisio.finance.providers.enable_banking.errors import EnableBankingError
+from hubnisio.finance.providers.enable_banking.schemas import Application
 from hubnisio.finance.providers.trading212.client import ApiKey, Trading212Client
 from hubnisio.finance.providers.trading212.errors import (
     KeyRejected,
@@ -70,6 +71,27 @@ def _refused(detail: str) -> HTTPException:
     return HTTPException(status.HTTP_400_BAD_REQUEST, detail)
 
 
+def _unusable(application: Application) -> str | None:
+    """Why banks couldn't be linked with this application, and what to do about it."""
+    if application.environment.upper() != "PRODUCTION":
+        return (
+            "This application is a Sandbox one, which only has made-up banks. Register another "
+            "with the Production environment."
+        )
+    redirect_url = get_settings().enable_banking_redirect_url
+    if redirect_url not in application.redirect_urls:
+        return (
+            f"This application doesn't allow the hub's address. Add {redirect_url} to its "
+            "redirect URLs at Enable Banking."
+        )
+    if not application.active:
+        return (
+            "This application isn't active yet. At Enable Banking, choose Activate by linking "
+            "accounts and link yours."
+        )
+    return None
+
+
 @router.get("/bank-app", operation_id="getBankApp")
 async def get_bank_app(session: DbSession, principal: CurrentPrincipal) -> BankAppOut:
     app = await session.get(BankApp, principal.user_id)
@@ -101,7 +123,7 @@ async def save_bank_app(
         raise _refused("That isn't a private key file (.pem).")
     try:
         async with client_for(app_id, body.private_key) as client:
-            await client.get_aspsps("PT")
+            application = await client.get_application()
     except keys.BadKey as exc:
         raise _refused(str(exc)) from None
     except EnableBankingError as exc:
@@ -115,6 +137,12 @@ async def save_bank_app(
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "Couldn't reach Enable Banking. Try again."
         ) from exc
+    except ValidationError as exc:
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY, "Couldn't read Enable Banking's answer. Try again."
+        ) from exc
+    if problem := _unusable(application):
+        raise _refused(problem)
     await keys.save_bank_app(session, box, principal.user_id, app_id, body.private_key)
     await sessions.record(
         session,

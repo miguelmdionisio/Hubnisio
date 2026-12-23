@@ -10,6 +10,7 @@ import {
 } from '@/api/@tanstack/react-query.gen';
 import type { LinkOut, PersonOut } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
+import { CopyButton } from '@/components/copy-button';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -284,16 +285,7 @@ function PersonDialog({
 
 /** The link, shown this once: the hub keeps only a hash of it. */
 function LinkDialog({ link, onClose }: { link: Link | null; onClose: () => void }) {
-  const [copied, setCopied] = useState<string>();
   if (!link) return null;
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link.url);
-      setCopied(link.url);
-    } catch {
-      // Not allowed here: the field below can still be copied by hand.
-    }
-  };
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="sm:max-w-md">
@@ -311,9 +303,7 @@ function LinkDialog({ link, onClose }: { link: Link | null; onClose: () => void 
           onFocus={(event) => event.target.select()}
         />
         <DialogFooter>
-          <Button onClick={() => void copy()}>
-            {copied === link.url ? 'Copied' : 'Copy link'}
-          </Button>
+          <CopyButton text={link.url} label="Copy link" />
         </DialogFooter>
       </DialogContent>
     </Dialog>

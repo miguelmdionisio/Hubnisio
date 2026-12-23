@@ -21,7 +21,7 @@ Needs Docker Desktop, plus uv for the one-time key generation.
 First time only:
 
 1. `cp .env.example .env`, then set a real `POSTGRES_PASSWORD` and `HUBNISIO_APP_DB_PASSWORD` (the role the API and worker log in as) and your email as `HUBNISIO_DEV_USER_EMAIL`.
-2. Make an empty file at `secrets/enable-banking.pem`: Compose still expects one there. The real key is saved in the app (Bank connections → Enable Banking key), encrypted in the database; its application ID is the name of the `.pem` file the Control Panel gave you.
+2. Make an empty file at `secrets/enable-banking.pem`: Compose still expects one there. The real key is saved in the app (Bank connections → Enable Banking key, a guide from registering the application to choosing the bank), encrypted in the database; its application ID is the name of the `.pem` file the Control Panel gave you.
 3. In the Enable Banking Control Panel, allow `https://localhost:5173/finance/connections/callback` as the application's redirect URL, and link your own accounts there. In restricted mode that list is only a whitelist: it doesn't give the hub access. The hub still asks each bank for your consent (Bank connections → Link a bank), and Enable Banking returns only the accounts on the list.
 4. Generate the key that encrypts provider secrets. Keep a copy in your password manager; backups are useless without it.
    ```bash
@@ -218,7 +218,7 @@ To turn it off, set `HUBNISIO_AI_ENABLED=false` and run `docker compose up -d` a
 The hub reads a Trading 212 Invest account through Trading 212's own API, with a read-only key ([ADR-0008](docs/adr/0008-investments.md)). The key is kept encrypted in the database and never shown again.
 
 1. In the Trading 212 app, go to Settings → API (Beta) and generate a key on the live account. Tick only **Account data**, **History**, **Portfolio** and **Metadata**: no orders and no pies, so the key can't trade. Metadata gives the holdings' types (ETF, stock); without it the hub syncs anyway and leaves them blank. If your public IP address doesn't change, limit the key to it. Copy the key and the secret; the secret is shown only once.
-2. On Bank connections, choose **Link Trading 212** and paste both. The hub checks the key against the account summary before saving it, then fetches the whole history.
+2. On Bank connections, choose **Link Trading 212**, which has these steps too, and paste both. The hub checks the key against the account summary before saving it, then fetches the whole history.
 
 The account then shows on the Accounts page with its value (cash plus holdings at market value), and on Bank connections with "Sync now"; the scheduled syncs include it. The Investments page shows its cash, cost and result, each holding, and the dividends and interest it paid per month. It starts outside net worth: switch on "Include in net worth" on the Accounts page to count it, at its cash plus its holdings at each day's price, rebuilt from its trades. The Investments page checks that rebuild against Trading 212's own value, and shows the returns over a period: the result broken down into price movements, dividends, interest and fees, the time- and money-weighted returns, and the value against net deposits. Deposits and withdrawals pair with the bank's side as transfers, and dividends, interest and fees get their categories from rules. If Trading 212 later rejects the key (deleted, or your IP address changed), the connection shows "Needs linking again": choose **New key** there and paste a new one. The account keeps its history. Each member links their own key.
 
@@ -236,7 +236,7 @@ If an instrument has no symbol found ("no symbol found" in the output), look it 
 Health reads a member's Garmin data through Garmin's Connect Personal API, with a personal key ([ADR-0009](docs/adr/0009-health-garmin.md)). Only that member ever sees it. The key is kept encrypted in the database and never shown again.
 
 1. On connect.garmin.com, make a personal API key and note the date it expires (a year at most).
-2. On Health's Garmin page, choose **Link Garmin**, paste the key and give that date. The hub tries the key, reads your time zone, and queues the first sync, which reads everything since February 2025 (it takes a while: Garmin is asked politely, a day at a time for the night's detail).
+2. On Health's Garmin page, choose **Link Garmin**, paste the key and give that date. The hub tries the key, reads your time zone, and queues the first sync, which reads the past two years (it takes a while: Garmin is asked politely, a day at a time for the night's detail).
 
 The worker syncs every morning; `garmin-sync` syncs now, `garmin-backfill --since YYYY-MM-DD` reads days again, and `garmin-renormalize` rebuilds the health tables from the stored replies. Each prints counts only. When the key lapses or Garmin rejects it, make a new one and choose **New key** on that page.
 

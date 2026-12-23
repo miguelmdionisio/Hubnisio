@@ -21,7 +21,7 @@ from hubnisio.health.providers.garmin.client import ApiKey, GarminClient
 from hubnisio.health.providers.garmin.errors import GarminError, KeyRejected
 from hubnisio.health.providers.garmin.normalize import normalize
 from hubnisio.health.scoping import own_connection
-from hubnisio.health.sync import SyncTrigger, key_context
+from hubnisio.health.sync import HISTORY, SyncTrigger, key_context, today_in
 
 router = APIRouter(prefix="/health", tags=["health"])
 
@@ -72,16 +72,21 @@ async def link_garmin(
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, "Couldn't read the profile at Garmin. Try again."
         ) from exc
+    time_zone = normalize("profile", profile.raw, None).time_zone
     connection = await own_connection(session, principal)
     if connection is None:
-        connection = Connection(user_id=principal.user_id, provider=ProviderName.GARMIN)
+        connection = Connection(
+            user_id=principal.user_id,
+            provider=ProviderName.GARMIN,
+            backfill_from=today_in(time_zone) - HISTORY,
+        )
         session.add(connection)
     connection.status = ConnectionStatus.ACTIVE
     await session.flush()
     connection.key_encrypted = box.encrypt(key, key_context(connection.id))
     connection.key_file = None
     connection.key_expires_on = body.key_expires_on
-    connection.time_zone = normalize("profile", profile.raw, None).time_zone or connection.time_zone
+    connection.time_zone = time_zone or connection.time_zone
     await sessions.record(
         session,
         "key_saved",

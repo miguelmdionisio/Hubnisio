@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useRouter, useSearch } from '@tanstack/react-router';
 import { useState } from 'react';
 import { getLoginOptions, verifyLogin } from '@/api/sdk.gen';
 import { Button } from '@/components/ui/button';
@@ -23,7 +23,7 @@ export function inApp(path: string | undefined): string {
 
 export function LoginPage() {
   const { next } = useSearch({ from: '/login' });
-  const navigate = useNavigate();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -39,7 +39,8 @@ export function LoginPage() {
         throwOnError: true,
       });
       queryClient.clear();
-      await navigate({ to: inApp(next), replace: true });
+      // The history takes a whole address: what follows "?" matters when a bank sent us here.
+      router.history.replace(inApp(next));
     } catch (caught) {
       setError(passkeyError(caught, errorMessage));
       setBusy(false);

@@ -314,16 +314,17 @@ async def garmin_sync(
     email: str | None,
     *,
     since: date | None = None,
+    backfill: bool = False,
     kinds: list[str] | None = None,
     client_factory: Callable[[HealthConnection], GarminClient] | None = None,
 ) -> int:
     """Sync Garmin here rather than in the worker: from each kind's cursor, or, as a backfill,
-    every kind from `since`. Prints counts, never values."""
+    every kind from `since` or each member's own first day. Prints counts, never values."""
     connections = await _garmin_connections(email)
     if connections is None:
         return 1
     failed = False
-    trigger = health_sync.SyncTrigger.BACKFILL if since else health_sync.SyncTrigger.USER
+    trigger = health_sync.SyncTrigger.BACKFILL if backfill else health_sync.SyncTrigger.USER
     for connection_id, user_id in connections:
         outcome = await health_sync.sync_connection(
             connection_id, trigger=trigger, since=since, kinds=kinds, client_factory=client_factory
@@ -618,7 +619,9 @@ async def _run(args: argparse.Namespace) -> int:
             case "garmin-sync":
                 return await garmin_sync(args.email)
             case "garmin-backfill":
-                return await garmin_sync(args.email, since=args.since, kinds=args.kind)
+                return await garmin_sync(
+                    args.email, since=args.since, backfill=True, kinds=args.kind
+                )
             case "garmin-renormalize":
                 return await garmin_renormalize(args.email)
             case "recategorize":
@@ -695,9 +698,8 @@ def main(argv: list[str] | None = None) -> int:
     garmin_backfill_parser.add_argument(
         "--since",
         type=date.fromisoformat,
-        default=health_sync.BACKFILL_START,
         metavar="YYYY-MM-DD",
-        help=f"the first day to read (default: {health_sync.BACKFILL_START})",
+        help="the first day to read (default: where each member's history starts)",
     )
     garmin_backfill_parser.add_argument(
         "--kind",

@@ -23,6 +23,7 @@ from hubnisio.finance.providers.enable_banking.errors import (
     error_for,
 )
 from hubnisio.finance.providers.enable_banking.schemas import (
+    Application,
     Aspsp,
     AspspList,
     AuthorizationStarted,
@@ -92,6 +93,9 @@ class EnableBankingClient:
             await self._http.aclose()
 
     # Linking
+
+    async def get_application(self) -> Application:
+        return Application.model_validate(await self._request("GET", "/application"))
 
     async def get_aspsps(self, country: str | None = None) -> list[Aspsp]:
         raw = await self._request(

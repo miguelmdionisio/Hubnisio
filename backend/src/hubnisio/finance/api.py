@@ -99,6 +99,16 @@ def _bad_gateway(exc: EnableBankingError) -> HTTPException:
 # Banks and linking
 
 
+@router.get("/bank-countries", operation_id="listBankCountries")
+async def list_bank_countries(client: Banking) -> list[str]:
+    """The countries (ISO 3166 codes) whose banks the caller's application can link."""
+    try:
+        application = await client.get_application()
+    except EnableBankingError as exc:
+        raise _bad_gateway(exc) from exc
+    return sorted(application.countries)
+
+
 @router.get("/banks", operation_id="listBanks")
 async def list_banks(
     client: Banking, country: Annotated[str, Query(pattern=r"^[A-Z]{2}$")]

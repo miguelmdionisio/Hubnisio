@@ -755,6 +755,32 @@
         }
       }
     },
+    "/api/finance/bank-countries": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "List Bank Countries",
+        "description": "The countries (ISO 3166 codes) whose banks the caller's application can link.",
+        "operationId": "listBankCountries",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array",
+                  "title": "Response Listbankcountries"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/finance/banks": {
       "get": {
         "tags": [
@@ -7345,6 +7371,17 @@
                 "type": "null"
               }
             ]
+          },
+          "first_sync_percent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Sync Percent"
           },
           "synced_through": {
             "additionalProperties": {

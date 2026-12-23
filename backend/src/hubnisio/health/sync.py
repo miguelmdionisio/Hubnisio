@@ -11,7 +11,8 @@ gets its detail and its file (paced more slowly), parsed and derived at once. On
 failure is that activity's alone (`_activity_files`).
 
 Each kind starts a little before the last day it was synced through (`OVERLAP`, since today's
-reply is partial and Garmin fills in last night later), or on `BACKFILL_START` the first time.
+reply is partial and Garmin fills in last night later), or on the
+connection's `backfill_from` the first time.
 Every reply is stored in its own transaction before it's applied; a window that applies moves
 its kind's cursor, so a sync cut short resumes where it stopped.
 
@@ -22,7 +23,7 @@ recorded in the run's `skipped`, and the rest goes on. Any other failure ends th
 import enum
 import logging
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -59,7 +60,7 @@ from hubnisio.health.scoping import of_member
 
 logger = logging.getLogger(__name__)
 
-BACKFILL_START = date(2025, 2, 1)  # the user's history starts in February 2025
+HISTORY = timedelta(days=2 * 365)  # how far back a newly linked watch is read
 OVERLAP = timedelta(days=2)
 # Read over a range of days, in windows.
 RANGE_KINDS = ("daily_summaries", "sleep", "hrv", "body_battery", "stress", "steps", "weight")
@@ -155,7 +156,8 @@ async def sync_connection(
     client_factory: Callable[[Connection], GarminClient] | None = None,
 ) -> SyncOutcome:
     """Sync one connection. `since` reads every kind from that day whatever its cursor
-    (a backfill); `kinds` limits the day kinds read (profile and zones are always read)."""
+    (a backfill; without it, one reads from the connection's own first day); `kinds`
+    limits the day kinds read (profile and zones are always read)."""
     sessionmaker = get_sessionmaker()
     async with sessionmaker() as session, session.begin():
         connection = await session.get(Connection, connection_id)
@@ -175,6 +177,8 @@ async def sync_connection(
         )
         session.add(run)
 
+    if trigger is SyncTrigger.BACKFILL and since is None:
+        since = connection.backfill_from
     sync = _Sync(connection, run.id)
     error: Exception | None = None
     try:
@@ -223,6 +227,7 @@ class _Sync:
         self.connection_id = connection.id
         self.user_id = connection.user_id
         self.time_zone = connection.time_zone
+        self.backfill_from = connection.backfill_from
         self.run_id = run_id
         self.payloads = 0
         self.skipped: set[str] = set()
@@ -240,7 +245,7 @@ class _Sync:
         for kind in SYNCED_KINDS:
             if kinds is not None and kind not in kinds:
                 continue
-            start = since or (cursors[kind] - OVERLAP if kind in cursors else BACKFILL_START)
+            start = since or (cursors[kind] - OVERLAP if kind in cursors else self.backfill_from)
             if kind == ACTIVITIES:
                 await self._activities(client, start, today)
                 continue
@@ -485,6 +490,18 @@ class _Sync:
                 )
             )
             return {kind: day for kind, day in rows}
+
+
+def first_sync_percent(synced_through: Mapping[str, date], backfill_from: date, today: date) -> int:
+    """How far a first sync is, from how far each kind has been read. Never 100: activity files
+    are still being read once every day is in."""
+    days = max((today - backfill_from).days, 1)
+    read = sum(
+        min(max((synced_through[kind] - backfill_from).days, 0), days)
+        for kind in SYNCED_KINDS
+        if kind in synced_through
+    )
+    return min(99, 100 * read // (days * len(SYNCED_KINDS)))
 
 
 async def _advance(session: AsyncSession, connection_id: uuid.UUID, kind: str, day: date) -> None:

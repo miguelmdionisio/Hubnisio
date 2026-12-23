@@ -51,6 +51,7 @@ async def seed_health(user_id: uuid.UUID) -> date:
             status=ConnectionStatus.ACTIVE,
             key_file="invented.json",
             time_zone=TIME_ZONE,
+            backfill_from=today - timedelta(days=DAYS),
         ),
         HeartRateZones(user_id=user_id, sport="DEFAULT", zone3_floor=148, max_hr=190),
         HeartRateZones(user_id=user_id, sport="RUNNING", zone3_floor=152, max_hr=192),

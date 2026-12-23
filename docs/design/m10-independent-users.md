@@ -120,6 +120,14 @@ One at a time, each committed once its checks pass. U2 to U5 end with a security
 - The first sync shows progress, and renewing a consent or key reuses the same steps.
 - **Done when:** the user goes through all three guides on the iPhone and the desktop without the README.
 
+- **Built** on 2026-12-23 (migration 0029), with these details:
+  - `/setup` (three cards) and `/setup/banks`, `/setup/trading212`, `/setup/garmin`. A first sign-in with nothing linked opens `/setup`; the Overview, Bank connections and Garmin pages lead to the guides. They replace U5's pop-up forms, so a new key or application takes the same steps.
+  - The user chose the providers' public guides over signing in to the real sites. Enable Banking's come from its Control Panel and linked-accounts docs, Trading 212's from its help centre, Garmin's from its FAQ and a third-party guide. **Not confirmed on the real sites:** the exact labels of Enable Banking's form and what it accepts for the privacy and terms addresses, Trading 212's permission names, and Garmin's menu.
+  - Saving an Enable Banking key asks `GET /application`: a sandbox application, one that doesn't allow the hub's address and one that isn't active are refused, each with what to do. Its `countries` fill the bank list (`GET /api/finance/bank-countries`).
+  - An account not added in the Control Panel arrives as an empty list, not an error: a bank that sends no accounts says so and points to that step.
+  - `health.connections.backfill_from` holds where each person's Garmin history starts: two years before linking, February 2025 for the first user. The first sync shows a percentage.
+  - Signing in now returns to the whole address. Before, a bank's one-time code was lost when it came back to a browser that wasn't signed in, as on an iPhone.
+
 ### U7: Ready for a public address
 
 - **Sign-in limits per visitor.** Today too many failures from anyone block sign-in for everyone, so a stranger could lock you both out. The limit becomes per visitor, and a signed-in device is never affected.

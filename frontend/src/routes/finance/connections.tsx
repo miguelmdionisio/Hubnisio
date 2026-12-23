@@ -1,9 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from '@tanstack/react-router';
 import { Landmark, LoaderCircle, RefreshCw, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
 import {
   deleteConnectionMutation,
-  listBanksOptions,
   listConnectionsQueryKey,
   syncConnectionMutation,
 } from '@/api/@tanstack/react-query.gen';
@@ -29,40 +29,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/errors';
 import { formatRelative } from '@/lib/format';
-import { BankKeyDialog, BankKeyRow, BrokerKeyDialog, useBankApp } from './keys';
+import { BankPicker } from './bank-picker';
+import { BankKeyRow, useBankApp } from './keys';
 import { describeSyncError, useConnections, useStartConnection } from './use-connections';
 
 // Consent has to be renewed at the bank; warn this many days ahead.
 const RENEWAL_WARNING_DAYS = 14;
-const COUNTRIES = [
-  { code: 'PT', name: 'Portugal' },
-  { code: 'LT', name: 'Lithuania' },
-];
 
 export function ConnectionsPage() {
   const [pollUntil, setPollUntil] = useState(0);
   const [linking, setLinking] = useState(false);
-  const [keyFor, setKeyFor] = useState<'bank' | 'broker' | null>(null);
-  const [linkAfter, setLinkAfter] = useState(false);
+  const navigate = useNavigate();
   const bankApp = useBankApp();
   const connections = useConnections(pollUntil);
-  // Asking a bank takes the person's own key, so that comes first.
+  // Asking a bank takes the person's own key: the guide starts there.
   const linkBank = () => {
-    const ready = bankApp.data?.app_id !== null;
-    setLinkAfter(!ready);
-    if (ready) setLinking(true);
-    else setKeyFor('bank');
+    if (bankApp.data?.app_id === null) void navigate({ to: '/setup/banks' });
+    else setLinking(true);
   };
 
   return (
@@ -98,32 +84,18 @@ export function ConnectionsPage() {
             key={connection.id}
             connection={connection}
             onSyncQueued={() => setPollUntil(Date.now() + 60_000)}
-            onNewKey={() => setKeyFor('broker')}
           />
         ))}
       </div>
-      <BankKeyRow
-        onChange={() => {
-          setLinkAfter(false);
-          setKeyFor('bank');
-        }}
-      />
+      <BankKeyRow />
       {connections.data && !connections.data.some((one) => one.provider === 'trading212') && (
-        <Button className="mt-2" variant="secondary" onClick={() => setKeyFor('broker')}>
-          <TrendingUp aria-hidden />
-          Link Trading 212
+        <Button className="mt-2" variant="secondary" asChild>
+          <Link to="/setup/trading212">
+            <TrendingUp aria-hidden />
+            Link Trading 212
+          </Link>
         </Button>
       )}
-      <BankKeyDialog
-        open={keyFor === 'bank'}
-        onClose={() => setKeyFor(null)}
-        onSaved={() => setLinking(linkAfter)}
-      />
-      <BrokerKeyDialog
-        open={keyFor === 'broker'}
-        onClose={() => setKeyFor(null)}
-        onSaved={() => setPollUntil(Date.now() + 60_000)}
-      />
       <LinkBankDialog open={linking} onOpenChange={setLinking} />
     </>
   );
@@ -132,11 +104,9 @@ export function ConnectionsPage() {
 function ConnectionCard({
   connection,
   onSyncQueued,
-  onNewKey,
 }: {
   connection: ConnectionOut;
   onSyncQueued: () => void;
-  onNewKey: () => void;
 }) {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
@@ -190,6 +160,7 @@ function ConnectionCard({
             ? `Last synced ${formatRelative(connection.last_synced_at)}.`
             : 'Not synced yet.'}
         </p>
+        {!broker && accounts === 0 && !expired && <NoAccounts />}
         {connection.last_error && (
           <p className="text-destructive">
             The last sync failed: {describeSyncError(connection.last_error, connection.provider)}.
@@ -214,7 +185,7 @@ function ConnectionCard({
         )}
       </CardContent>
       <CardFooter className="gap-2">
-        {(expired || expiresSoon) && !broker && country && (
+        {(expired || expiresSoon || accounts === 0) && !broker && country && (
           <Button
             disabled={relink.isPending}
             onClick={() =>
@@ -225,8 +196,8 @@ function ConnectionCard({
           </Button>
         )}
         {broker && (
-          <Button variant={expired ? 'default' : 'outline'} onClick={onNewKey}>
-            New key
+          <Button variant={expired ? 'default' : 'outline'} asChild>
+            <Link to="/setup/trading212">New key</Link>
           </Button>
         )}
         {!expired && (
@@ -279,17 +250,6 @@ function LinkBankDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [country, setCountry] = useState('PT');
-  const [filter, setFilter] = useState('');
-  const banks = useQuery({
-    ...listBanksOptions({ query: { country } }),
-    enabled: open,
-    staleTime: 60 * 60_000,
-  });
-  const start = useStartConnection();
-  const needle = filter.trim().toLowerCase();
-  const shown = banks.data?.filter((bank) => bank.name.toLowerCase().includes(needle));
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
@@ -299,55 +259,21 @@ function LinkBankDialog({
             You'll approve access in your bank's app, then come back here.
           </DialogDescription>
         </DialogHeader>
-        <div className="flex gap-2">
-          <Select value={country} onValueChange={setCountry}>
-            <SelectTrigger className="w-36" aria-label="Country">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {COUNTRIES.map((option) => (
-                <SelectItem key={option.code} value={option.code}>
-                  {option.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Input
-            placeholder="Search banks"
-            aria-label="Search banks"
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
-        </div>
-        <div className="max-h-80 space-y-1 overflow-y-auto">
-          {banks.isPending && <Skeleton className="h-24 w-full" />}
-          {banks.isError && <p className="text-sm text-destructive">{errorMessage(banks.error)}</p>}
-          {shown?.length === 0 && (
-            <p className="text-sm text-muted-foreground">No bank matches “{filter}”.</p>
-          )}
-          {shown?.map((bank) => (
-            <button
-              key={bank.name}
-              type="button"
-              disabled={start.isPending}
-              onClick={() => start.mutate({ body: { institution_name: bank.name, country } })}
-              className="flex w-full items-center gap-3 rounded-md px-2 py-2 text-left text-sm hover:bg-muted disabled:opacity-50"
-            >
-              {bank.logo ? (
-                <img src={bank.logo} alt="" className="size-6 rounded object-contain" />
-              ) : (
-                <Landmark className="size-6 text-muted-foreground" aria-hidden />
-              )}
-              <span className="flex-1">{bank.name}</span>
-              {bank.beta && <Badge variant="outline">Beta</Badge>}
-            </button>
-          ))}
-        </div>
-        {start.isPending && (
-          <p className="text-sm text-muted-foreground">Opening your bank's authorization page…</p>
-        )}
-        {start.isError && <p className="text-sm text-destructive">{errorMessage(start.error)}</p>}
+        <BankPicker />
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Enable Banking leaves out the accounts that weren't added to the person's application. */
+export function NoAccounts() {
+  return (
+    <p className="text-destructive">
+      No accounts came through. Add them to your application at Enable Banking (
+      <Link to="/setup/banks" className="underline underline-offset-4">
+        step 3
+      </Link>
+      ), then link this bank again.
+    </p>
   );
 }

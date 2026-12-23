@@ -259,6 +259,7 @@ async def test_garmin_key_alert_from_two_weeks_out(home: Home) -> None:
                 provider=health.ProviderName.GARMIN,
                 status=health.ConnectionStatus.ACTIVE,
                 key_file="garmin-test",
+                backfill_from=date.today(),
                 key_expires_on=soon,
                 time_zone="Europe/Lisbon",
                 last_synced_at=datetime.now(UTC),

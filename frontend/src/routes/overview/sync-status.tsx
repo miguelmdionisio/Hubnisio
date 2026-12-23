@@ -24,8 +24,8 @@ export function SyncStatus() {
     return (
       <p className="text-xs text-muted-foreground">
         No bank is linked yet.{' '}
-        <Link to="/finance/connections" className="underline underline-offset-4">
-          Link a bank
+        <Link to="/setup" className="underline underline-offset-4">
+          Set up
         </Link>
       </p>
     );

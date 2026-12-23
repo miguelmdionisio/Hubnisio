@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/app-shell';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/errors';
+import { NoAccounts } from './connections';
 import { describeSyncError, useConnections } from './use-connections';
 
 // How long to keep checking for the first sync before leaving it to the connections page.
@@ -91,6 +92,13 @@ export function CallbackPage() {
   }
 
   const accounts = connection.account_ids.length;
+  if (accounts === 0) {
+    return (
+      <Outcome title={`${connection.institution_name} sent no accounts`}>
+        <NoAccounts />
+      </Outcome>
+    );
+  }
   return (
     <Outcome title={`${connection.institution_name} is linked`}>
       <p className="flex items-center gap-2">
@@ -119,12 +127,15 @@ function Outcome({ title, children }: { title: string; children: ReactNode }) {
     <div className="max-w-xl">
       <PageHeader title={title} />
       <div className="space-y-3 text-sm">{children}</div>
-      <div className="mt-6 flex gap-2">
+      <div className="mt-6 flex flex-wrap gap-2">
         <Button asChild>
           <Link to="/finance/accounts">See accounts</Link>
         </Button>
         <Button variant="outline" asChild>
           <Link to="/finance/connections">Bank connections</Link>
+        </Button>
+        <Button variant="ghost" asChild>
+          <Link to="/setup">Set up more</Link>
         </Button>
       </div>
     </div>

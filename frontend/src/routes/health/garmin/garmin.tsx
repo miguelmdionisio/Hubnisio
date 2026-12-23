@@ -1,15 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { Check, LoaderCircle, RefreshCw, TriangleAlert, Watch } from 'lucide-react';
 import { useState } from 'react';
 import {
   getHealthConnectionOptions,
   getHealthConnectionQueryKey,
-  linkGarminMutation,
   syncHealthMutation,
 } from '@/api/@tanstack/react-query.gen';
 import type { HealthConnection } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
-import { KeyDialog, KeyField } from '@/components/key-dialog';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { errorMessage } from '@/lib/errors';
@@ -51,7 +50,6 @@ export function daysUntil(isoDate: string, now = new Date()): number {
 export function GarminPage() {
   const queryClient = useQueryClient();
   const [pollUntil, setPollUntil] = useState(0);
-  const [keying, setKeying] = useState(false);
   const query = useQuery({
     ...getHealthConnectionOptions(),
     refetchInterval: (q) => (q.state.data?.syncing || Date.now() < pollUntil ? POLL_MS : false),
@@ -73,80 +71,25 @@ export function GarminPage() {
               syncing={Boolean(data.syncing) || sync.isPending}
               error={sync.isError ? errorMessage(sync.error) : null}
               onSync={() => sync.mutate({})}
-              onNewKey={() => setKeying(true)}
             />
           ) : (
-            <NotLinked onLink={() => setKeying(true)} />
+            <NotLinked />
           )
         }
       </QueryView>
-      <GarminKeyDialog
-        open={keying}
-        onClose={() => setKeying(false)}
-        onSaved={() => setPollUntil(Date.now() + POLL_AFTER_QUEUE_MS)}
-      />
     </>
   );
 }
 
-function GarminKeyDialog({
-  open,
-  onClose,
-  onSaved,
-}: {
-  open: boolean;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const [key, setKey] = useState('');
-  const [expiresOn, setExpiresOn] = useState('');
-  const save = useMutation({
-    ...linkGarminMutation(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: getHealthConnectionQueryKey() }),
-  });
-  const close = () => {
-    // The key doesn't outlive the form.
-    setKey('');
-    setExpiresOn('');
-    save.reset();
-    onClose();
-  };
-  return (
-    <KeyDialog
-      open={open}
-      onClose={close}
-      title="Garmin key"
-      description="A personal API key from connect.garmin.com, and the day it expires as shown there."
-      error={save.error}
-      pending={save.isPending}
-      onSave={() =>
-        save.mutate(
-          { body: { key, key_expires_on: expiresOn } },
-          {
-            onSuccess: () => {
-              close();
-              onSaved();
-            },
-          },
-        )
-      }
-    >
-      <KeyField label="API key" value={key} onChange={setKey} />
-      <KeyField label="Expires on" type="date" value={expiresOn} onChange={setExpiresOn} />
-    </KeyDialog>
-  );
-}
-
-function NotLinked({ onLink }: { onLink: () => void }) {
+function NotLinked() {
   return (
     <Card size="sm" className="max-w-2xl gap-3 px-(--card-spacing)">
       <h2 className="flex items-center gap-2 text-[15px] font-semibold">
         <Watch className="size-4 text-muted-foreground" aria-hidden />
         Not linked
       </h2>
-      <Button className="w-fit" onClick={onLink}>
-        Link Garmin
+      <Button className="w-fit" asChild>
+        <Link to="/setup/garmin">Link Garmin</Link>
       </Button>
     </Card>
   );
@@ -157,13 +100,11 @@ function Linked({
   syncing,
   error,
   onSync,
-  onNewKey,
 }: {
   data: HealthConnection;
   syncing: boolean;
   error: string | null;
   onSync: () => void;
-  onNewKey: () => void;
 }) {
   const expired =
     data.status === 'expired' || (data.key_expires_on ? daysUntil(data.key_expires_on) < 0 : false);
@@ -179,8 +120,8 @@ function Linked({
           Linked
         </h2>
         <div className="ml-auto flex gap-2">
-          <Button variant="ghost" onClick={onNewKey}>
-            New key
+          <Button variant="ghost" asChild>
+            <Link to="/setup/garmin">New key</Link>
           </Button>
           <Button
             variant="outline"
@@ -212,7 +153,11 @@ function Linked({
               {run && <RunState run={run} />}
             </span>
           ) : (
-            <span className="text-muted-foreground">Never</span>
+            <span className="text-muted-foreground">
+              {syncing && data.first_sync_percent != null
+                ? `The first is ${data.first_sync_percent}% done`
+                : 'Never'}
+            </span>
           )}
         </Row>
         {run && run.skipped.length > 0 && (

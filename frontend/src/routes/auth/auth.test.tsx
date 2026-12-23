@@ -66,6 +66,30 @@ test('a refused page goes to sign-in, and signing in comes back', async () => {
   });
 });
 
+test("a bank's answer survives signing in", async () => {
+  stubPasskeys();
+  let signedIn = false;
+  const calls = mockApi({
+    'POST /api/finance/connections/complete': () =>
+      signedIn ? { id: 'c1' } : Response.json({ detail: 'Sign in.' }, { status: 401 }),
+    'POST /api/auth/login/options': () => ceremony,
+    'POST /api/auth/login/verify': () => {
+      signedIn = true;
+      return new Response(null, { status: 204 });
+    },
+  });
+
+  const { router } = renderAt('/finance/connections/callback?code=one-time&state=s1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Sign in with passkey' }));
+
+  await waitFor(() => expect(router.state.location.pathname).toBe('/finance/connections/callback'));
+  await waitFor(() => {
+    const sent = calls.filter((call) => call.path.endsWith('/complete'));
+    expect(sent.at(-1)?.body).toEqual({ code: 'one-time', state: 's1' });
+    expect(sent.length).toBeGreaterThan(1);
+  });
+});
+
 test('the sign-in page never leads to another site', () => {
   for (const next of ['//evil.example', '/\\evil.example', 'https://evil.example', '/\t/evil']) {
     expect(inApp(next)).toBe('/');
@@ -86,6 +110,25 @@ test('an enrolment link makes a passkey and sends the token in the body only', a
   await waitFor(() => expect(router.state.location.pathname).toBe('/'));
   expect(passkeys.create).toHaveBeenCalledOnce();
   expect(calls[0]?.body).toEqual({ token: 'secret-token' });
+});
+
+test('a first sign-in goes to the setup, a later one to the overview', async () => {
+  for (const [linked, path] of [
+    [false, '/setup'],
+    [true, '/'],
+  ] as const) {
+    stubPasskeys();
+    mockApi({
+      'POST /api/auth/enrol/options': () => ceremony,
+      'POST /api/auth/enrol/verify': () => new Response(null, { status: 204 }),
+      'GET /api/finance/connections': () => [],
+      'GET /api/health/connection': () => ({ linked }),
+    });
+    const { router } = renderAt('/enrol#secret-token');
+    fireEvent.click(await screen.findByRole('button', { name: 'Create passkey' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(path));
+    cleanup();
+  }
 });
 
 test('a change the hub wants confirmed asks for the passkey and is sent again', async () => {

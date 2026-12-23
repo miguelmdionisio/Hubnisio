@@ -98,6 +98,8 @@ class Connection(Base):
     key_expires_on: Mapped[date | None] = mapped_column(Date)
     # The member's time zone at the provider (an IANA name): what "today" is for them.
     time_zone: Mapped[str | None] = mapped_column(String(64))
+    # The first day the hub reads: set when linking (health/linking.py).
+    backfill_from: Mapped[date] = mapped_column(Date)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

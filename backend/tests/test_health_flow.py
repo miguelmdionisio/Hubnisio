@@ -4,6 +4,7 @@ failures, renormalize, the API, and that a member sees only their own health dat
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from typing import Any
 
 import fit_data as fit
@@ -83,7 +84,7 @@ class Setup:
 
 @pytest.fixture
 def setup(home: Home, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
-    monkeypatch.setattr(sync, "BACKFILL_START", START)
+    monkeypatch.setattr(linking, "HISTORY", TODAY - START)
     garmin = g.FakeGarmin(
         weigh_ins=[TODAY - timedelta(days=1)], weight_goal_kg=68.0, activities=activities()
     )
@@ -222,8 +223,13 @@ async def test_a_key_that_doesnt_work_is_not_saved(setup: Setup) -> None:
 async def test_first_sync_backfills_every_kind(setup: Setup) -> None:
     await linked(setup)
 
+    async with api(setup.home.owner) as client:
+        before = (await client.get("/api/health/connection")).json()
     outcome = await setup.sync(sync.SyncTrigger.INITIAL)
+    async with api(setup.home.owner) as client:
+        after = (await client.get("/api/health/connection")).json()
 
+    assert (before["first_sync_percent"], after["first_sync_percent"]) == (0, None)
     assert outcome.succeeded and outcome.skipped == []
     assert await counts_of(setup.home.owner) == FULL
     assert await cursors_of(setup.home.owner) == dict.fromkeys(sync.SYNCED_KINDS, TODAY)
@@ -379,7 +385,7 @@ async def test_cli_sync_and_backfill_print_counts(
     assert "synced" in capsys.readouterr().out
     setup.garmin.requests.clear()
     since = TODAY - timedelta(days=1)
-    assert await garmin_sync(email, since=since, kinds=["sleep"]) == 0
+    assert await garmin_sync(email, since=since, backfill=True, kinds=["sleep"]) == 0
     paths = {request.url.path.rsplit("/", 1)[-1] for request in setup.garmin.requests}
     assert paths == {"token", "settings", "v2", "dailySleepSummariesByDate"}
     assert "sleeps: 4" in capsys.readouterr().out
@@ -400,6 +406,7 @@ async def test_the_connection_as_the_member_who_linked_it(setup: Setup) -> None:
             "key_expires_soon": False,
             "last_synced_at": None,
             "last_run": None,
+            "first_sync_percent": None,
             "synced_through": {},
             "counts": {},
             "ranges": {},
@@ -747,3 +754,36 @@ async def test_catch_up_syncs_a_connection_nothing_tried_for_20_hours(setup: Set
         stored = await session.get_one(Connection, connection.id)
         stored.status = ConnectionStatus.EXPIRED
     assert connection.id not in await sync.stale_connection_ids(tasks.CATCH_UP_AFTER)
+
+
+def test_first_sync_percent() -> None:
+    start, today = date(2026, 1, 1), date(2026, 1, 11)
+    percent = partial(sync.first_sync_percent, backfill_from=start, today=today)
+    kinds = sync.SYNCED_KINDS
+    assert percent({}) == 0
+    assert percent(dict.fromkeys(kinds, date(2026, 1, 6))) == 50
+    # Every day is in, but the activities' files may not be.
+    assert percent(dict.fromkeys(kinds, today)) == 99
+    assert sync.first_sync_percent({}, today, today) == 0
+
+
+async def test_a_new_link_reads_two_years_and_a_new_key_keeps_the_start(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(linking, "HISTORY", sync.HISTORY)
+    await linked(setup)
+    connection = await connection_of(setup.home.owner)
+    assert connection.backfill_from == TODAY - timedelta(days=730)
+    async with get_sessionmaker()() as session, session.begin():
+        stored = await session.get_one(Connection, connection.id)
+        stored.backfill_from = START
+    await linked(setup)
+    assert (await connection_of(setup.home.owner)).backfill_from == START
+    # A backfill without a day starts there too, however far the kinds were synced.
+    await setup.sync(sync.SyncTrigger.INITIAL)
+    await setup.sync(sync.SyncTrigger.SCHEDULED)
+    await setup.sync(sync.SyncTrigger.BACKFILL)
+    starts = [
+        call.url.params["startDate"] for call in setup.garmin.calls("/dailySleepSummariesByDate")
+    ]
+    assert starts[0] == starts[-1] == START.isoformat() != starts[1]

@@ -1768,6 +1768,10 @@ export type HealthConnection = {
     last_synced_at?: string | null;
     last_run?: SyncRunOut | null;
     /**
+     * First Sync Percent
+     */
+    first_sync_percent?: number | null;
+    /**
      * Synced Through
      */
     synced_through?: {
@@ -5437,6 +5441,24 @@ export type RemovePersonResponses = {
 };
 
 export type RemovePersonResponse = RemovePersonResponses[keyof RemovePersonResponses];
+
+export type ListBankCountriesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/finance/bank-countries';
+};
+
+export type ListBankCountriesResponses = {
+    /**
+     * Response Listbankcountries
+     *
+     * Successful Response
+     */
+    200: Array<string>;
+};
+
+export type ListBankCountriesResponse = ListBankCountriesResponses[keyof ListBankCountriesResponses];
 
 export type ListBanksData = {
     body?: never;

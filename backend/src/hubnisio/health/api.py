@@ -21,7 +21,7 @@ from hubnisio.health.ingest import fact_counts
 from hubnisio.health.models import ConnectionStatus, SyncCursor, SyncRun, SyncStatus
 from hubnisio.health.ranges import DateRange, fact_ranges
 from hubnisio.health.scoping import mine, own_connection
-from hubnisio.health.sync import SyncTrigger, today_in
+from hubnisio.health.sync import SyncTrigger, first_sync_percent, today_in
 
 router = APIRouter(prefix="/health", tags=["health"])
 
@@ -49,6 +49,8 @@ class HealthConnection(BaseModel):
     key_expires_soon: bool = False
     last_synced_at: datetime | None = None
     last_run: SyncRunOut | None = None
+    # Until the first sync is done: how far it is.
+    first_sync_percent: int | None = None
     # How far each kind is synced, and the rows stored per kind.
     synced_through: dict[str, date] = {}
     counts: dict[str, int] = {}
@@ -78,15 +80,15 @@ async def get_connection(session: DbSession, principal: CurrentPrincipal) -> Hea
             SyncCursor.connection_id == connection.id
         )
     )
+    synced_through = {kind: day for kind, day in cursors}
     expires = connection.key_expires_on
+    today = today_in(connection.time_zone)
     return HealthConnection(
         linked=True,
         provider=connection.provider.value,
         status=connection.status,
         key_expires_on=expires,
-        key_expires_soon=(
-            expires is not None and expires - today_in(connection.time_zone) <= KEY_WARNING
-        ),
+        key_expires_soon=(expires is not None and expires - today <= KEY_WARNING),
         last_synced_at=connection.last_synced_at,
         last_run=(
             SyncRunOut(
@@ -100,7 +102,12 @@ async def get_connection(session: DbSession, principal: CurrentPrincipal) -> Hea
             if last_run is not None
             else None
         ),
-        synced_through={kind: day for kind, day in cursors},
+        first_sync_percent=(
+            first_sync_percent(synced_through, connection.backfill_from, today)
+            if connection.last_synced_at is None
+            else None
+        ),
+        synced_through=synced_through,
         counts=await fact_counts(session, principal.user_id),
         ranges=await fact_ranges(session, principal.user_id),
         syncing=last_run is not None and last_run.status is SyncStatus.RUNNING,

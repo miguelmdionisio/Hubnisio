@@ -44,6 +44,7 @@ EXEMPT = {
     "/api/finance/trading212": "the caller's own key, never shown: tests/test_keys.py",
     "/api/health/connection": "the caller's own: tests/test_keys.py, tests/test_health_flow.py",
     "/api/push": "by session, not user: tests/test_push.py",
+    "/api/finance/bank-countries": "asks the bank provider with the caller's own key",
     "/api/finance/banks": "asks the bank provider, not the database",
     "/api/finance/connections POST": "starts a link at the bank: tests/test_finance_flow.py",
     "/api/finance/connections/complete POST": "tests/test_finance_flow.py",
