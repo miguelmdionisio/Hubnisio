@@ -64,6 +64,10 @@ One at a time, each committed once its checks pass. U2 to U5 end with a security
 - Pages lose Mine / Household and the account visibility setting.
 - CLI: `bootstrap` creates the administrator; `--household` options become `--email`.
 - **Done when:** a test walks every route and AI view with two users and neither gets anything of the other's, and on a restored copy of the live database row counts and Mine totals match before and after.
+- **Built** on 2026-12-23 (migration 0025): the live database did hold one household of one member, and on a copy of it every page, AI view and row count came out the same.
+  - Until U3, an account two people both link stays apart: each has their own copy, matched only among their own accounts.
+  - Deleting an account that has another owner only leaves it: that person's decisions and ownership go, the bank data stays.
+  - Money moved into a pot counts as before; choosing the pot in Spending's account filter shows its own spending, which the Household view used to.
 
 ### U3: Joint accounts
 

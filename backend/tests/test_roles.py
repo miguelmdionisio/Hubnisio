@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 
 import psycopg
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 from sqlalchemy.engine import make_url
 
 from hubnisio.cli import APP_LOGIN, ai_login, app_login

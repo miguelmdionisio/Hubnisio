@@ -37,7 +37,7 @@ from hubnisio.finance.insights.spending import cents
 from hubnisio.finance.models import Account, ProviderAccount, Transaction, TransactionStatus
 from hubnisio.finance.naming import account_name
 from hubnisio.finance.prices.table import PriceTable
-from hubnisio.finance.scoping import View, listed_counted_account_ids
+from hubnisio.finance.scoping import net_worth_account_ids
 
 
 @dataclass(frozen=True)
@@ -93,24 +93,19 @@ async def net_worth(
     principal: Principal,
     today: date,
     date_from: date | None = None,
-    *,
-    view: View,
 ) -> schemas.NetWorthOut:
-    inputs = await load_inputs(session, principal, view)
+    inputs = await load_inputs(session, principal)
     start = series_start(inputs, today, date_from)
     prices = await PriceTable.load(session, inputs.instrument_ids, start, today)
     rates = await RateTable.load(session, inputs.currencies | prices.currencies, start, today)
     return compute_net_worth(inputs, rates, prices, start, today)
 
 
-async def load_inputs(session: AsyncSession, principal: Principal, view: View) -> NetWorthInputs:
+async def load_inputs(session: AsyncSession, principal: Principal) -> NetWorthInputs:
     accounts = list(
         await session.scalars(
             select(Account)
-            .where(
-                Account.id.in_(listed_counted_account_ids(principal, view)),
-                Account.include_in_net_worth,
-            )
+            .where(Account.id.in_(net_worth_account_ids(principal)))
             .order_by(Account.institution_name, Account.created_at)
         )
     )

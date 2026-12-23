@@ -12,7 +12,7 @@ import garmin_data as g
 import httpx
 import pytest
 from analytics_data import email_of
-from households import Home, api
+from people import Home, api
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import delete, func, select, update
 
@@ -209,7 +209,7 @@ async def test_link_refuses_bad_arguments(setup: Setup, capsys: pytest.CaptureFi
     assert await garmin_link(email, "garmin", TODAY - timedelta(days=1)) == 1
     assert "after today" in capsys.readouterr().err
     assert await garmin_link("nobody@example.com", "garmin", TODAY + timedelta(days=9)) == 1
-    assert "No household member" in capsys.readouterr().err
+    assert "No user has" in capsys.readouterr().err
     assert await garmin_link(email, "missing", TODAY + timedelta(days=9)) == 1
     assert "Can't read the key file" in capsys.readouterr().err
     setup.garmin.key = "another-key"
@@ -447,7 +447,7 @@ async def test_sync_now_queues_one_sync(setup: Setup) -> None:
     assert job["args"] == {"connection_id": str(connection.id), "trigger": "user"}
 
 
-async def test_another_member_of_the_household_sees_nothing(setup: Setup) -> None:
+async def test_another_user_sees_nothing(setup: Setup) -> None:
     await linked(setup)
     await setup.sync(sync.SyncTrigger.INITIAL)
     member = setup.home.member

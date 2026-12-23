@@ -40,7 +40,7 @@ export function SpendingPage() {
   const month = useSpendingMonth(search);
   return (
     <>
-      <PageHeader title="Spending" showsView />
+      <PageHeader title="Spending" />
       <SpendingControls search={search} setSearch={setSearch} />
       <QueryView query={month} skeleton="mt-5 h-72 rounded-[18px]">
         {(data) => <Figures data={data} search={search} setSearch={setSearch} />}

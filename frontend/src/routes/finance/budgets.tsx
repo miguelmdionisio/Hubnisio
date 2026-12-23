@@ -23,7 +23,6 @@ import { errorMessage } from '@/lib/errors';
 import { formatMoney, formatMonth } from '@/lib/format';
 import { currentMonth, isMonth, monthStart, shiftMonth } from '@/lib/months';
 import { cn } from '@/lib/utils';
-import { useView } from '@/lib/view';
 import { BudgetSheet, type BudgetTarget } from './budget-sheet';
 
 export type BudgetSearch = { month?: string }; // "YYYY-MM"; the current month when absent
@@ -53,15 +52,13 @@ export function BudgetsPage() {
   const month = search.month ?? currentMonth();
   const goTo = (target: string) => navigate({ search: { month: target } });
 
-  const { view } = useView();
-  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(month), view } }));
+  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(month) } }));
   const [target, setTarget] = useState<BudgetTarget | null>(null);
 
   return (
     <>
       <PageHeader
         title="Budgets"
-        showsView
         actions={
           <Button onClick={() => setTarget({ type: 'new' })}>
             <Plus aria-hidden />

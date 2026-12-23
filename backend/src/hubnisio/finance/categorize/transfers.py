@@ -1,7 +1,7 @@
-"""Finding transfers between the household's own accounts (ADR-0007).
+"""Finding transfers between a user's own accounts (ADR-0007).
 
-An outgoing and an incoming transaction pair up when they're on two different accounts of the
-household, in the same currency, for the same amount, at most `WINDOW` apart, and neither is
+An outgoing and an incoming transaction pair up when they're on two different accounts of
+theirs, in the same currency, for the same amount, at most `WINDOW` apart, and neither is
 already in a pair. Only unique matches are linked: if an outgoing transaction could pair with
 two incoming ones (or the reverse), nothing is linked and the user decides. Pairs the user
 unlinked are never linked again.
@@ -15,7 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.finance.models import (
-    Account,
     Source,
     Transaction,
     TransactionAnnotation,
@@ -24,27 +23,26 @@ from hubnisio.finance.models import (
     Transfer,
     TransferDismissal,
 )
+from hubnisio.finance.scoping import owned_account_ids
 
 WINDOW = timedelta(days=3)
 
 
 async def detect_transfers(
-    session: AsyncSession, household_id: uuid.UUID, since: date | None = None
+    session: AsyncSession, user_id: uuid.UUID, since: date | None = None
 ) -> set[uuid.UUID]:
     """Link the unique pairs among booked transactions from `since` on (all if None).
     Returns the IDs of the transactions newly linked. The caller commits."""
     paired = set()
     for pair in await session.execute(
-        select(Transfer.outgoing_id, Transfer.incoming_id).where(
-            Transfer.household_id == household_id
-        )
+        select(Transfer.outgoing_id, Transfer.incoming_id).where(Transfer.user_id == user_id)
     ):
         paired.update(pair)
     dismissed = {
         (outgoing_id, incoming_id)
         for outgoing_id, incoming_id in await session.execute(
             select(TransferDismissal.outgoing_id, TransferDismissal.incoming_id).where(
-                TransferDismissal.household_id == household_id
+                TransferDismissal.user_id == user_id
             )
         )
     }
@@ -52,27 +50,23 @@ async def detect_transfers(
     not_transfers = set(
         await session.scalars(
             select(TransactionAnnotation.transaction_id).where(
-                TransactionAnnotation.household_id == household_id,
+                TransactionAnnotation.user_id == user_id,
                 TransactionAnnotation.kind_source == Source.MANUAL,
                 TransactionAnnotation.kind_override != TransactionKind.TRANSFER,
             )
         )
     )
 
-    query = (
-        select(
-            Transaction.id,
-            Transaction.account_id,
-            Transaction.amount,
-            Transaction.currency,
-            Transaction.occurred_on,
-        )
-        .join(Account, Account.id == Transaction.account_id)
-        .where(
-            Account.household_id == household_id,
-            Transaction.status == TransactionStatus.BOOKED,
-            Transaction.amount != 0,
-        )
+    query = select(
+        Transaction.id,
+        Transaction.account_id,
+        Transaction.amount,
+        Transaction.currency,
+        Transaction.occurred_on,
+    ).where(
+        Transaction.account_id.in_(owned_account_ids(user_id)),
+        Transaction.status == TransactionStatus.BOOKED,
+        Transaction.amount != 0,
     )
     if since is not None:
         query = query.where(Transaction.occurred_on >= since - WINDOW)
@@ -108,7 +102,7 @@ async def detect_transfers(
         if out_counts[out_id] == 1 and in_counts[in_id] == 1:
             session.add(
                 Transfer(
-                    household_id=household_id,
+                    user_id=user_id,
                     outgoing_id=out_id,
                     incoming_id=in_id,
                     source=Source.AUTO,

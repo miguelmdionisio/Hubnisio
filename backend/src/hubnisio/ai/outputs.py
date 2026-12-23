@@ -10,7 +10,6 @@ from pydantic import BaseModel
 
 from hubnisio.finance import schemas
 from hubnisio.finance.models import (
-    AccountVisibility,
     Cadence,
     CategoryKind,
     RecurringStatus,
@@ -19,7 +18,6 @@ from hubnisio.finance.models import (
     TransactionKind,
     TransactionStatus,
 )
-from hubnisio.finance.scoping import View
 from hubnisio.health.sleep_api import SleepNight, SleepTrends
 
 
@@ -42,10 +40,8 @@ class Account(BaseModel):
     institution: str | None
     currency: str
     account_type: str | None  # the bank's code: CACC current, SVGS savings, CARD, LOAN, …
-    visibility: AccountVisibility  # private: only its owners see it
-    is_owner: bool
-    is_pot: bool  # a shared pot: left out of the personal view
-    pot_category_id: uuid.UUID | None  # money moved into the pot is spending here, personally
+    is_pot: bool  # a shared pot: left out of the user's totals
+    pot_category_id: uuid.UUID | None  # money moved into the pot is spending here
     include_in_net_worth: bool
 
 
@@ -63,7 +59,7 @@ class Transaction(BaseModel):
     currency: str
     eur_amount: Decimal | None  # None: no exchange rate for its day
     kind: TransactionKind
-    in_mine: bool  # counts in the personal view (pot moves count there in the pot's category)
+    counted: bool  # counts in the user's totals: not on a shared pot
     description: str | None
     bank_counterparty: str | None  # as the bank sent it
     merchant_id: uuid.UUID | None
@@ -116,7 +112,7 @@ class AccountBalance(BaseModel):
     # ISO 20022: ITAV interim available, CLBD closing booked, …; TVAL a broker's total value.
     balance_type: str | None
     fetched_at: datetime | None
-    in_net_worth: bool  # counts in this view's net worth
+    in_net_worth: bool  # counts in net worth
     # Today's balance as net worth counts it: the latest booked balance, moved by the booked
     # transactions since its date (as_of). An investment account's: its cash and holdings at
     # today's prices, rebuilt from its latest positions (as_of their day) and trades.
@@ -126,7 +122,6 @@ class AccountBalance(BaseModel):
 
 
 class Balances(BaseModel):
-    view: View
     net_worth: Decimal  # today, in euros: the accounts with in_net_worth
     accounts: list[AccountBalance]  # every account that isn't hidden
     unconverted: int  # accounts in net worth left out: no exchange rate for today
@@ -137,7 +132,6 @@ Every = Literal["day", "week", "month"]
 
 
 class NetWorthHistory(BaseModel):
-    view: View
     every: Every
     total: Decimal  # today, in euros
     points: list[schemas.NetWorthPoint]  # oldest first: each day, Sunday or month end, and today
@@ -167,7 +161,6 @@ class UncategorizedGroup(BaseModel):
 
 
 class UncategorizedOverview(BaseModel):
-    view: View
     groups: list[UncategorizedGroup]  # the most spent first
     group_count: int  # every group, listed or not
     transactions: int

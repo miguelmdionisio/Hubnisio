@@ -52,7 +52,7 @@ async def renormalize_account(session: AsyncSession, account_id: uuid.UUID) -> R
 
     runs = (
         await session.execute(
-            select(SyncRun.id, SyncRun.household_id, Connection.provider)
+            select(SyncRun.id, Connection.provider)
             .join(Connection, Connection.id == SyncRun.connection_id)
             .where(
                 SyncRun.account_id == account_id,
@@ -73,7 +73,6 @@ async def renormalize_account(session: AsyncSession, account_id: uuid.UUID) -> R
         stored = await apply_payloads(
             session,
             provider=run.provider,
-            household_id=run.household_id,
             account_id=account_id,
             sync_run_id=run.id,
             payloads=payloads,

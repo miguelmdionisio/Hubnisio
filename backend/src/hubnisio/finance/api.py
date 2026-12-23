@@ -1,6 +1,6 @@
 """Finance HTTP API: linking banks, syncing, accounts and transactions.
 
-Every query that returns account data is scoped through `finance.scoping` (ADR-0005).
+Every query that returns account data is scoped through `finance.scoping` (ADR-0011).
 """
 
 import ipaddress
@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -28,11 +28,13 @@ from hubnisio.finance.models import (
     AccountOwner,
     BalanceSnapshot,
     Category,
+    CategoryAssignment,
     CategoryKind,
     Connection,
     ConnectionStatus,
     ProviderAccount,
     ProviderName,
+    RecurringSeries,
     Source,
     SyncRun,
     SyncStatus,
@@ -40,6 +42,7 @@ from hubnisio.finance.models import (
     TransactionAnnotation,
     TransactionKind,
     Transfer,
+    TransferDismissal,
 )
 from hubnisio.finance.naming import account_name
 from hubnisio.finance.providers.enable_banking.client import (
@@ -47,7 +50,7 @@ from hubnisio.finance.providers.enable_banking.client import (
     psu_headers_from_request,
 )
 from hubnisio.finance.providers.enable_banking.errors import EnableBankingError, SessionEnded
-from hubnisio.finance.scoping import is_owner, listed_account_ids, visible_account_ids
+from hubnisio.finance.scoping import listed_account_ids, visible_account_ids
 from hubnisio.finance.sync import SyncTrigger
 
 router = APIRouter(prefix="/finance", tags=["finance"])
@@ -247,26 +250,22 @@ async def list_accounts(
     """Hidden accounts are left out unless `include_hidden` (ADR-0007, "Retiring an
     account")."""
     scope = visible_account_ids(principal) if include_hidden else listed_account_ids(principal)
-    accounts = list(
-        await session.scalars(
-            select(Account)
-            .where(Account.id.in_(scope))
+    accounts = [
+        (account, own)
+        for account, own in await session.execute(
+            select(Account, AccountOwner)
+            .join(AccountOwner, AccountOwner.account_id == Account.id)
+            .where(Account.id.in_(scope), AccountOwner.user_id == principal.user_id)
             # Accounts linked together share `created_at`: the id keeps their order
             # stable across updates, so the rows don't swap under the user's cursor.
             .order_by(Account.institution_name, Account.created_at, Account.id)
         )
-    )
-    owned = set(
-        await session.scalars(
-            select(AccountOwner.account_id).where(AccountOwner.user_id == principal.user_id)
-        )
-    )
-    ids = [account.id for account in accounts]
+    ]
+    ids = [account.id for account, _ in accounts]
     balances = await latest_balances(session, ids)
     counts = await _transaction_counts(session, ids)
     return [
-        _account_out(account, account.id in owned, balances.get(account.id), counts)
-        for account in accounts
+        _account_out(account, own, balances.get(account.id), counts) for account, own in accounts
     ]
 
 
@@ -277,27 +276,25 @@ async def update_account(
     session: DbSession,
     principal: CurrentPrincipal,
 ) -> schemas.AccountOut:
-    """Only an account's owners can change it. Hiding it, or making it a shared pot, is for
-    the whole household."""
-    account = await _own_account(session, principal, account_id)
+    """Only an account's owners can change it. Everything but its name is this owner's own
+    choice: on a joint account, the other owner's stay as they are."""
+    account, own = await _own_account(session, principal, account_id)
     if body.pot_category_id is not None:
         await _pot_category(session, principal, body.pot_category_id)
     if "display_name" in body.model_fields_set:
         account.display_name = (body.display_name or "").strip() or None
-    if body.visibility is not None:
-        account.visibility = body.visibility
     if body.include_in_net_worth is not None:
-        account.include_in_net_worth = body.include_in_net_worth
-    if body.hidden is not None and body.hidden != (account.hidden_at is not None):
-        account.hidden_at = datetime.now(UTC) if body.hidden else None
+        own.include_in_net_worth = body.include_in_net_worth
+    if body.hidden is not None and body.hidden != (own.hidden_at is not None):
+        own.hidden_at = datetime.now(UTC) if body.hidden else None
     if body.is_pot is not None:
-        account.is_pot = body.is_pot
+        own.is_pot = body.is_pot
     if "pot_category_id" in body.model_fields_set:
-        account.pot_category_id = body.pot_category_id
+        own.pot_category_id = body.pot_category_id
     await session.commit()
     balances = await latest_balances(session, [account.id])
     counts = await _transaction_counts(session, [account.id])
-    return _account_out(account, True, balances.get(account.id), counts)
+    return _account_out(account, own, balances.get(account.id), counts)
 
 
 @router.delete(
@@ -314,14 +311,15 @@ async def delete_account(
     confirm: bool = False,
 ) -> Response:
     """Delete an account with its transactions and everything decided about them, its
-    balances and its transfer pairs. An account with transactions needs `confirm=true`.
+    balances and its transfer pairs. An account with transactions needs `confirm=true`. A
+    joint account stays, untouched, for its other owner: only this owner leaves it.
 
     A pair's side on an account that stays is kept as a transfer, so spending and income
     don't change. If the bank still offers the account, a re-link brings it back: hiding is
     the lasting way to retire it."""
-    account = await _own_account(session, principal, account_id)
+    account, own = await _own_account(session, principal, account_id)
     count = (await _transaction_counts(session, [account.id])).get(account.id, 0)
-    kept = await _kept_transfer_sides(session, account.id)
+    kept = await _kept_transfer_sides(session, principal, account.id)
     if count and not confirm:
         blocked = schemas.AccountDeleteBlocked(
             detail="This account has transactions. Confirm to delete them with it.",
@@ -330,7 +328,15 @@ async def delete_account(
         )
         return JSONResponse(blocked.model_dump(), status_code=status.HTTP_409_CONFLICT)
     await _keep_as_transfers(session, principal, kept)
-    await session.delete(account)  # the foreign keys cascade to the rest
+    joint = await session.scalar(
+        select(func.count())
+        .select_from(AccountOwner)
+        .where(AccountOwner.account_id == account.id, AccountOwner.user_id != principal.user_id)
+    )
+    if joint:
+        await _leave(session, principal, own)
+    else:
+        await session.delete(account)  # the foreign keys cascade to the rest
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -340,30 +346,65 @@ async def delete_account(
 
 async def _own_account(
     session: AsyncSession, principal: Principal, account_id: uuid.UUID
-) -> Account:
-    """One of the principal's own accounts. Any other is a 404, so another member's private
-    account doesn't even show that it exists."""
-    account = await session.scalar(
-        select(Account).where(
-            Account.id == account_id,
-            Account.household_id == principal.household_id,
-            is_owner(principal, Account.id),
+) -> tuple[Account, AccountOwner]:
+    """One of the principal's own accounts, and their settings for it. Any other is a 404, so
+    another user's account doesn't even show that it exists. The account stays locked, so two
+    owners leaving at once take turns and the last one deletes it."""
+    row = (
+        await session.execute(
+            select(Account, AccountOwner)
+            .join(AccountOwner, AccountOwner.account_id == Account.id)
+            .where(Account.id == account_id, AccountOwner.user_id == principal.user_id)
+            .with_for_update(of=Account)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account among yours.")
+    return row[0], row[1]
+
+
+async def _leave(session: AsyncSession, principal: Principal, own: AccountOwner) -> None:
+    """One owner leaves a joint account: their ownership, their connections' links to it and
+    everything they decided about its transactions go. The bank data stays for the others."""
+    transactions = select(Transaction.id).where(Transaction.account_id == own.account_id)
+    for model in (TransactionAnnotation, CategoryAssignment):
+        await session.execute(
+            delete(model).where(
+                model.user_id == principal.user_id, model.transaction_id.in_(transactions)
+            )
+        )
+    for pair in (Transfer, TransferDismissal):
+        await session.execute(
+            delete(pair).where(
+                pair.user_id == principal.user_id,
+                or_(pair.outgoing_id.in_(transactions), pair.incoming_id.in_(transactions)),
+            )
+        )
+    await session.execute(
+        delete(RecurringSeries).where(
+            RecurringSeries.user_id == principal.user_id,
+            RecurringSeries.account_id == own.account_id,
         )
     )
-    if account is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account among yours.")
-    return account
+    await session.execute(
+        delete(ProviderAccount).where(
+            ProviderAccount.account_id == own.account_id,
+            ProviderAccount.connection_id.in_(
+                select(Connection.id).where(Connection.user_id == principal.user_id)
+            ),
+        )
+    )
+    await session.delete(own)
 
 
 async def _pot_category(
     session: AsyncSession, principal: Principal, category_id: uuid.UUID
 ) -> Category:
-    """A household expense category in use: where contributions to a pot count."""
+    """One of the principal's expense categories in use: where contributions to a pot count."""
     category = await session.scalar(
         select(Category).where(
             Category.id == category_id,
-            Category.household_id == principal.household_id,
-            Category.user_id.is_(None),
+            Category.user_id == principal.user_id,
         )
     )
     if category is None:
@@ -387,8 +428,11 @@ async def _transaction_counts(
     return {account_id: count for account_id, count in rows}
 
 
-async def _kept_transfer_sides(session: AsyncSession, account_id: uuid.UUID) -> list[uuid.UUID]:
-    """For each transfer pair between this account and another: the other side's ID."""
+async def _kept_transfer_sides(
+    session: AsyncSession, principal: Principal, account_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """For each of the principal's transfer pairs between this account and another: the other
+    side's ID."""
     outgoing, incoming = aliased(Transaction), aliased(Transaction)
     rows = await session.execute(
         select(outgoing.id, outgoing.account_id, incoming.id)
@@ -396,6 +440,7 @@ async def _kept_transfer_sides(session: AsyncSession, account_id: uuid.UUID) -> 
         .join(outgoing, outgoing.id == Transfer.outgoing_id)
         .join(incoming, incoming.id == Transfer.incoming_id)
         .where(
+            Transfer.user_id == principal.user_id,
             or_(outgoing.account_id == account_id, incoming.account_id == account_id),
             outgoing.account_id != incoming.account_id,
         )
@@ -415,7 +460,8 @@ async def _keep_as_transfers(
         annotation.transaction_id: annotation
         for annotation in await session.scalars(
             select(TransactionAnnotation).where(
-                TransactionAnnotation.transaction_id.in_(transaction_ids)
+                TransactionAnnotation.user_id == principal.user_id,
+                TransactionAnnotation.transaction_id.in_(transaction_ids),
             )
         )
     }
@@ -423,7 +469,7 @@ async def _keep_as_transfers(
         annotation = annotations.get(transaction_id)
         if annotation is None:
             annotation = TransactionAnnotation(
-                transaction_id=transaction_id, household_id=principal.household_id, tags=[]
+                transaction_id=transaction_id, user_id=principal.user_id, tags=[]
             )
             session.add(annotation)
         elif annotation.kind_source is Source.MANUAL:
@@ -440,7 +486,6 @@ async def _own_connection(
         select(Connection).where(
             Connection.id == connection_id,
             Connection.user_id == principal.user_id,
-            Connection.household_id == principal.household_id,
         )
     )
     if connection is None:
@@ -454,12 +499,9 @@ async def _connections_out(
     *,
     connection_ids: Sequence[uuid.UUID] | None = None,
 ) -> list[schemas.ConnectionOut]:
-    """The principal's own connections: consent is personal (ADR-0005). Abandoned and closed
+    """The principal's own connections: consent is personal. Abandoned and closed
     ones are left out."""
-    query = select(Connection).where(
-        Connection.user_id == principal.user_id,
-        Connection.household_id == principal.household_id,
-    )
+    query = select(Connection).where(Connection.user_id == principal.user_id)
     if connection_ids is None:
         query = query.where(
             Connection.status.in_([ConnectionStatus.ACTIVE, ConnectionStatus.EXPIRED])
@@ -521,7 +563,7 @@ async def _connections_out(
 
 def _account_out(
     account: Account,
-    owned: bool,
+    own: AccountOwner,
     balance: BalanceSnapshot | None,
     transaction_counts: dict[uuid.UUID, int],
 ) -> schemas.AccountOut:
@@ -532,12 +574,10 @@ def _account_out(
         iban_masked=f"{account.iban[:4]} •••• {account.iban[-4:]}" if account.iban else None,
         currency=account.currency,
         cash_account_type=account.cash_account_type,
-        visibility=account.visibility,
-        include_in_net_worth=account.include_in_net_worth,
-        is_owner=owned,
-        hidden_at=account.hidden_at,
-        is_pot=account.is_pot,
-        pot_category_id=account.pot_category_id,
+        include_in_net_worth=own.include_in_net_worth,
+        hidden_at=own.hidden_at,
+        is_pot=own.is_pot,
+        pot_category_id=own.pot_category_id,
         is_investment=account.is_investment,
         transaction_count=transaction_counts.get(account.id, 0),
         balance=(

@@ -18,7 +18,7 @@ from cryptography.exceptions import InvalidTag
 from psycopg import sql
 from psycopg.rows import TupleRow
 from pydantic import ValidationError
-from sqlalchemy import delete, exists, func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,9 +30,6 @@ from hubnisio.core.db import get_engine, get_sessionmaker
 from hubnisio.core.models import (
     AiLogin,
     EnrolmentLink,
-    Household,
-    HouseholdMember,
-    HouseholdRole,
     LoginSession,
     Passkey,
     PushSubscription,
@@ -41,7 +38,7 @@ from hubnisio.core.models import (
 from hubnisio.core.settings import get_settings
 from hubnisio.finance import linking, tasks
 from hubnisio.finance.categorize.run import run_all
-from hubnisio.finance.defaults import seed_household
+from hubnisio.finance.defaults import seed_user
 from hubnisio.finance.fx.sources import FxClient
 from hubnisio.finance.fx.store import earliest_transaction_day, rate_summary, refresh_rates
 from hubnisio.finance.ingest.renormalize import renormalize_account
@@ -71,24 +68,32 @@ from hubnisio.health.scoping import of_member
 from hubnisio.jobs import app as job_app
 
 
-async def bootstrap(email: str, name: str, household_name: str) -> int:
-    """Create the first user, their household (with default categories and rules) and their
-    owner membership."""
+async def bootstrap(email: str, name: str) -> int:
+    """Create the first user, the hub's administrator, with the default categories and rules."""
     email = email.strip().lower()
     async with get_sessionmaker()() as session, session.begin():
         if await session.scalar(select(User.id).where(User.email == email)) is not None:
             print(f"A user with email {email} already exists.", file=sys.stderr)
             return 1
-        user = User(email=email, display_name=name)
-        household = Household(name=household_name)
-        session.add_all([user, household])
+        user = User(email=email, display_name=name, is_admin=True)
+        session.add(user)
         await session.flush()
-        session.add(
-            HouseholdMember(household_id=household.id, user_id=user.id, role=HouseholdRole.OWNER)
-        )
-        await seed_household(session, household.id)
-    print(f"Created {email}, owner of household {household_name!r}.")
+        await seed_user(session, user.id)
+    print(f"Created {email}, the hub's administrator.")
     return 0
+
+
+async def _users(email: str | None) -> list[tuple[uuid.UUID, str]] | None:
+    """The user with this email, or every user; None (and a message) if there's no such user."""
+    query = select(User.id, User.email).order_by(User.created_at, User.id)
+    if email is not None:
+        query = query.where(User.email == email.strip().lower())
+    async with get_sessionmaker()() as session:
+        found = [(id_, address) for id_, address in await session.execute(query)]
+    if email is not None and not found:
+        print(f"No user has the email {email}.", file=sys.stderr)
+        return None
+    return found
 
 
 async def renormalize(account_id: uuid.UUID | None) -> int:
@@ -111,33 +116,29 @@ async def renormalize(account_id: uuid.UUID | None) -> int:
     return 0
 
 
-async def recategorize(household_id: uuid.UUID | None) -> int:
-    """Pair transfers and categorize every transaction again, one household per transaction."""
+async def recategorize(email: str | None) -> int:
+    """Pair transfers and categorize every transaction again, one user per transaction."""
     sessionmaker = get_sessionmaker()
-    if household_id is None:
-        async with sessionmaker() as session:
-            household_ids = list(await session.scalars(select(Household.id).order_by(Household.id)))
-    else:
-        household_ids = [household_id]
-    for current in household_ids:
+    users = await _users(email)
+    if users is None:
+        return 1
+    for current, address in users:
         async with sessionmaker() as session, session.begin():
             result = await run_all(session, current)
         print(
-            f"Household {current}: {result.processed} transactions, {result.categorized} with a "
+            f"{address}: {result.processed} transactions, {result.categorized} with a "
             f"category, {result.counterparties_created} new counterparties."
         )
     return 0
 
 
-async def detect_recurring_series(household_id: uuid.UUID | None) -> int:
+async def detect_recurring_series(email: str | None) -> int:
     """Re-detect recurring series, then count them by cadence, kind, status and review."""
     sessionmaker = get_sessionmaker()
-    if household_id is None:
-        async with sessionmaker() as session:
-            household_ids = list(await session.scalars(select(Household.id).order_by(Household.id)))
-    else:
-        household_ids = [household_id]
-    for current in household_ids:
+    users = await _users(email)
+    if users is None:
+        return 1
+    for current, address in users:
         async with sessionmaker() as session, session.begin():
             result = await detect_recurring(session, current, date.today())
             counts = await session.execute(
@@ -148,7 +149,7 @@ async def detect_recurring_series(household_id: uuid.UUID | None) -> int:
                     RecurringSeries.review,
                     func.count(),
                 )
-                .where(RecurringSeries.household_id == current)
+                .where(RecurringSeries.user_id == current)
                 .group_by(
                     RecurringSeries.cadence,
                     RecurringSeries.kind,
@@ -157,7 +158,7 @@ async def detect_recurring_series(household_id: uuid.UUID | None) -> int:
                 )
                 .order_by(RecurringSeries.cadence, RecurringSeries.kind, RecurringSeries.status)
             )
-            print(f"Household {current}: {result.series} series detected, {result.created} new.")
+            print(f"{address}: {result.series} series detected, {result.created} new.")
             for cadence, kind, status, review, count in counts:
                 print(f"  {cadence} {kind}, {status}, {review}: {count}")
     return 0
@@ -239,18 +240,11 @@ async def t212_link(
         print("--key-file takes a file's name in the keys folder, e.g. invest.", file=sys.stderr)
         return 1
     path = get_settings().trading212_keys_dir / key_file
-    async with get_sessionmaker()() as session:
-        member = (
-            await session.execute(
-                select(HouseholdMember.user_id, HouseholdMember.household_id, HouseholdMember.role)
-                .join(User, User.id == HouseholdMember.user_id)
-                .where(User.email == email)
-            )
-        ).one_or_none()
-    if member is None:
-        print(f"No household member has the email {email}.", file=sys.stderr)
+    user_id = await _member_id(email)
+    if user_id is None:
+        print(f"No user has the email {email}.", file=sys.stderr)
         return 1
-    principal = Principal(member.user_id, member.household_id, member.role)
+    principal = Principal(user_id=user_id, is_admin=False)
 
     try:
         async with client_factory(path) as client:
@@ -286,11 +280,7 @@ async def t212_link(
 
 async def _member_id(email: str) -> uuid.UUID | None:
     async with get_sessionmaker()() as session:
-        return await session.scalar(
-            select(User.id).where(
-                User.email == email, exists().where(HouseholdMember.user_id == User.id)
-            )
-        )
+        return await session.scalar(select(User.id).where(User.email == email))
 
 
 async def garmin_link(
@@ -312,7 +302,7 @@ async def garmin_link(
         return 1
     user_id = await _member_id(email)
     if user_id is None:
-        print(f"No household member has the email {email}.", file=sys.stderr)
+        print(f"No user has the email {email}.", file=sys.stderr)
         return 1
     path = get_settings().garmin_keys_dir / key_file
     try:
@@ -360,7 +350,7 @@ async def enrol_link(email: str, *, reset: bool) -> int:
     email = email.strip().lower()
     user_id = await _member_id(email)
     if user_id is None:
-        print(f"No household member has the email {email}.", file=sys.stderr)
+        print(f"No user has the email {email}.", file=sys.stderr)
         return 1
     token = sessions.new_token()
     async with get_sessionmaker()() as session, session.begin():
@@ -400,7 +390,7 @@ async def _garmin_connections(email: str | None) -> list[tuple[uuid.UUID, uuid.U
     if email is not None:
         user_id = await _member_id(email.strip().lower())
         if user_id is None:
-            print(f"No household member has the email {email}.", file=sys.stderr)
+            print(f"No user has the email {email}.", file=sys.stderr)
             return None
     async with get_sessionmaker()() as session:
         query = select(HealthConnection.id, HealthConnection.user_id).where(
@@ -578,13 +568,9 @@ async def ai_login(email: str, *, revoke: bool) -> int:
                 file=sys.stderr,
             )
             return 1
-        user_id = await session.scalar(
-            select(User.id).where(
-                User.email == email, exists().where(HouseholdMember.user_id == User.id)
-            )
-        )
+        user_id = await session.scalar(select(User.id).where(User.email == email))
         if user_id is None:
-            print(f"No household member has the email {email}.", file=sys.stderr)
+            print(f"No user has the email {email}.", file=sys.stderr)
             return 1
         role = ai_role_name(user_id)
         path = settings.ai_secrets_dir / role
@@ -693,7 +679,7 @@ async def _run(args: argparse.Namespace) -> int:
     try:
         match args.command:
             case "bootstrap":
-                return await bootstrap(args.email, args.name, args.household)
+                return await bootstrap(args.email, args.name)
             case "enrol-link":
                 return await enrol_link(args.email, reset=args.reset)
             case "check-secrets":
@@ -715,9 +701,9 @@ async def _run(args: argparse.Namespace) -> int:
             case "garmin-renormalize":
                 return await garmin_renormalize(args.email)
             case "recategorize":
-                return await recategorize(args.household)
+                return await recategorize(args.email)
             case "detect-recurring":
-                return await detect_recurring_series(args.household)
+                return await detect_recurring_series(args.email)
             case "fx-backfill":
                 return await fx_backfill(args.since)
             case "prices-backfill":
@@ -740,11 +726,10 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     bootstrap_parser = commands.add_parser(
-        "bootstrap", help="create the first user and their household"
+        "bootstrap", help="create the first user, the hub's administrator"
     )
     bootstrap_parser.add_argument("--email", required=True)
     bootstrap_parser.add_argument("--name", required=True, help="display name")
-    bootstrap_parser.add_argument("--household", default="Home", help="household name")
 
     enrol_parser = commands.add_parser(
         "enrol-link", help="print a one-time link that adds a passkey for a member"
@@ -840,16 +825,12 @@ def main(argv: list[str] | None = None) -> int:
     recategorize_parser = commands.add_parser(
         "recategorize", help="pair transfers and run counterparties and rules on everything"
     )
-    recategorize_parser.add_argument(
-        "--household", type=uuid.UUID, help="one household ID (default: every household)"
-    )
+    recategorize_parser.add_argument("--email", help="one user (default: every user)")
 
     recurring_parser = commands.add_parser(
         "detect-recurring", help="find recurring payments again and count them"
     )
-    recurring_parser.add_argument(
-        "--household", type=uuid.UUID, help="one household ID (default: every household)"
-    )
+    recurring_parser.add_argument("--email", help="one user (default: every user)")
 
     fx_backfill_parser = commands.add_parser(
         "fx-backfill", help="fetch the exchange rates into EUR that are missing"

@@ -1,71 +1,81 @@
-"""What a principal may see, and which accounts count in each view (ADR-0005). Every finance
+"""What a principal may see, and which accounts count in their totals (ADR-0011). Every finance
 query that returns account data goes through one of the sets here.
 
-- An account belongs to a household. `shared` accounts are visible to every member.
-- `private` accounts are visible to their owners only.
-- Transactions and balances inherit their account's visibility.
-- A hidden account (ADR-0007, "Retiring an account") stays visible, so its past transactions
-  keep counting in spending, budgets and the transactions list, but it isn't listed: account
-  lists and filters, net worth and upcoming payments leave it out.
-- Two views (ADR-0005, "Shared pots"): "household" counts every visible account; "personal"
-  (Mine) counts only the principal's own accounts that aren't shared pots. A pot's spending
-  and balance aren't the principal's; what they move into it is (`insights.spending`).
+- Bank data (accounts, transactions, balances, investments) belongs to an account's owners: a
+  user sees the accounts they own, and nobody else's. A joint account has two owners.
+- What a user decided (categories, merchants, rules, budgets, annotations, transfer pairs,
+  recurring payments) carries their `user_id`. A query that joins one of those to a transaction
+  must also match `user_id`: on a joint account the other owner has rows of their own. The
+  `own_…` conditions here do.
+- An account an owner hid (ADR-0007, "Retiring an account") stays visible to them, so its past
+  transactions keep counting in spending, budgets and the transactions list, but it isn't
+  listed: account lists and filters, net worth and upcoming payments leave it out.
+- A shared pot's own spending and balance don't count in its owner's totals; what they move
+  into it does (`insights.spending`).
 """
 
 import uuid
-from typing import Literal
 
-from sqlalchemy import Exists, Select, exists, not_, or_, select
-from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy import ColumnElement, Select, and_, not_, or_, select
 
 from hubnisio.core.auth import Principal
-from hubnisio.finance.models import Account, AccountOwner, AccountVisibility
+from hubnisio.finance.models import (
+    AccountOwner,
+    CategoryAssignment,
+    Transaction,
+    TransactionAnnotation,
+    Transfer,
+)
 
-View = Literal["personal", "household"]
 
-
-def is_owner(
-    principal: Principal, account_id: InstrumentedAttribute[uuid.UUID] | uuid.UUID
-) -> Exists:
-    """SQL condition: the principal owns the account (a column, or one account's ID)."""
-    return exists().where(
-        AccountOwner.account_id == account_id, AccountOwner.user_id == principal.user_id
-    )
+def owned_account_ids(user_id: uuid.UUID) -> Select[uuid.UUID]:
+    """One user's accounts, hidden ones included: for code acting for a user it was handed (the
+    sync, categorizing, the CLI)."""
+    return select(AccountOwner.account_id).where(AccountOwner.user_id == user_id)
 
 
 def visible_account_ids(principal: Principal) -> Select[uuid.UUID]:
     """The accounts whose data the principal may see, hidden ones included."""
-    return select(Account.id).where(
-        Account.household_id == principal.household_id,
-        or_(Account.visibility == AccountVisibility.SHARED, is_owner(principal, Account.id)),
-    )
+    return owned_account_ids(principal.user_id)
 
 
 def listed_account_ids(principal: Principal) -> Select[uuid.UUID]:
     """The visible accounts that aren't hidden: what's listed and counted as current."""
-    return visible_account_ids(principal).where(Account.hidden_at.is_(None))
+    return visible_account_ids(principal).where(AccountOwner.hidden_at.is_(None))
 
 
-def mine_account_ids(principal: Principal) -> Select[uuid.UUID]:
-    """The principal's own accounts that aren't shared pots, hidden ones included: what the
-    personal view counts."""
-    return visible_account_ids(principal).where(
-        is_owner(principal, Account.id), not_(Account.is_pot)
+def counted_account_ids(principal: Principal) -> Select[uuid.UUID]:
+    """The accounts whose transactions count in the principal's totals: not their pots. Hidden
+    ones are included."""
+    return visible_account_ids(principal).where(not_(AccountOwner.is_pot))
+
+
+def net_worth_account_ids(principal: Principal) -> Select[uuid.UUID]:
+    """The accounts whose balances count in the principal's net worth."""
+    return listed_account_ids(principal).where(
+        not_(AccountOwner.is_pot), AccountOwner.include_in_net_worth
     )
 
 
-def listed_mine_account_ids(principal: Principal) -> Select[uuid.UUID]:
-    """The principal's own accounts that aren't pots or hidden: the personal net worth."""
-    return mine_account_ids(principal).where(Account.hidden_at.is_(None))
+# How a user's decisions join to `Transaction`.
 
 
-def counted_account_ids(principal: Principal, view: View) -> Select[uuid.UUID]:
-    """The accounts whose transactions count in `view`, hidden ones included."""
-    return mine_account_ids(principal) if view == "personal" else visible_account_ids(principal)
+def own_annotation(user_id: uuid.UUID) -> ColumnElement[bool]:
+    return and_(
+        TransactionAnnotation.transaction_id == Transaction.id,
+        TransactionAnnotation.user_id == user_id,
+    )
 
 
-def listed_counted_account_ids(principal: Principal, view: View) -> Select[uuid.UUID]:
-    """The accounts whose balances count in `view`."""
-    if view == "personal":
-        return listed_mine_account_ids(principal)
-    return listed_account_ids(principal)
+def own_assignment(user_id: uuid.UUID) -> ColumnElement[bool]:
+    return and_(
+        CategoryAssignment.transaction_id == Transaction.id, CategoryAssignment.user_id == user_id
+    )
+
+
+def own_transfer(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """The transfer pair either side of which is this transaction."""
+    return and_(
+        Transfer.user_id == user_id,
+        or_(Transfer.outgoing_id == Transaction.id, Transfer.incoming_id == Transaction.id),
+    )

@@ -39,7 +39,7 @@ import { ListPanel } from './transaction-rows';
 import { useAccounts } from './use-accounts';
 
 const POT_NOTE =
-  'An account shared with someone outside the hub. In Mine, what you move into it counts as spending in its category; its own spending and balance count only in Household.';
+  "An account you share and don't count as yours. What you move into it is spending in its category; its own spending and balance stay out of your totals.";
 
 const BALANCE_LABELS: Record<string, string> = {
   ITAV: 'available',
@@ -69,7 +69,6 @@ export function AccountsPage() {
     <>
       <PageHeader
         title="Accounts"
-        showsView
         actions={
           <Button variant="outline" asChild>
             <Link to="/finance/connections">Bank connections</Link>
@@ -122,16 +121,14 @@ export function AccountsPage() {
                   <div className="min-w-0">
                     <div className="flex items-center gap-1">
                       <span className="truncate text-[15px] font-semibold">{account.name}</span>
-                      {account.is_owner && (
-                        <Button
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`Rename ${account.name}`}
-                          onClick={() => setRenaming(account)}
-                        >
-                          <Pencil />
-                        </Button>
-                      )}
+                      <Button
+                        variant="ghost"
+                        size="icon-xs"
+                        aria-label={`Rename ${account.name}`}
+                        onClick={() => setRenaming(account)}
+                      >
+                        <Pencil />
+                      </Button>
                     </div>
                     <p className="truncate text-[13px] text-muted-foreground">
                       {account.institution_name}
@@ -161,19 +158,10 @@ export function AccountsPage() {
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-x-5 gap-y-2 pl-[54px] text-[13px] text-muted-foreground">
                   <Toggle
-                    label="Private"
-                    aria-label={`${account.name} is private`}
-                    checked={account.visibility === 'private'}
-                    disabled={!account.is_owner || update.isPending}
-                    onChange={(checked) =>
-                      change(account, { visibility: checked ? 'private' : 'shared' })
-                    }
-                  />
-                  <Toggle
                     label="In net worth"
                     aria-label={`Count ${account.name} in net worth`}
                     checked={account.include_in_net_worth}
-                    disabled={!account.is_owner || update.isPending}
+                    disabled={update.isPending}
                     onChange={(checked) => change(account, { include_in_net_worth: checked })}
                   />
                   <Toggle
@@ -181,17 +169,17 @@ export function AccountsPage() {
                     title={POT_NOTE}
                     aria-label={`${account.name} is a shared pot`}
                     checked={account.is_pot}
-                    disabled={!account.is_owner || update.isPending}
+                    disabled={update.isPending}
                     onChange={(checked) => change(account, { is_pot: checked })}
                   />
                   {account.is_pot && (
                     <span className="flex items-center gap-1">
-                      <Badge variant="outline">Not in Mine</Badge>
+                      <Badge variant="outline">Not in totals</Badge>
                       <CategoryPicker
                         kind="expense"
                         noneLabel="Uncategorized"
                         value={account.pot_category_id}
-                        disabled={!account.is_owner || update.isPending}
+                        disabled={update.isPending}
                         onChange={(categoryId) => change(account, { pot_category_id: categoryId })}
                         className="h-7 text-xs"
                       >
@@ -201,18 +189,16 @@ export function AccountsPage() {
                       </CategoryPicker>
                     </span>
                   )}
-                  {account.is_owner && (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      className="ml-auto"
-                      aria-label={`Hide ${account.name}`}
-                      onClick={() => setHiding(account)}
-                    >
-                      <EyeOff />
-                      Hide
-                    </Button>
-                  )}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    className="ml-auto"
+                    aria-label={`Hide ${account.name}`}
+                    onClick={() => setHiding(account)}
+                  >
+                    <EyeOff />
+                    Hide
+                  </Button>
                 </div>
               </li>
             ))}
@@ -251,7 +237,7 @@ export function AccountsPage() {
 function Totals({ accounts }: { accounts: AccountOut[] }) {
   const totals = new Map<string, number>();
   for (const account of accounts) {
-    if (!account.include_in_net_worth || !account.balance) continue;
+    if (!account.include_in_net_worth || account.is_pot || !account.balance) continue;
     const { currency, amount } = account.balance;
     totals.set(currency, (totals.get(currency) ?? 0) + Number(amount));
   }
@@ -270,7 +256,7 @@ function Totals({ accounts }: { accounts: AccountOut[] }) {
   );
 }
 
-/** Retired accounts, collapsed: owners can bring one back or delete it for good. */
+/** Retired accounts, collapsed: bring one back or delete it for good. */
 function HiddenAccounts({
   accounts,
   disabled,
@@ -321,28 +307,26 @@ function HiddenAccounts({
                     {account.hidden_at && formatRelative(account.hidden_at)}
                   </TableCell>
                   <TableCell>
-                    {account.is_owner && (
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Unhide ${account.name}`}
-                          disabled={disabled}
-                          onClick={() => onUnhide(account)}
-                        >
-                          Unhide
-                        </Button>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="text-destructive"
-                          aria-label={`Delete ${account.name}`}
-                          onClick={() => onDelete(account)}
-                        >
-                          Delete
-                        </Button>
-                      </div>
-                    )}
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        aria-label={`Unhide ${account.name}`}
+                        disabled={disabled}
+                        onClick={() => onUnhide(account)}
+                      >
+                        Unhide
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="text-destructive"
+                        aria-label={`Delete ${account.name}`}
+                        onClick={() => onDelete(account)}
+                      >
+                        Delete
+                      </Button>
+                    </div>
                   </TableCell>
                 </TableRow>
               ))}
@@ -411,8 +395,8 @@ function HideDialog({
         <DialogHeader>
           <DialogTitle>Hide {account?.name}?</DialogTitle>
           <DialogDescription>
-            It leaves account lists, net worth and the sync, for everyone in the household. Its past
-            transactions still count in spending and budgets. You can unhide it later.
+            It leaves account lists, net worth and the sync. Its past transactions still count in
+            spending and budgets. You can unhide it later.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

@@ -1,7 +1,7 @@
-"""What a new household starts with: a category tree and rules, all editable.
+"""What a new user starts with: a category tree and rules, all editable.
 
-Migration 0004 seeds existing households from a frozen copy of these; change both together
-only if existing households should get the change too (in a new migration).
+Migration 0004 seeded the first ones from a frozen copy of these; change both together
+only if existing users should get the change too (in a new migration).
 """
 
 import uuid
@@ -101,18 +101,16 @@ RULES: list[dict[str, Any]] = [
 ]
 
 
-async def seed_household(session: AsyncSession, household_id: uuid.UUID) -> None:
-    """Give a new household the default categories and rules. The caller commits."""
+async def seed_user(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Give a new user the default categories and rules. The caller commits."""
     ids: dict[tuple[str, str], uuid.UUID] = {}
     for group_position, (group_name, kind, children) in enumerate(CATEGORIES):
-        group = Category(
-            household_id=household_id, name=group_name, kind=kind, position=group_position
-        )
+        group = Category(user_id=user_id, name=group_name, kind=kind, position=group_position)
         session.add(group)
         await session.flush()
         categories = [
             Category(
-                household_id=household_id,
+                user_id=user_id,
                 parent_id=group.id,
                 name=name,
                 kind=kind,
@@ -125,7 +123,7 @@ async def seed_household(session: AsyncSession, household_id: uuid.UUID) -> None
         ids.update(((group_name, category.name), category.id) for category in categories)
     session.add_all(
         Rule(
-            household_id=household_id,
+            user_id=user_id,
             position=position,
             **{**rule, "actions": [_action(action, ids) for action in rule["actions"]]},
         )

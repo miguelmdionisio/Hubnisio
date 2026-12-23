@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { ConnectionOut } from '@/api/types.gen';
 import { currentMonth, monthStart } from '@/lib/months';
@@ -309,32 +309,4 @@ test('one figure failing leaves the others alone', async () => {
     expect((await tile('Net worth')).querySelector('strong')?.title).toBe('Net worth is broken.'),
   );
   expect(await (await section('Budgets')).findByText('Food')).toBeDefined();
-});
-
-test('counts Mine by default; the toggle switches the figures to Household and is remembered', async () => {
-  const calls = api();
-  const counted = (view: string) =>
-    new Set(
-      calls
-        .filter((call) => call.search.get('view') === view)
-        .map((call) => call.path.replace('/api/finance/', '')),
-    );
-  const all = new Set(['insights/net-worth', 'insights/spending/month', 'budgets']);
-
-  renderAt('/');
-
-  const toggle = within(await screen.findByRole('group', { name: 'View' }));
-  expect(toggle.getByRole('button', { name: 'Mine' }).getAttribute('aria-pressed')).toBe('true');
-  await vi.waitFor(() => expect(counted('personal')).toEqual(all));
-  expect(counted('household').size).toBe(0);
-
-  fireEvent.click(toggle.getByRole('button', { name: 'Household' }));
-  await vi.waitFor(() => expect(counted('household')).toEqual(all));
-
-  cleanup();
-  renderAt('/');
-  const again = within(await screen.findByRole('group', { name: 'View' }));
-  expect(again.getByRole('button', { name: 'Household' }).getAttribute('aria-pressed')).toBe(
-    'true',
-  );
 });

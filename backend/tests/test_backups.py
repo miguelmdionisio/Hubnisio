@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
-from households import Home
+from people import Home
 from sqlalchemy import delete, select, update
 from sqlalchemy.engine import make_url
 
@@ -60,7 +60,7 @@ async def test_the_backup_login_reads_everything_and_adds_only_its_record(backup
 
 
 @pytest.mark.anyio
-async def test_an_overdue_backup_alerts_the_owners(
+async def test_an_overdue_backup_alerts_the_administrators(
     home: Home, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(get_settings(), "backups_expected", True)

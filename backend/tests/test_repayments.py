@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 
 from hubnisio.finance.budgets import budget_months
 from hubnisio.finance.models import Overspend

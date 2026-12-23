@@ -14,7 +14,7 @@ they're applied, so a parser bug never loses data (see ingest/apply.py's APPLY_F
 import enum
 import logging
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -29,7 +29,7 @@ from hubnisio.core.settings import get_settings
 from hubnisio.finance.categorize.run import after_sync
 from hubnisio.finance.ingest.apply import APPLY_FAILED, NORMALIZERS, apply_payloads
 from hubnisio.finance.models import (
-    Account,
+    AccountOwner,
     Connection,
     ConnectionStatus,
     Fill,
@@ -139,13 +139,17 @@ async def sync_connection(
         if connection.valid_until is not None and connection.valid_until <= datetime.now(UTC):
             connection.status = ConnectionStatus.EXPIRED
             return SyncOutcome(provider, session_ended=True)
-        household_id = connection.household_id
+        user_id = connection.user_id
         links = (
             await session.execute(
                 select(ProviderAccount.provider_account_uid, ProviderAccount.account_id)
-                .join(Account, Account.id == ProviderAccount.account_id)
-                # A hidden account is retired: the bank isn't asked for it any more.
-                .where(ProviderAccount.connection_id == connection_id, Account.hidden_at.is_(None))
+                .join(AccountOwner, AccountOwner.account_id == ProviderAccount.account_id)
+                # An account this user hid is retired: the bank isn't asked for it any more.
+                .where(
+                    ProviderAccount.connection_id == connection_id,
+                    AccountOwner.user_id == user_id,
+                    AccountOwner.hidden_at.is_(None),
+                )
                 .order_by(ProviderAccount.account_id)
             )
         ).all()
@@ -156,7 +160,6 @@ async def sync_connection(
             result = await _sync_account(
                 client,
                 connection_id=connection_id,
-                household_id=household_id,
                 provider=provider,
                 account_id=account_id,
                 account_uid=uid,
@@ -182,7 +185,11 @@ async def sync_connection(
             connection = await session.get(Connection, connection_id)
             if connection is not None:
                 connection.last_synced_at = datetime.now(UTC)
-        await _refresh_user_layer(household_id, started_at, initial=trigger is SyncTrigger.INITIAL)
+        await _refresh_user_layers(
+            [account_id for _, account_id in links],
+            started_at,
+            initial=trigger is SyncTrigger.INITIAL,
+        )
     logger.info(
         "Synced connection %s: %d accounts succeeded, %d failed.",
         connection_id,
@@ -196,7 +203,6 @@ async def _sync_account(
     client: Provider,
     *,
     connection_id: uuid.UUID,
-    household_id: uuid.UUID,
     provider: ProviderName,
     account_id: uuid.UUID,
     account_uid: str,
@@ -211,7 +217,6 @@ async def _sync_account(
             if NORMALIZERS[provider].fills:  # only a broker has trades
                 trades_since = await _trades_since(session, account_id)
         run = SyncRun(
-            household_id=household_id,
             connection_id=connection_id,
             account_id=account_id,
             trigger=trigger,
@@ -254,7 +259,6 @@ async def _sync_account(
     async with sessionmaker() as session, session.begin():
         payloads = [
             ProviderPayload(
-                household_id=household_id,
                 connection_id=connection_id,
                 account_id=account_id,
                 sync_run_id=run_id,
@@ -286,7 +290,6 @@ async def _sync_account(
             stored = await apply_payloads(
                 session,
                 provider=provider,
-                household_id=household_id,
                 account_id=account_id,
                 sync_run_id=run_id,
                 payloads=payloads,
@@ -322,22 +325,33 @@ async def _store_prices(account_id: uuid.UUID) -> None:
         logger.exception("Storing the prices from account %s's trades failed.", account_id)
 
 
-async def _refresh_user_layer(
-    household_id: uuid.UUID, started_at: datetime, *, initial: bool
+async def _refresh_user_layers(
+    account_ids: Sequence[uuid.UUID], started_at: datetime, *, initial: bool
 ) -> None:
-    """Pair transfers and categorize what this sync touched. A failure here is logged, not
-    raised: the bank data is stored, and the next sync or "Run rules now" retries."""
-    try:
-        async with get_sessionmaker()() as session, session.begin():
-            result = await after_sync(session, household_id, started_at, initial=initial)
-        logger.info(
-            "Categorized %d transactions (%d with a category), %d new counterparties.",
-            result.processed,
-            result.categorized,
-            result.counterparties_created,
+    """Pair transfers and categorize what this sync touched, for each owner of the accounts:
+    a joint account has two, each with their own rules. A failure here is logged, not raised:
+    the bank data is stored, and the next sync or "Run rules now" retries."""
+    async with get_sessionmaker()() as session:
+        owners = list(
+            await session.scalars(
+                select(AccountOwner.user_id)
+                .where(AccountOwner.account_id.in_(account_ids))
+                .distinct()
+                .order_by(AccountOwner.user_id)
+            )
         )
-    except Exception:
-        logger.exception("Categorizing after the sync failed.")
+    for user_id in owners:
+        try:
+            async with get_sessionmaker()() as session, session.begin():
+                result = await after_sync(session, user_id, started_at, initial=initial)
+            logger.info(
+                "Categorized %d transactions (%d with a category), %d new counterparties.",
+                result.processed,
+                result.categorized,
+                result.counterparties_created,
+            )
+        except Exception:
+            logger.exception("Categorizing after the sync failed.")
 
 
 async def _since(session: AsyncSession, account_id: uuid.UUID) -> date | None:

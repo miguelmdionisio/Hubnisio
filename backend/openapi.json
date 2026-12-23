@@ -885,7 +885,7 @@
           "finance"
         ],
         "summary": "Update Account",
-        "description": "Only an account's owners can change it. Hiding it, or making it a shared pot, is for\nthe whole household.",
+        "description": "Only an account's owners can change it. Everything but its name is this owner's own\nchoice: on a joint account, the other owner's stay as they are.",
         "operationId": "updateAccount",
         "parameters": [
           {
@@ -937,7 +937,7 @@
           "finance"
         ],
         "summary": "Delete Account",
-        "description": "Delete an account with its transactions and everything decided about them, its\nbalances and its transfer pairs. An account with transactions needs `confirm=true`.\n\nA pair's side on an account that stays is kept as a transfer, so spending and income\ndon't change. If the bank still offers the account, a re-link brings it back: hiding is\nthe lasting way to retire it.",
+        "description": "Delete an account with its transactions and everything decided about them, its\nbalances and its transfer pairs. An account with transactions needs `confirm=true`. A\njoint account stays, untouched, for its other owner: only this owner leaves it.\n\nA pair's side on an account that stays is kept as a transfer, so spending and income\ndon't change. If the bank still offers the account, a re-link brings it back: hiding is\nthe lasting way to retire it.",
         "operationId": "deleteAccount",
         "parameters": [
           {
@@ -1905,7 +1905,7 @@
           "finance"
         ],
         "summary": "Reorder Rules",
-        "description": "The new order of all the household's rules, first to last.",
+        "description": "The new order of all the user's rules, first to last.",
         "operationId": "reorderRules",
         "requestBody": {
           "content": {
@@ -2046,20 +2046,6 @@
               ],
               "title": "Until"
             }
-          },
-          {
-            "name": "view",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "personal",
-                "household"
-              ],
-              "type": "string",
-              "default": "personal",
-              "title": "View"
-            }
           }
         ],
         "responses": {
@@ -2110,20 +2096,6 @@
                 }
               ],
               "title": "Month"
-            }
-          },
-          {
-            "name": "view",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "personal",
-                "household"
-              ],
-              "type": "string",
-              "default": "personal",
-              "title": "View"
             }
           },
           {
@@ -2239,20 +2211,6 @@
               ],
               "title": "Until"
             }
-          },
-          {
-            "name": "view",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "personal",
-                "household"
-              ],
-              "type": "string",
-              "default": "personal",
-              "title": "View"
-            }
           }
         ],
         "responses": {
@@ -2303,20 +2261,6 @@
                 }
               ],
               "title": "Date From"
-            }
-          },
-          {
-            "name": "view",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "personal",
-                "household"
-              ],
-              "type": "string",
-              "default": "personal",
-              "title": "View"
             }
           }
         ],
@@ -2481,7 +2425,7 @@
           "finance"
         ],
         "summary": "List Budgets",
-        "description": "Each budget for `month`'s month (default: this one): its limit, what last month carried\nin, what's available, spent and remaining, counting the accounts of `view`.",
+        "description": "Each budget for `month`'s month (default: this one): its limit, what last month carried\nin, what's available, spent and remaining.",
         "operationId": "listBudgets",
         "parameters": [
           {
@@ -2499,20 +2443,6 @@
                 }
               ],
               "title": "Month"
-            }
-          },
-          {
-            "name": "view",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "personal",
-                "household"
-              ],
-              "type": "string",
-              "default": "personal",
-              "title": "View"
             }
           }
         ],
@@ -3465,16 +3395,9 @@
             ],
             "title": "Cash Account Type"
           },
-          "visibility": {
-            "$ref": "#/components/schemas/AccountVisibility"
-          },
           "include_in_net_worth": {
             "type": "boolean",
             "title": "Include In Net Worth"
-          },
-          "is_owner": {
-            "type": "boolean",
-            "title": "Is Owner"
           },
           "hidden_at": {
             "anyOf": [
@@ -3531,9 +3454,7 @@
           "iban_masked",
           "currency",
           "cash_account_type",
-          "visibility",
           "include_in_net_worth",
-          "is_owner",
           "hidden_at",
           "is_pot",
           "pot_category_id",
@@ -3556,16 +3477,6 @@
               }
             ],
             "title": "Display Name"
-          },
-          "visibility": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AccountVisibility"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "include_in_net_worth": {
             "anyOf": [
@@ -3615,14 +3526,6 @@
         },
         "type": "object",
         "title": "AccountUpdate"
-      },
-      "AccountVisibility": {
-        "type": "string",
-        "enum": [
-          "shared",
-          "private"
-        ],
-        "title": "AccountVisibility"
       },
       "ActivityClimb": {
         "properties": {

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
-from households import Home, add
+from people import Home, add
 from sqlalchemy.dialects.postgresql import insert
 
 from hubnisio.core.auth import Principal
@@ -16,7 +16,6 @@ from hubnisio.core.db import get_sessionmaker
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
-    AccountVisibility,
     Fill,
     HoldingSnapshot,
     Instrument,
@@ -73,26 +72,26 @@ async def investment_account(
     holdings: dict[uuid.UUID, tuple[str, str]] | None = None,  # quantity, current price
     trades: list[Trade] | None = None,
     movements: dict[date, str | tuple[str, str]] | None = None,  # an amount, or with a bank code
-    visibility: AccountVisibility = AccountVisibility.SHARED,
     include_in_net_worth: bool = True,
     name: str = "Trading 212 EUR",
 ) -> uuid.UUID:
-    household = home.owner.household_id
     async with get_sessionmaker()() as session, session.begin():
         account = Account(
-            household_id=household,
             institution_name="Trading 212",
             currency="EUR",
             display_name=name,
-            visibility=visibility,
             is_investment=True,
-            include_in_net_worth=include_in_net_worth,
         )
         session.add(account)
         await session.flush()
-        session.add(AccountOwner(account_id=account.id, user_id=owner.user_id))
+        session.add(
+            AccountOwner(
+                account_id=account.id,
+                user_id=owner.user_id,
+                include_in_net_worth=include_in_net_worth,
+            )
+        )
         snapshot = PortfolioSnapshot(
-            household_id=household,
             account_id=account.id,
             currency="EUR",
             total_value=Decimal(total_value),
@@ -105,7 +104,6 @@ async def investment_account(
         await session.flush()
         session.add_all(
             HoldingSnapshot(
-                household_id=household,
                 account_id=account.id,
                 portfolio_snapshot_id=snapshot.id,
                 instrument_id=instrument,
@@ -116,7 +114,6 @@ async def investment_account(
         )
         session.add_all(
             Fill(
-                household_id=household,
                 account_id=account.id,
                 instrument_id=trade.instrument,
                 fill_id=next(_fill_ids),

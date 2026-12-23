@@ -121,7 +121,7 @@ components:
 
 **Creative North Star: "Calm"**
 
-A quiet instrument for one household's money, opened for a few seconds on a phone or for a sit-down weekly review on a laptop. Dark by default, near-black ground, one accent per domain (Finance blue, Health orange), and type that does the work: big numbers, short labels, no explanatory sentences. Surfaces are told apart by tone (ground, soft, soft-2), not by lines or shadows.
+A quiet instrument for one person's money, opened for a few seconds on a phone or for a sit-down weekly review on a laptop. Dark by default, near-black ground, one accent per domain (Finance blue, Health orange), and type that does the work: big numbers, short labels, no explanatory sentences. Surfaces are told apart by tone (ground, soft, soft-2), not by lines or shadows.
 
 The look was chosen on 2026-10-29 from the round-two looks (`.impeccable/mocks/looks-b1-v2.html`) and the M7 prototype (`.impeccable/mocks/prototype.html`); its references are Revolut's analytics screens, Linear and Things. Rejected earlier: a top bar, a command-first layout, a two-column domain rail, and the Conserveira, Euro Series, Graphite Console and Envelopes looks.
 
@@ -195,8 +195,8 @@ Heart rate, HRV and cadence lines (an activity's lanes, the overnight chart) are
 
 ## Layout
 
-- **Desktop (≥768px):** a 200px sidebar, sticky full height, then the content. Each page starts with a sticky 58px header bar across the content (title left; Finance's sync freshness, Mine / Household and the page's actions right) with a seam below and the ground at 88% behind a blur. Content gutters are 28px.
-- **Phone (<768px):** no sidebar. The page title is large (24px) at the top; Mine / Household sits right of it and actions wrap below. Gutters are 16px. A fixed tab bar at the bottom holds the domain's main pages plus More, respecting `env(safe-area-inset-bottom)`; content keeps 96px of room below it.
+- **Desktop (≥768px):** a 200px sidebar, sticky full height, then the content. Each page starts with a sticky 58px header bar across the content (title left; Finance's sync freshness and the page's actions right) with a seam below and the ground at 88% behind a blur. Content gutters are 28px.
+- **Phone (<768px):** no sidebar. The page title is large (24px) at the top; actions wrap below it. Gutters are 16px. A fixed tab bar at the bottom holds the domain's main pages plus More, respecting `env(safe-area-inset-bottom)`; content keeps 96px of room below it.
 - **More** lists the domains first (the phone's domain switcher: the current one ticked), then the pages the tab bar leaves out, in the sidebar's groups, plus Search and Theme, as soft panels of rows (max 576px wide).
 - Navigation is data per domain (`frontend/src/components/domains.ts`): name, mark, groups, tabs.
 
@@ -221,10 +221,10 @@ Soft and round. Controls are fully rounded pills (9999px); list panels 18px; row
 - **Tab bar:** icons over labels, faint at rest, the accent when current. More is current on any page not in the tabs.
 
 ### Segmented control
-- **Style:** a soft pill track (3px inset) of 28px buttons; the chosen one is soft-2 with semibold ink. Text segments for Mine / Household, 32px icon segments (moon, sun, monitor) for the theme. Each button reports `aria-pressed`.
+- **Style:** a soft pill track (3px inset) of 28px buttons; the chosen one is soft-2 with semibold ink. Text segments, or 32px icon segments (moon, sun, monitor) for the theme. Each button reports `aria-pressed`.
 
 ### Page header
-- **Content:** title; on desktop, on Finance pages, the sync freshness ("Synced 21 minutes ago" with a good dot; a dashed ring when stale; "BPI needs a look" in bad, linking to Bank connections); Mine / Household on pages that sum money; the page's actions.
+- **Content:** title; on desktop, on Finance pages, the sync freshness ("Synced 21 minutes ago" with a good dot; a dashed ring when stale; "BPI needs a look" in bad, linking to Bank connections); the page's actions.
 - **Health's freshness:** on every Health page, at every width, from `GET /api/health/connection` (`components/health-freshness.tsx`): "Garmin synced 3 hours ago" with a good dot; a dashed ring when the last successful sync is over 26 hours old (the daily task plus two hours' slack); "Garmin syncing" while one runs; "Garmin needs a look" in bad, linking to the Garmin page, when nothing is linked, the last sync failed, or the key lapses within 14 days or has lapsed.
 
 ### List panels and rows

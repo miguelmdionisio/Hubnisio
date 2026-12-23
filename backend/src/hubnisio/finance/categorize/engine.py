@@ -29,7 +29,6 @@ from hubnisio.finance.categorize.rules import (
 )
 from hubnisio.finance.categorize.text import match_key
 from hubnisio.finance.models import (
-    Account,
     Category,
     CategoryAssignment,
     Counterparty,
@@ -41,6 +40,7 @@ from hubnisio.finance.models import (
     TransactionKind,
     Transfer,
 )
+from hubnisio.finance.scoping import owned_account_ids
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ class _Rule:
 class _Context:
     """Everything the run needs that isn't per transaction, loaded once."""
 
-    household_id: uuid.UUID
+    user_id: uuid.UUID
     rules: list[_Rule]
     usable_categories: set[uuid.UUID]  # not archived
     counterparties: dict[uuid.UUID, Counterparty]
@@ -74,15 +74,14 @@ class _Context:
 
 async def categorize(
     session: AsyncSession,
-    household_id: uuid.UUID,
+    user_id: uuid.UUID,
     transaction_ids: Collection[uuid.UUID] | None = None,
 ) -> CategorizeResult:
-    """Categorize the household's transactions (or just `transaction_ids`). Caller commits."""
-    context = await _load_context(session, household_id)
+    """Categorize the user's transactions (or just `transaction_ids`). Caller commits."""
+    context = await _load_context(session, user_id)
     query = (
         select(Transaction)
-        .join(Account, Account.id == Transaction.account_id)
-        .where(Account.household_id == household_id)
+        .where(Transaction.account_id.in_(owned_account_ids(user_id)))
         .order_by(Transaction.occurred_on, Transaction.id)
     )
     if transaction_ids is not None:
@@ -94,12 +93,17 @@ async def categorize(
     annotations = {
         annotation.transaction_id: annotation
         for annotation in await session.scalars(
-            select(TransactionAnnotation).where(TransactionAnnotation.transaction_id.in_(ids))
+            select(TransactionAnnotation).where(
+                TransactionAnnotation.user_id == user_id,
+                TransactionAnnotation.transaction_id.in_(ids),
+            )
         )
     }
     assignments: dict[uuid.UUID, list[CategoryAssignment]] = {}
     for assignment in await session.scalars(
-        select(CategoryAssignment).where(CategoryAssignment.transaction_id.in_(ids))
+        select(CategoryAssignment).where(
+            CategoryAssignment.user_id == user_id, CategoryAssignment.transaction_id.in_(ids)
+        )
     ):
         assignments.setdefault(assignment.transaction_id, []).append(assignment)
 
@@ -118,11 +122,11 @@ async def categorize(
     return result
 
 
-async def _load_context(session: AsyncSession, household_id: uuid.UUID) -> _Context:
+async def _load_context(session: AsyncSession, user_id: uuid.UUID) -> _Context:
     rules: list[_Rule] = []
     for rule in await session.scalars(
         select(Rule)
-        .where(Rule.household_id == household_id, Rule.enabled.is_(True))
+        .where(Rule.user_id == user_id, Rule.enabled.is_(True))
         .order_by(Rule.position, Rule.created_at)
     ):
         try:
@@ -136,33 +140,29 @@ async def _load_context(session: AsyncSession, household_id: uuid.UUID) -> _Cont
 
     usable_categories = set(
         await session.scalars(
-            select(Category.id).where(
-                Category.household_id == household_id, Category.archived_at.is_(None)
-            )
+            select(Category.id).where(Category.user_id == user_id, Category.archived_at.is_(None))
         )
     )
     counterparties = {
         counterparty.id: counterparty
         for counterparty in await session.scalars(
-            select(Counterparty).where(Counterparty.household_id == household_id)
+            select(Counterparty).where(Counterparty.user_id == user_id)
         )
     }
     aliases = {
         key: counterparty_id
         for key, counterparty_id in await session.execute(
             select(CounterpartyAlias.alias_key, CounterpartyAlias.counterparty_id).where(
-                CounterpartyAlias.household_id == household_id
+                CounterpartyAlias.user_id == user_id
             )
         )
     }
     transfer_ids: set[uuid.UUID] = set()
     for outgoing, incoming in await session.execute(
-        select(Transfer.outgoing_id, Transfer.incoming_id).where(
-            Transfer.household_id == household_id
-        )
+        select(Transfer.outgoing_id, Transfer.incoming_id).where(Transfer.user_id == user_id)
     ):
         transfer_ids.update((outgoing, incoming))
-    return _Context(household_id, rules, usable_categories, counterparties, aliases, transfer_ids)
+    return _Context(user_id, rules, usable_categories, counterparties, aliases, transfer_ids)
 
 
 async def _categorize_one(
@@ -215,7 +215,7 @@ async def _categorize_one(
     # 3. Kind: a rule's override applies unless the kind is fixed.
     if annotation is None:
         annotation = TransactionAnnotation(
-            transaction_id=transaction.id, household_id=context.household_id, tags=[]
+            transaction_id=transaction.id, user_id=context.user_id, tags=[]
         )
         if counterparty_id or rule_kind or rule_tags:
             session.add(annotation)
@@ -261,7 +261,7 @@ async def _categorize_one(
         await session.delete(assignment)
     session.add(
         CategoryAssignment(
-            household_id=context.household_id,
+            user_id=context.user_id,
             transaction_id=transaction.id,
             category_id=category_id,
             source=source,
@@ -281,13 +281,11 @@ async def _counterparty_from_bank(
         return None
     if key in context.aliases:
         return context.aliases[key]
-    counterparty = Counterparty(household_id=context.household_id, name=name[:100])
+    counterparty = Counterparty(user_id=context.user_id, name=name[:100])
     session.add(counterparty)
     await session.flush()
     session.add(
-        CounterpartyAlias(
-            household_id=context.household_id, alias_key=key, counterparty_id=counterparty.id
-        )
+        CounterpartyAlias(user_id=context.user_id, alias_key=key, counterparty_id=counterparty.id)
     )
     context.counterparties[counterparty.id] = counterparty
     context.aliases[key] = counterparty.id

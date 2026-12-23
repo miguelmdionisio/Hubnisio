@@ -1,6 +1,6 @@
-"""Who a request acts for (ADR-0004, ADR-0005).
+"""Who a request acts for (ADR-0004, ADR-0011).
 
-A request acts for the member whose session its cookie names (passkey login, M5). In
+A request acts for the user whose session its cookie names (passkey login, M5). In
 `development` only, a request without a session acts as the development user named by
 HUBNISIO_DEV_USER_EMAIL, so the stack on the PC works without signing in. Every other part of
 the app depends on the `Principal` returned here.
@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core import sessions
 from hubnisio.core.db import get_session
-from hubnisio.core.models import HouseholdMember, HouseholdRole, LoginSession, User
+from hubnisio.core.models import LoginSession, User
 from hubnisio.core.settings import Settings, get_settings
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -27,17 +27,14 @@ LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 @dataclass(frozen=True, slots=True)
 class Principal:
     user_id: uuid.UUID
-    household_id: uuid.UUID
-    role: HouseholdRole
+    is_admin: bool
 
 
-async def household_principals(session: AsyncSession) -> list[Principal]:
-    """Every member of every household, as the principal they act as: for background work that
-    runs for each member (push alerts), with the same visibility as their own requests."""
-    rows = await session.execute(
-        select(HouseholdMember.user_id, HouseholdMember.household_id, HouseholdMember.role)
-    )
-    return [Principal(user_id=r.user_id, household_id=r.household_id, role=r.role) for r in rows]
+async def all_principals(session: AsyncSession) -> list[Principal]:
+    """Every user, as the principal they act as: for background work that runs for each one
+    (push alerts), seeing only what their own requests would."""
+    rows = await session.execute(select(User.id, User.is_admin))
+    return [Principal(user_id=id_, is_admin=is_admin) for id_, is_admin in rows]
 
 
 def check_auth_config(settings: Settings) -> None:
@@ -69,32 +66,18 @@ def _unauthorized() -> HTTPException:
 
 
 async def principal_of(session: AsyncSession, user_id: uuid.UUID) -> Principal | None:
-    row = (
-        await session.execute(
-            select(
-                HouseholdMember.user_id, HouseholdMember.household_id, HouseholdMember.role
-            ).where(HouseholdMember.user_id == user_id)
-        )
-    ).one_or_none()
-    if row is None:
-        return None
-    return Principal(user_id=row.user_id, household_id=row.household_id, role=row.role)
+    user = await session.get(User, user_id)
+    return Principal(user_id=user.id, is_admin=user.is_admin) if user is not None else None
 
 
 async def _development_principal(session: AsyncSession, email: str) -> Principal:
-    row = (
-        await session.execute(
-            select(HouseholdMember.user_id, HouseholdMember.household_id, HouseholdMember.role)
-            .join(User, User.id == HouseholdMember.user_id)
-            .where(User.email == email.lower())
-        )
-    ).one_or_none()
-    if row is None:
+    user = await session.scalar(select(User).where(User.email == email.lower()))
+    if user is None:
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE,
             "The development user doesn't exist yet: run `python -m hubnisio.cli bootstrap`.",
         )
-    return Principal(user_id=row.user_id, household_id=row.household_id, role=row.role)
+    return Principal(user_id=user.id, is_admin=user.is_admin)
 
 
 async def get_login_session(
@@ -108,7 +91,7 @@ async def get_principal(
     session: Annotated[AsyncSession, Depends(get_session)],
     login: Annotated[LoginSession | None, Depends(get_login_session)],
 ) -> Principal:
-    """FastAPI dependency: the user and household the request acts for, or 401."""
+    """FastAPI dependency: the user the request acts for, or 401."""
     if login is not None:
         principal = await principal_of(session, login.user_id)
         if principal is None:

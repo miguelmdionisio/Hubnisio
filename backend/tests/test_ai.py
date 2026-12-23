@@ -13,10 +13,10 @@ from typing import Any
 
 import psycopg
 import pytest
-from analytics_data import OCTOBER, SEPTEMBER, VIEWS, Data, Login, new_account, save
+from analytics_data import OCTOBER, SEPTEMBER, Data, Login, new_account, save
 from health_data import seed_health
-from households import Home, add, api, make_home
 from mcp import Client, StdioServerParameters
+from people import Home, add, api, make_home
 from portfolios import Trade, investment_account, new_instrument, set_prices
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -33,10 +33,10 @@ from hubnisio.finance.budgets import budgets_for_month
 from hubnisio.finance.insights.investments import investments
 from hubnisio.finance.insights.net_worth import net_worth
 from hubnisio.finance.insights.returns import investment_returns
-from hubnisio.finance.insights.spending import household_categories, months_until
+from hubnisio.finance.insights.spending import months_until, user_categories
 from hubnisio.finance.insights_api import get_cash_flow, get_spending
 from hubnisio.finance.models import (
-    AccountVisibility,
+    AccountOwner,
     BalanceSnapshot,
     Category,
     CategoryAssignment,
@@ -104,17 +104,16 @@ def principals(home: Home) -> tuple[Principal, Principal]:
 
 
 async def foreign_account(home: Home) -> uuid.UUID:
-    """The owner's shared account in a test-only currency, on the BPI connection, so net worth
+    """The owner's account in a test-only currency, on the BPI connection, so net worth
     goes back as far as that connection's history. Its rates leave gaps before today: from
     analytics_data, 4 on 1 October; here, 5 yesterday. Its balance today: 500, 100 euros."""
     today = date.today()
-    wise = await new_account(home, "Wise", home.owner, AccountVisibility.SHARED, currency="XTQ")
+    wise = await new_account(home, "Wise", home.owner, currency="XTQ")
     await add(home, "-40.00", 0, on=today - timedelta(days=3), account=wise, currency="XTQ")
     await add(home, "100.00", 0, on=today, account=wise, currency="XTQ")
     async with get_sessionmaker()() as session, session.begin():
         bpi = await session.scalar(
             select(Connection.id).where(
-                Connection.household_id == home.owner.household_id,
                 Connection.user_id == home.owner.user_id,
             )
         )
@@ -124,7 +123,6 @@ async def foreign_account(home: Home) -> uuid.UUID:
         )
         session.add(
             BalanceSnapshot(
-                household_id=home.owner.household_id,
                 account_id=wise,
                 balance_type="CLBD",
                 amount=Decimal("400.00"),
@@ -148,7 +146,7 @@ async def foreign_account(home: Home) -> uuid.UUID:
 
 
 async def broker_account(home: Home) -> uuid.UUID:
-    """The owner's shared investment account (ADR-0008), in net worth: a euro ETF priced
+    """A joint investment account (ADR-0008), in net worth: a euro ETF priced
     every few days, and a stock in XTQ, whose rates leave gaps (see foreign_account). Today:
     2 ETF at 110 and 3 shares at 50 XTQ (30 euros), with 500 cash."""
     today = date.today()
@@ -175,6 +173,8 @@ async def broker_account(home: Home) -> uuid.UUID:
             ago(9): ("23.00", "T212_INTEREST_ON_FREE_CASH"),
         },
     )
+    async with get_sessionmaker()() as session, session.begin():
+        session.add(AccountOwner(account_id=account, user_id=home.member.user_id))
     await set_prices(etf.id, {ago(n): str(100 + n % 7) for n in range(40, 0, -6)})
     await set_prices(etf.id, {today: "110"})
     await set_prices(stock.id, {ago(8): "45", today: "50"})
@@ -189,30 +189,21 @@ async def test_insights_agree_with_the_app(home: Home, logins: dict[uuid.UUID, L
     async with get_sessionmaker()() as session:
         for principal in principals(home):
             async with connected(logins[principal.user_id]) as client:
-                for view in VIEWS:
-                    context = (principal, view)
-                    spending = await call(
-                        client, "spending_summary", months=2, until="2026-10-15", view=view
-                    )
-                    expected = await get_spending(
-                        session, principal, months=2, until=OCTOBER, view=view
-                    )
-                    assert expected.groups, context
-                    assert schemas.Spending.model_validate(spending) == expected, context
+                context = principal
+                spending = await call(client, "spending_summary", months=2, until="2026-10-15")
+                expected = await get_spending(session, principal, months=2, until=OCTOBER)
+                assert expected.groups, context
+                assert schemas.Spending.model_validate(spending) == expected, context
 
-                    flow = await call(client, "cashflow", months=2, until="2026-10-15", view=view)
-                    expected_flow = await get_cash_flow(
-                        session, principal, months=2, until=OCTOBER, view=view
-                    )
-                    assert schemas.CashFlow.model_validate(flow) == expected_flow, context
+                flow = await call(client, "cashflow", months=2, until="2026-10-15")
+                expected_flow = await get_cash_flow(session, principal, months=2, until=OCTOBER)
+                assert schemas.CashFlow.model_validate(flow) == expected_flow, context
 
-                    for month in (SEPTEMBER, OCTOBER):
-                        budgets = await call(
-                            client, "budget_status", month=month.isoformat(), view=view
-                        )
-                        app = await budgets_for_month(session, principal, month, view=view)
-                        assert app.overall is not None, context
-                        assert schemas.BudgetsOut.model_validate(budgets) == app, (context, month)
+                for month in (SEPTEMBER, OCTOBER):
+                    budgets = await call(client, "budget_status", month=month.isoformat())
+                    app = await budgets_for_month(session, principal, month)
+                    assert app.overall is not None, context
+                    assert schemas.BudgetsOut.model_validate(budgets) == app, (context, month)
 
 
 @pytest.mark.usefixtures("data")
@@ -223,29 +214,28 @@ async def test_balances_agree_with_net_worth(home: Home, logins: dict[uuid.UUID,
         for principal in principals(home):
             listed = set(await session.scalars(listed_account_ids(principal)))
             async with connected(logins[principal.user_id]) as client:
-                for view in VIEWS:
-                    balances = await call(client, "balances", view=view)
-                    app = await net_worth(session, principal, date.today(), view=view)
-                    context = (principal, view)
-                    assert Decimal(balances["net_worth"]) == app.total, context
-                    assert balances["unconverted"] == 0, context
-                    accounts = {uuid.UUID(a["account_id"]): a for a in balances["accounts"]}
-                    assert set(accounts) == listed, context
-                    counted = {id_ for id_, a in accounts.items() if a["in_net_worth"]}
-                    assert counted == {a.id for a in app.accounts}, context
-                    for expected in app.accounts:
-                        account = accounts[expected.id]
-                        assert (
-                            _decimal(account["balance_today"]),
-                            _decimal(account["balance_today_eur"]),
-                            account["as_of"] and date.fromisoformat(account["as_of"]),
-                        ) == (expected.balance, expected.balance_eur, expected.as_of), context
-                    # The pot is the owner's, but its money isn't theirs alone.
-                    if principal == home.owner:
-                        assert accounts[home.savings]["in_net_worth"] == (view == "household")
-                        assert _decimal(accounts[wise]["balance_today_eur"]) == Decimal("100.00")
-                        # Cash, the ETF at 110 and the stock at 50 XTQ, 5 to the euro.
-                        assert _decimal(accounts[broker]["balance_today_eur"]) == Decimal("750.00")
+                balances = await call(client, "balances")
+                app = await net_worth(session, principal, date.today())
+                context = principal
+                assert Decimal(balances["net_worth"]) == app.total, context
+                assert balances["unconverted"] == 0, context
+                accounts = {uuid.UUID(a["account_id"]): a for a in balances["accounts"]}
+                assert set(accounts) == listed, context
+                counted = {id_ for id_, a in accounts.items() if a["in_net_worth"]}
+                assert counted == {a.id for a in app.accounts}, context
+                for expected in app.accounts:
+                    account = accounts[expected.id]
+                    assert (
+                        _decimal(account["balance_today"]),
+                        _decimal(account["balance_today_eur"]),
+                        account["as_of"] and date.fromisoformat(account["as_of"]),
+                    ) == (expected.balance, expected.balance_eur, expected.as_of), context
+                # A shared pot isn't in its owner's net worth.
+                if principal == home.owner:
+                    assert not accounts[home.savings]["in_net_worth"]
+                    assert _decimal(accounts[wise]["balance_today_eur"]) == Decimal("100.00")
+                    # Cash, the ETF at 110 and the stock at 50 XTQ, 5 to the euro.
+                    assert _decimal(accounts[broker]["balance_today_eur"]) == Decimal("750.00")
 
 
 @pytest.mark.usefixtures("data")
@@ -263,45 +253,40 @@ async def test_net_worth_history_agrees_with_net_worth(
     async with get_sessionmaker()() as session:
         for principal in principals(home):
             async with connected(logins[principal.user_id]) as client:
-                for view in VIEWS:
-                    context = (principal, view)
-                    app = await net_worth(session, principal, today, view=view)
-                    daily = outputs.NetWorthHistory.model_validate(
-                        await call(client, "net_worth_history", every="day", view=view)
-                    )
-                    assert len(app.points) > 1, context
-                    assert (daily.total, daily.points, daily.unconverted, daily.unpriced) == (
-                        app.total,
-                        app.points,
-                        app.unconverted,
-                        app.unpriced,
-                    ), context
-                    assert by_id(daily.accounts) == by_id(app.accounts), context
+                context = principal
+                app = await net_worth(session, principal, today)
+                daily = outputs.NetWorthHistory.model_validate(
+                    await call(client, "net_worth_history", every="day")
+                )
+                assert len(app.points) > 1, context
+                assert (daily.total, daily.points, daily.unconverted, daily.unpriced) == (
+                    app.total,
+                    app.points,
+                    app.unconverted,
+                    app.unpriced,
+                ), context
+                assert by_id(daily.accounts) == by_id(app.accounts), context
 
-                    monthly = outputs.NetWorthHistory.model_validate(
-                        await call(client, "net_worth_history", every="month", view=view)
-                    )
-                    assert monthly.points == [
-                        p
-                        for p in app.points
-                        if (p.on + timedelta(days=1)).day == 1 or p.on == today
-                    ], context
+                monthly = outputs.NetWorthHistory.model_validate(
+                    await call(client, "net_worth_history", every="month")
+                )
+                assert monthly.points == [
+                    p for p in app.points if (p.on + timedelta(days=1)).day == 1 or p.on == today
+                ], context
 
-                    app = await net_worth(session, principal, today, recent, view=view)
-                    weekly = outputs.NetWorthHistory.model_validate(
-                        await call(
-                            client, "net_worth_history", date_from=recent.isoformat(), view=view
-                        )
-                    )
-                    assert weekly.every == "week", context
-                    assert weekly.points == [
-                        p for p in app.points if p.on.weekday() == 6 or p.on == today
-                    ], context
-                    assert weekly.points[-1].on == today, context
-                    assert weekly.unconverted == app.unconverted, context
-                    # Days without a rate for the owner's foreign account are left out.
-                    if principal == home.owner:
-                        assert daily.unconverted > 0, context
+                app = await net_worth(session, principal, today, recent)
+                weekly = outputs.NetWorthHistory.model_validate(
+                    await call(client, "net_worth_history", date_from=recent.isoformat())
+                )
+                assert weekly.every == "week", context
+                assert weekly.points == [
+                    p for p in app.points if p.on.weekday() == 6 or p.on == today
+                ], context
+                assert weekly.points[-1].on == today, context
+                assert weekly.unconverted == app.unconverted, context
+                # Days without a rate for the owner's foreign account are left out.
+                if principal == home.owner:
+                    assert daily.unconverted > 0, context
 
 
 @pytest.mark.usefixtures("data")
@@ -352,6 +337,7 @@ async def test_investments_agree_with_the_investments_page(
 async def test_lists_agree_with_the_app(home: Home, logins: dict[uuid.UUID, Login]) -> None:
     async with get_sessionmaker()() as session:
         for principal in principals(home):
+            mine = home.categories if principal == home.owner else home.member_categories
             async with connected(logins[principal.user_id]) as client:
                 accounts = await call(client, "list_accounts")
                 assert {uuid.UUID(a["id"]) for a in accounts["accounts"]} == set(
@@ -360,22 +346,22 @@ async def test_lists_agree_with_the_app(home: Home, logins: dict[uuid.UUID, Logi
 
                 every = await call(client, "list_categories", include_archived=True)
                 assert {uuid.UUID(c["id"]) for c in every["categories"]} == set(
-                    await household_categories(session, principal)
+                    await user_categories(session, principal)
                 )
                 await session.execute(
                     update(Category)
-                    .where(Category.id == home.categories["Rent & mortgage"])
+                    .where(Category.id == mine["Rent & mortgage"])
                     .values(archived_at=date(2026, 10, 1))
                 )
                 await session.commit()
                 listed = await call(client, "list_categories")
                 assert len(listed["categories"]) == len(every["categories"]) - 1
-                assert home.categories["Rent & mortgage"] not in {
+                assert mine["Rent & mortgage"] not in {
                     uuid.UUID(c["id"]) for c in listed["categories"]
                 }
                 await session.execute(
                     update(Category)
-                    .where(Category.id == home.categories["Rent & mortgage"])
+                    .where(Category.id == mine["Rent & mortgage"])
                     .values(archived_at=None)
                 )
                 await session.commit()
@@ -411,26 +397,32 @@ async def test_search_transactions_agrees_with_the_transactions_page(
     home: Home, logins: dict[uuid.UUID, Login], data: Data
 ) -> None:
     async with get_sessionmaker()() as session:
-        pingo = await session.scalar(
-            select(Counterparty.id).where(
-                Counterparty.household_id == home.owner.household_id, Counterparty.name == "Pingo"
+        pingos = {
+            user_id: id_
+            for user_id, id_ in await session.execute(
+                select(Counterparty.user_id, Counterparty.id).where(Counterparty.name == "Pingo")
             )
-        )
-    assert pingo is not None
-    cases: list[tuple[dict[str, Any], dict[str, Any]]] = [
-        ({}, {}),
-        ({"text": "pingo"}, {"q": "pingo"}),
-        ({"kind": "income"}, {"kind": "income"}),
-        ({"kind": "transfer"}, {"kind": "transfer"}),
-        ({"category_id": str(home.categories["Food"])}, {"category_id": home.categories["Food"]}),
-        ({"uncategorized": True}, {"uncategorized": True}),
-        ({"merchant_id": str(pingo)}, {"counterparty_id": pingo}),
-        (
-            {"date_from": "2026-10-10", "date_to": "2026-10-15", "account_id": str(home.shared)},
-            {"date_from": "2026-10-10", "date_to": "2026-10-15", "account_id": home.shared},
-        ),
-    ]
+        }
     for principal in principals(home):
+        mine = home.categories if principal == home.owner else home.member_categories
+        pingo = pingos[principal.user_id]
+        cases: list[tuple[dict[str, Any], dict[str, Any]]] = [
+            ({}, {}),
+            ({"text": "pingo"}, {"q": "pingo"}),
+            ({"kind": "income"}, {"kind": "income"}),
+            ({"kind": "transfer"}, {"kind": "transfer"}),
+            ({"category_id": str(mine["Food"])}, {"category_id": mine["Food"]}),
+            ({"uncategorized": True}, {"uncategorized": True}),
+            ({"merchant_id": str(pingo)}, {"counterparty_id": pingo}),
+            (
+                {
+                    "date_from": "2026-10-10",
+                    "date_to": "2026-10-15",
+                    "account_id": str(home.shared),
+                },
+                {"date_from": "2026-10-10", "date_to": "2026-10-15", "account_id": home.shared},
+            ),
+        ]
         async with connected(logins[principal.user_id]) as client, api(principal) as page:
             for tool_arguments, page_params in cases:
                 found = await call(client, "search_transactions", limit=200, **tool_arguments)
@@ -469,7 +461,7 @@ async def test_search_transactions_agrees_with_the_transactions_page(
         async with get_sessionmaker()() as session, session.begin():
             session.add(
                 CategoryAssignment(
-                    household_id=home.owner.household_id,
+                    user_id=home.owner.user_id,
                     transaction_id=uuid.UUID(transaction["id"]),
                     category_id=home.categories["Groceries"],
                     source=Source.AI,
@@ -484,7 +476,7 @@ async def test_search_transactions_agrees_with_the_transactions_page(
 async def test_health_tools_agree_with_the_health_pages(
     home: Home, logins: dict[uuid.UUID, Login]
 ) -> None:
-    """Each health tool gives what its page's API gives the same member; the household's other
+    """Each health tool gives what its page's API gives the same member; the hub's other
     member gets their own (empty) health, never the owner's."""
     today = await seed_health(home.owner.user_id)
     night = today - timedelta(days=5)
@@ -572,38 +564,32 @@ async def test_uncategorized_overview_adds_up_to_spending(
     async with get_sessionmaker()() as session:
         for principal in principals(home):
             async with connected(logins[principal.user_id]) as client:
-                for view in VIEWS:
-                    overview = await call(
-                        client,
-                        "uncategorized_overview",
-                        date_from="2026-09-01",
-                        date_to="2026-10-31",
-                        view=view,
+                overview = await call(
+                    client,
+                    "uncategorized_overview",
+                    date_from="2026-09-01",
+                    date_to="2026-10-31",
+                )
+                spending = await get_spending(session, principal, months=2, until=OCTOBER)
+                context = principal
+                assert Decimal(overview["spent"]) == sum(spending.uncategorized), context
+                assert overview["spent"] != "0.00", context
+                assert overview["group_count"] == len(overview["groups"]), context
+                assert sum(Decimal(g["spent"]) for g in overview["groups"]) == Decimal(
+                    overview["spent"]
+                )
+                assert (
+                    sum(g["transactions"] for g in overview["groups"]) == (overview["transactions"])
+                )
+                # The XTN payment, on the joint account.
+                assert overview["unconverted"] == 1, context
+                if principal == home.member:
+                    [pingo] = [g for g in overview["groups"] if g["merchant_id"]]
+                    assert (pingo["name"], pingo["transactions"], pingo["spent"]) == (
+                        "Pingo",
+                        2,
+                        "50.00",
                     )
-                    spending = await get_spending(
-                        session, principal, months=2, until=OCTOBER, view=view
-                    )
-                    context = (principal, view)
-                    assert Decimal(overview["spent"]) == sum(spending.uncategorized), context
-                    assert overview["spent"] != "0.00", context
-                    assert overview["group_count"] == len(overview["groups"]), context
-                    assert sum(Decimal(g["spent"]) for g in overview["groups"]) == Decimal(
-                        overview["spent"]
-                    )
-                    assert (
-                        sum(g["transactions"] for g in overview["groups"])
-                        == (overview["transactions"])
-                    )
-                    # The XTN payment, on the owner's shared account.
-                    mine = principal == home.owner or view == "household"
-                    assert overview["unconverted"] == (1 if mine else 0), context
-                    if principal == home.member:
-                        [pingo] = [g for g in overview["groups"] if g["merchant_id"]]
-                        assert (pingo["name"], pingo["transactions"], pingo["spent"]) == (
-                            "Pingo",
-                            2,
-                            "50.00",
-                        )
                 limited = await call(client, "uncategorized_overview", limit=1)
                 assert len(limited["groups"]) == 1
                 assert limited["group_count"] >= 1
@@ -737,7 +723,7 @@ async def test_every_call_is_audited(home: Home, logins: dict[uuid.UUID, Login])
             },
             1,
         ),
-        ("spending_summary", {"months": 1, "until": "2026-10-01", "view": "personal"}, 0),
+        ("spending_summary", {"months": 1, "until": "2026-10-01"}, 0),
         ("query_sql", {"query": "DELETE FROM core.ai_calls"}, None),
     ]
 
@@ -776,7 +762,7 @@ async def assigned(ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[uuid.UUID, Sou
 async def test_suggest_category_takes_only_what_an_ai_may_categorize(
     home: Home, logins: dict[uuid.UUID, Login], data: Data
 ) -> None:
-    household = home.owner.household_id
+    owner = home.owner.user_id
     groceries, food = home.categories["Groceries"], home.categories["Food"]
     free = await add(home, "-12.00", 3)
     refund = await add(home, "4.00", 3)  # money in may take one too
@@ -789,10 +775,10 @@ async def test_suggest_category_takes_only_what_an_ai_may_categorize(
     }
     earlier = await add(home, "-8.00", 6)
     await save(
-        Transfer(household_id=household, outgoing_id=out, incoming_id=into, source=Source.AUTO),
+        Transfer(user_id=owner, outgoing_id=out, incoming_id=into, source=Source.AUTO),
         *(
             CategoryAssignment(
-                household_id=household, transaction_id=transaction, category_id=food, source=source
+                user_id=owner, transaction_id=transaction, category_id=food, source=source
             )
             for source, transaction in [*decided.items(), (Source.AI, earlier)]
         ),
@@ -810,10 +796,28 @@ async def test_suggest_category_takes_only_what_an_ai_may_categorize(
     assert {found[t] for t in decided.values()} == {(food, source) for source in decided}
     assert not {pending, out, into, hers} & set(found)
 
-    # The member sees their own private account, and not the owner's.
+    # The member sees their own private account, and not the owner's. What the owner decided
+    # about the joint one doesn't stand in their way, nor theirs in the owner's.
     member = logins[home.member.user_id]
-    assert await suggest(member, [hers, *data.owner_private], groceries) == (1, 3)
-    assert (await assigned([hers]))[hers] == (groceries, Source.AI)
+    her_groceries = home.member_categories["Groceries"]
+    assert await suggest(member, [hers, *data.owner_private], her_groceries) == (1, 3)
+    assert (await assigned([hers]))[hers] == (her_groceries, Source.AI)
+    manual = decided[Source.MANUAL]
+    assert await suggest(member, [manual], her_groceries) == (1, 0)
+    async with get_sessionmaker()() as session:
+        rows = await session.execute(
+            select(
+                CategoryAssignment.user_id,
+                CategoryAssignment.category_id,
+                CategoryAssignment.source,
+            ).where(CategoryAssignment.transaction_id == manual)
+        )
+        assert {tuple(row) for row in rows} == {
+            (owner, food, Source.MANUAL),
+            (home.member.user_id, her_groceries, Source.AI),
+        }
+    with pytest.raises(psycopg.Error, match="isn't the member's"):
+        await suggest(member, [free], groceries)  # the owner's category
 
 
 async def test_suggest_category_needs_a_usable_category_and_a_read_write_transaction(
@@ -830,8 +834,8 @@ async def test_suggest_category_needs_a_usable_category_and_a_read_write_transac
 
     for category, read_only, message in (
         (rent, False, "archived"),
-        (elsewhere, False, "isn't the household's"),
-        (uuid.uuid4(), False, "isn't the household's"),
+        (elsewhere, False, "isn't the member's"),
+        (uuid.uuid4(), False, "isn't the member's"),
         (groceries, True, "read-only transaction"),
     ):
         with pytest.raises(psycopg.Error, match=message):
@@ -848,10 +852,10 @@ async def test_suggest_category_needs_a_usable_category_and_a_read_write_transac
 async def test_suggest_categories_takes_a_merchants_or_a_descriptions_spending(
     home: Home, logins: dict[uuid.UUID, Login]
 ) -> None:
-    household = home.owner.household_id
+    owner = home.owner.user_id
     taxi, pharmacy = home.categories["Taxi & ride-hailing"], home.categories["Pharmacy"]
     gifts, rent = home.categories["Gifts & donations"], home.categories["Rent & mortgage"]
-    bolt = Counterparty(household_id=household, name="Bolt")
+    bolt = Counterparty(user_id=owner, name="Bolt")
     await save(bolt)
     rides = [await add(home, "-6.00", day) for day in (1, 2)]
     bolt_refund = await add(home, "6.00", 3)  # money in: a merchant's group is its spending
@@ -864,12 +868,12 @@ async def test_suggest_categories_takes_a_merchants_or_a_descriptions_spending(
     await save(
         *(
             TransactionAnnotation(
-                household_id=household, transaction_id=transaction, counterparty_id=bolt.id
+                user_id=owner, transaction_id=transaction, counterparty_id=bolt.id
             )
             for transaction in [*rides, bolt_refund, bolt_manual]
         ),
         CategoryAssignment(
-            household_id=household,
+            user_id=owner,
             transaction_id=bolt_manual,
             category_id=gifts,
             source=Source.MANUAL,
@@ -886,7 +890,7 @@ async def test_suggest_categories_takes_a_merchants_or_a_descriptions_spending(
         result = await call(client, "suggest_categories", suggestions=first)
         assert [(r["written"], r["skipped"]) for r in result["results"]] == [(2, 0), (2, 0)]
         assert (result["written"], result["skipped"]) == (4, 0)
-        overview = await call(client, "uncategorized_overview", view="household")
+        overview = await call(client, "uncategorized_overview", include_pots=True)
         assert [g["name"] for g in overview["groups"]] == ["compra padaria"]
 
         # Again: it replaces the AI's own suggestions. An example description works as well as

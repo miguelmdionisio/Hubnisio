@@ -10,7 +10,7 @@ from sqlalchemy import delete, select
 
 from hubnisio import cli
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.models import Household, User
+from hubnisio.core.models import User
 from hubnisio.finance import tasks
 from hubnisio.finance.fx.sources import FxClient
 from hubnisio.finance.fx.store import (
@@ -134,11 +134,9 @@ async def holdings(migrated_database: str) -> None:
     async with get_sessionmaker()() as session, session.begin():
         await session.execute(delete(FxRate))  # global, shared by every test
         user = User(email=f"fx-{uuid.uuid4().hex[:8]}@example.com", display_name="Ana")
-        household = Household(name="Casa")
-        session.add_all([user, household])
+        session.add(user)
         await session.flush()
         connection = Connection(
-            household_id=household.id,
             user_id=user.id,
             provider=ProviderName.ENABLE_BANKING,
             institution_name="Revolut",
@@ -146,15 +144,12 @@ async def holdings(migrated_database: str) -> None:
             status=ConnectionStatus.ACTIVE,
         )
         accounts = {
-            currency: Account(
-                household_id=household.id, institution_name="Revolut", currency=currency
-            )
+            currency: Account(institution_name="Revolut", currency=currency)
             for currency in ("GBP", "MAD", "EUR")
         }
         session.add_all([connection, *accounts.values()])
         await session.flush()
         payload = ProviderPayload(
-            household_id=household.id,
             connection_id=connection.id,
             kind="transactions",
             request={},
@@ -165,7 +160,6 @@ async def holdings(migrated_database: str) -> None:
         session.add_all(
             [
                 Transaction(
-                    household_id=household.id,
                     account_id=accounts["EUR"].id,
                     status=TransactionStatus.BOOKED,
                     entry_reference=uuid.uuid4().hex,
@@ -179,7 +173,6 @@ async def holdings(migrated_database: str) -> None:
                     payload_id=payload.id,
                 ),
                 BalanceSnapshot(
-                    household_id=household.id,
                     account_id=accounts["MAD"].id,
                     balance_type="ITAV",
                     amount=Decimal("1000"),
@@ -235,17 +228,15 @@ async def test_instruments_traded_or_held_bring_their_currency_pence_as_pounds(
     holdings: None,
 ) -> None:
     """An instrument's prices are converted too (ADR-0008). Removed afterwards, like the
-    rest of this test's household, so the other tests see the currencies they expect."""
+    rest of this test's account, so the other tests see the currencies they expect."""
     async with get_sessionmaker()() as session, session.begin():
         user = User(email=f"fx-{uuid.uuid4().hex[:8]}@example.com", display_name="Rui")
-        household = Household(name="Corretora")
-        session.add_all([user, household])
+        session.add(user)
         await session.flush()
-        account = Account(household_id=household.id, institution_name="Trading 212", currency="EUR")
+        account = Account(institution_name="Trading 212", currency="EUR")
         pence = Instrument(ticker=f"XP{uuid.uuid4().hex[:6]}l_EQ", currency="GBX")
         dollars = Instrument(ticker=f"XD{uuid.uuid4().hex[:6]}_US_EQ", currency="XTD")
         connection = Connection(
-            household_id=household.id,
             user_id=user.id,
             provider=ProviderName.TRADING212,
             institution_name="Trading 212",
@@ -254,7 +245,6 @@ async def test_instruments_traded_or_held_bring_their_currency_pence_as_pounds(
         session.add_all([account, pence, dollars, connection])
         await session.flush()
         payload = ProviderPayload(
-            household_id=household.id,
             connection_id=connection.id,
             kind="orders",
             request={},
@@ -263,7 +253,6 @@ async def test_instruments_traded_or_held_bring_their_currency_pence_as_pounds(
         session.add(payload)
         await session.flush()
         snapshot = PortfolioSnapshot(
-            household_id=household.id,
             account_id=account.id,
             currency="EUR",
             total_value=Decimal(0),
@@ -277,7 +266,6 @@ async def test_instruments_traded_or_held_bring_their_currency_pence_as_pounds(
         session.add_all(
             [
                 Fill(
-                    household_id=household.id,
                     account_id=account.id,
                     instrument_id=pence.id,
                     fill_id=1,
@@ -289,7 +277,6 @@ async def test_instruments_traded_or_held_bring_their_currency_pence_as_pounds(
                     payload_id=payload.id,
                 ),
                 HoldingSnapshot(
-                    household_id=household.id,
                     account_id=account.id,
                     portfolio_snapshot_id=snapshot.id,
                     instrument_id=dollars.id,
@@ -302,7 +289,7 @@ async def test_instruments_traded_or_held_bring_their_currency_pence_as_pounds(
             in_use = await currencies_in_use(session)
     finally:
         async with get_sessionmaker()() as session, session.begin():
-            await session.execute(delete(Household).where(Household.id == household.id))
+            await session.execute(delete(Account).where(Account.id == account.id))
 
     assert in_use["GBP"] == ago(45)  # earlier than the pound account
     assert in_use["XTD"] == ago(10)

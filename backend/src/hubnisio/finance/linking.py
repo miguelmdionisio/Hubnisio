@@ -6,7 +6,9 @@ A bank:
    authorization URL. The browser goes there; the user approves in the bank's app.
 2. The bank redirects the browser back with `code` and `state`.
 3. `complete_connection`: turn the code into a session, then match each account it gives
-   access to against the household's accounts, so a joint account is stored once (ADR-0005).
+   access to against the user's own accounts, so linking again keeps its history. Another user's
+   account is never matched, even with the same IBAN: a joint account is shared only once both
+   its owners agree (ADR-0011).
 
 Trading 212: `link_trading212`, once `cli t212-link` has checked the member's key against the
 account summary.
@@ -23,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core.auth import Principal
 from hubnisio.core.crypto import SecretBox
+from hubnisio.core.models import User
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
@@ -37,6 +40,7 @@ from hubnisio.finance.providers.enable_banking.client import EnableBankingClient
 from hubnisio.finance.providers.enable_banking.errors import AlreadyAuthorized
 from hubnisio.finance.providers.enable_banking.schemas import SessionAccount
 from hubnisio.finance.providers.trading212.schemas import AccountSummary
+from hubnisio.finance.scoping import visible_account_ids
 
 # Most banks allow 180 days of consent; ask for the bank's maximum, capped at that.
 MAX_CONSENT = timedelta(days=180)
@@ -90,7 +94,6 @@ async def start_connection(
 
     state = secrets.token_urlsafe(32)
     connection = Connection(
-        household_id=principal.household_id,
         user_id=principal.user_id,
         provider=ProviderName.ENABLE_BANKING,
         institution_name=bank.name,
@@ -131,7 +134,6 @@ async def complete_connection(
         .where(
             Connection.auth_state_hash == hash_state(state),
             Connection.user_id == principal.user_id,
-            Connection.household_id == principal.household_id,
         )
         .with_for_update()
     )
@@ -154,7 +156,6 @@ async def complete_connection(
     connection.status = ConnectionStatus.ACTIVE
     session.add(
         ProviderPayload(
-            household_id=connection.household_id,
             connection_id=connection.id,
             kind=fetched.kind,
             request=fetched.request,
@@ -163,11 +164,10 @@ async def complete_connection(
         )
     )
 
+    await _one_link_at_a_time(session, principal)
     linked: set[uuid.UUID] = set()
     for bank_account in bank_session.accounts:
-        account = await _match_account(
-            session, connection.household_id, bank_account, bank_session.aspsp.name
-        )
+        account = await _match_account(session, principal, bank_account, bank_session.aspsp.name)
         linked.add(account.id)
         await session.execute(
             insert(AccountOwner)
@@ -197,7 +197,6 @@ async def _retire_replaced(
     expired = await session.scalars(
         select(Connection).where(
             Connection.user_id == principal.user_id,
-            Connection.household_id == principal.household_id,
             Connection.status == ConnectionStatus.EXPIRED,
             Connection.id != connection_id,
         )
@@ -213,13 +212,21 @@ async def _retire_replaced(
             old.session_id_encrypted = None
 
 
+async def _one_link_at_a_time(session: AsyncSession, principal: Principal) -> None:
+    """Hold the user's row until the caller commits: two links at once would each miss the
+    account the other is creating, and make it twice."""
+    await session.execute(
+        select(User.id).where(User.id == principal.user_id).with_for_update(key_share=True)
+    )
+
+
 async def _match_account(
     session: AsyncSession,
-    household_id: uuid.UUID,
+    principal: Principal,
     bank_account: SessionAccount,
     institution_name: str,
 ) -> Account:
-    """The household's account for this bank account: matched on identification_hash
+    """The user's account for this bank account: matched on identification_hash
     (stable across sessions), then IBAN; created if neither matches."""
     iban = _iban(bank_account)
     label = bank_label(bank_account.product, bank_account.details, bank_account.name)
@@ -227,13 +234,15 @@ async def _match_account(
     if bank_account.identification_hash:
         found = await session.scalar(
             select(Account).where(
-                Account.household_id == household_id,
+                Account.id.in_(visible_account_ids(principal)),
                 Account.identification_hash == bank_account.identification_hash,
             )
         )
     if found is None and iban:
         found = await session.scalar(
-            select(Account).where(Account.household_id == household_id, Account.iban == iban)
+            select(Account).where(
+                Account.id.in_(visible_account_ids(principal)), Account.iban == iban
+            )
         )
     if found is not None:
         found.identification_hash = found.identification_hash or bank_account.identification_hash
@@ -241,7 +250,6 @@ async def _match_account(
         return found
 
     account = Account(
-        household_id=household_id,
         identification_hash=bank_account.identification_hash,
         iban=iban,
         institution_name=institution_name,
@@ -280,7 +288,7 @@ async def link_trading212(
     key_file: str,
     summary: Fetched[AccountSummary],
 ) -> tuple[Connection, Account]:
-    """Link the Trading 212 account a member's key reads, in the member's household. The
+    """Link the Trading 212 account a user's key reads, as theirs. The
     caller commits.
 
     The account is matched on `trading212:<account id>`, so linking again (a new key, or after
@@ -289,34 +297,32 @@ async def link_trading212(
     worth until its value over time is built (ADR-0008, slice T3)."""
     uid = str(summary.data.id)
     identity = f"trading212:{uid}"
+    await _one_link_at_a_time(session, principal)
     account = await session.scalar(
         select(Account).where(
-            Account.household_id == principal.household_id,
+            Account.id.in_(visible_account_ids(principal)),
             Account.identification_hash == identity,
         )
     )
     if account is None:
         account = Account(
-            household_id=principal.household_id,
             identification_hash=identity,
             institution_name=TRADING212,
             currency=summary.data.currency,
             is_investment=True,
-            include_in_net_worth=False,
         )
         session.add(account)
         await session.flush()
-    await session.execute(
-        insert(AccountOwner)
-        .values(account_id=account.id, user_id=principal.user_id)
-        .on_conflict_do_nothing()
-    )
+        session.add(
+            AccountOwner(
+                account_id=account.id, user_id=principal.user_id, include_in_net_worth=False
+            )
+        )
 
     connection = await session.scalar(
         select(Connection)
         .join(ProviderAccount, ProviderAccount.connection_id == Connection.id)
         .where(
-            Connection.household_id == principal.household_id,
             Connection.user_id == principal.user_id,
             Connection.provider == ProviderName.TRADING212,
             ProviderAccount.account_id == account.id,
@@ -326,7 +332,6 @@ async def link_trading212(
     )
     if connection is None:
         connection = Connection(
-            household_id=principal.household_id,
             user_id=principal.user_id,
             provider=ProviderName.TRADING212,
             institution_name=TRADING212,
@@ -345,7 +350,6 @@ async def link_trading212(
         connection.status = ConnectionStatus.ACTIVE
     session.add(
         ProviderPayload(
-            household_id=principal.household_id,
             connection_id=connection.id,
             account_id=account.id,
             kind=summary.kind,

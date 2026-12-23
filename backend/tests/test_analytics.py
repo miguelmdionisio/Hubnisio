@@ -13,9 +13,9 @@ from typing import Any
 
 import psycopg
 import pytest
-from analytics_data import OCTOBER, SEPTEMBER, VIEWS, Data, Login, email_of, save
+from analytics_data import OCTOBER, SEPTEMBER, Data, Login, email_of, save
 from health_data import TIME_ZONE, seed_health
-from households import Home, add, api
+from people import Home, add, api
 from portfolios import Trade, investment_account, new_instrument, set_prices
 from psycopg import errors, sql
 from psycopg.abc import QueryNoTemplate as Query
@@ -41,15 +41,14 @@ from hubnisio.finance.insights.spending import (
 )
 from hubnisio.finance.kinds import kind_is
 from hubnisio.finance.models import (
-    Account,
-    AccountVisibility,
+    AccountOwner,
     CategoryKind,
     Overspend,
     TransactionAnnotation,
     TransactionKind,
 )
 from hubnisio.finance.prices.table import PriceTable
-from hubnisio.finance.scoping import View, listed_account_ids
+from hubnisio.finance.scoping import listed_account_ids
 from hubnisio.finance.transactions_api import transactions_query
 from hubnisio.health.insights import sleep
 from hubnisio.health.insights.body_loader import load_body_facts
@@ -147,13 +146,11 @@ def refused(login: Login, statement: Query, error: type[psycopg.Error]) -> None:
 # Loading the views into the app's own dataclasses, as the MCP server will.
 
 
-def view_sums(login: Login, view: View) -> MonthlySums:
+def view_sums(login: Login) -> MonthlySums:
     sums = MonthlySums()
     for month, category_id, kind, eur, unconverted in rows(
         login,
-        "SELECT month, category_id, kind, eur, unconverted"
-        " FROM analytics.monthly_category_spend WHERE view = %s",
-        [view],
+        "SELECT month, category_id, kind, eur, unconverted FROM analytics.monthly_category_spend",
     ):
         sums.add(month, category_id, TransactionKind(kind), eur, unconverted)
     return sums
@@ -168,7 +165,7 @@ def view_categories(login: Login) -> dict[uuid.UUID, CategoryInfo]:
     }
 
 
-def view_budgets(login: Login, view: View, month: date) -> schemas.BudgetsOut:
+def view_budgets(login: Login, month: date) -> schemas.BudgetsOut:
     limits: dict[uuid.UUID, list[tuple[date, Decimal]]] = defaultdict(list)
     for budget_id, starts_on, amount in rows(
         login, "SELECT budget_id, starts_on, amount FROM analytics.budget_limits"
@@ -180,7 +177,7 @@ def view_budgets(login: Login, view: View, month: date) -> schemas.BudgetsOut:
             login, "SELECT id, category_id, rollover, overspend FROM analytics.budgets"
         )
     ]
-    return compute_budgets(month, specs, view_categories(login), view_sums(login, view))
+    return compute_budgets(month, specs, view_categories(login), view_sums(login))
 
 
 # Security.
@@ -315,7 +312,7 @@ async def test_no_view_shows_an_iban(home: Home, logins: dict[uuid.UUID, Login])
     )
     await save(
         TransactionAnnotation(
-            household_id=home.owner.household_id,
+            user_id=home.owner.user_id,
             transaction_id=transfer,
             tags=[],
             note=f"paid to {compact.lower()}, ref AB12",
@@ -365,7 +362,7 @@ async def test_no_view_shows_another_members_private_accounts(
             login, "SELECT id FROM analytics.accounts"
         ) | {None}
         assert not ids(login, "SELECT id FROM analytics.transactions") & their_rows
-    # Pingo: the owner's shared and private payments; for the member, the shared and her own.
+    # Pingo, a merchant each: the owner's joint and private payments; the member's joint and own.
     for principal, count in ((home.owner, 2), (home.member, 3)):
         assert rows(logins[principal.user_id], "SELECT transactions FROM analytics.merchants") == [
             (count,)
@@ -422,15 +419,14 @@ async def test_monthly_category_spend_agrees_with_monthly_sums(
 ) -> None:
     async with get_sessionmaker()() as session:
         for principal in (home.owner, home.member):
-            for view in VIEWS:
-                app = await monthly_sums(session, principal, SEPTEMBER, OCTOBER, view=view)
-                sums = view_sums(logins[principal.user_id], view)
-                assert dict(sums.by_category) == dict(app.by_category), (principal, view)
-                assert dict(sums.uncategorized) == dict(app.uncategorized), (principal, view)
-                assert sums.unconverted == app.unconverted, (principal, view)
+            app = await monthly_sums(session, principal, SEPTEMBER, OCTOBER)
+            sums = view_sums(logins[principal.user_id])
+            assert dict(sums.by_category) == dict(app.by_category), principal
+            assert dict(sums.uncategorized) == dict(app.uncategorized), principal
+            assert sums.unconverted == app.unconverted, principal
 
-    # The pot example, for the owner: in Mine the 300 moved in, less 50 back, is Rent.
-    owner = view_sums(logins[home.owner.user_id], "personal")
+    # The pot example, for the owner: the 300 moved in, less 50 back, is Rent.
+    owner = view_sums(logins[home.owner.user_id])
     rent = home.categories["Rent & mortgage"]
     assert owner.by_category[(OCTOBER, rent)] == Decimal("-1200.00") + 600 - 300 + 50
     assert owner.unconverted == 1  # the XTN payment
@@ -470,10 +466,9 @@ async def test_budgets_and_balances_agree_with_the_app(
     async with get_sessionmaker()() as session:
         for principal in (home.owner, home.member):
             login = logins[principal.user_id]
-            for view in VIEWS:
-                app = await budgets_for_month(session, principal, OCTOBER, view=view)
-                assert app.overall is not None and app.budgets
-                assert view_budgets(login, view, OCTOBER) == app, (principal, view)
+            app = await budgets_for_month(session, principal, OCTOBER)
+            assert app.overall is not None and app.budgets
+            assert view_budgets(login, OCTOBER) == app, principal
 
             listed = list(await session.scalars(listed_account_ids(principal)))
             spendable = await latest_balances(session, listed, SPENDABLE_FIRST)
@@ -530,7 +525,6 @@ async def test_investment_views_show_only_what_the_member_may_see_and_agree_with
         total_value="50",
         holdings={stock.id: ("1", "50")},
         trades=[Trade(stock.id, today - timedelta(days=3), "1", "50", "50")],
-        visibility=AccountVisibility.PRIVATE,
     )
     await set_prices(etf.id, {today - timedelta(days=1): "105"})
     await set_prices(stock.id, {today - timedelta(days=1): "49"})
@@ -542,14 +536,14 @@ async def test_investment_views_show_only_what_the_member_may_see_and_agree_with
         "SELECT account_id FROM analytics.fills",
     ):
         assert ids(owner, query) == {shared}, query
-        assert ids(member, query) == {shared, hers}, query
+        assert ids(member, query) == {hers}, query
     # Instruments are public, but which ones the member holds privately isn't the owner's.
     for query in (
         "SELECT id FROM analytics.instruments",
         "SELECT instrument_id FROM analytics.instrument_prices",
     ):
         assert ids(owner, query) == {etf.id}, query
-        assert ids(member, query) == {etf.id, stock.id}, query
+        assert ids(member, query) == {stock.id}, query
     assert rows(owner, "SELECT is_investment FROM analytics.accounts WHERE id = %s", [shared]) == [
         (True,)
     ]
@@ -584,7 +578,9 @@ async def test_investment_views_show_only_what_the_member_may_see_and_agree_with
 
     # A hidden account has no portfolio, as it has no balance; its history still shows.
     async with get_sessionmaker()() as session, session.begin():
-        await session.execute(update(Account).where(Account.id == shared).values(hidden_at=at))
+        await session.execute(
+            update(AccountOwner).where(AccountOwner.account_id == shared).values(hidden_at=at)
+        )
     assert ids(owner, "SELECT account_id FROM analytics.portfolios") == set()
     assert ids(owner, "SELECT account_id FROM analytics.fills") == {shared}
 
@@ -688,8 +684,8 @@ async def test_health_views_are_the_members_own_rows(
 async def test_another_member_sees_none_of_the_members_health(
     home: Home, logins: dict[uuid.UUID, Login], migrated_database: str
 ) -> None:
-    """Health has no household view: the household's other member, the owner's partner here,
-    sees not a row, not even a count. Nor can any AI login read the health schema itself."""
+    """Health is its member's alone: the hub's other user, the owner's partner here, sees not a
+    row, not even a count. Nor can any AI login read the health schema itself."""
     await seed_health(home.owner.user_id)
     owner, member = logins[home.owner.user_id], logins[home.member.user_id]
     assert {*HEALTH_TABLES, "health_wake_battery"} == HEALTH_VIEWS

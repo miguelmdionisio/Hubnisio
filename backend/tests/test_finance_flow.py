@@ -20,7 +20,7 @@ from starlette.requests import Request
 from hubnisio.core.auth import Principal, get_principal
 from hubnisio.core.crypto import SecretBox
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.models import Household, HouseholdMember, HouseholdRole, User
+from hubnisio.core.models import User
 from hubnisio.finance import api as finance_api
 from hubnisio.finance import sync
 from hubnisio.finance.ingest.apply import APPLY_FAILED
@@ -180,22 +180,11 @@ async def people(migrated_database: str) -> People:
     async with get_sessionmaker()() as session, session.begin():
         ana = User(email=f"ana-{uuid.uuid4().hex[:8]}@example.com", display_name="Ana")
         rui = User(email=f"rui-{uuid.uuid4().hex[:8]}@example.com", display_name="Rui")
-        household = Household(name="Casa")
-        session.add_all([ana, rui, household])
+        session.add_all([ana, rui])
         await session.flush()
-        session.add_all(
-            [
-                HouseholdMember(
-                    household_id=household.id, user_id=ana.id, role=HouseholdRole.OWNER
-                ),
-                HouseholdMember(
-                    household_id=household.id, user_id=rui.id, role=HouseholdRole.MEMBER
-                ),
-            ]
-        )
         result = People(
-            owner=Principal(ana.id, household.id, HouseholdRole.OWNER),
-            member=Principal(rui.id, household.id, HouseholdRole.MEMBER),
+            owner=Principal(ana.id, is_admin=True),
+            member=Principal(rui.id, is_admin=False),
         )
     return result
 
@@ -328,7 +317,6 @@ async def test_link_sync_and_read(hub: Hub, people: People) -> None:
         assert with_balance["balance"]["amount"] == "90.0000"
         assert with_balance["iban_masked"] == "PT50 •••• 0154"
         assert with_balance["name"] == "Conta à Ordem"
-        assert with_balance["is_owner"] is True
 
         items: list[dict[str, Any]] = []
         cursor: str | None = None
@@ -361,31 +349,31 @@ async def test_link_sync_and_read(hub: Hub, people: People) -> None:
     assert latest.url.params["strategy"] == "default"
 
 
-async def test_a_joint_account_linked_by_both_partners_is_stored_once(
-    hub: Hub, people: People
-) -> None:
+async def test_the_same_account_linked_by_two_people_stays_apart(hub: Hub, people: People) -> None:
+    """A bank sending the same account to both isn't enough to show one's data to the other: a
+    joint account is shared only once both agree (ADR-0011). Until then each has a copy."""
     ana_connection = await hub.link(people.owner)
     hub.bank.session_accounts = [bank_account("uid-9", "hash-1", IBAN_1)]  # a new session's UID
     rui_connection = await hub.link(people.member)
 
-    (joint_id,) = rui_connection["account_ids"]
+    (his,) = rui_connection["account_ids"]
+    assert his != str(await account_for(ana_connection, "uid-1"))
     async with get_sessionmaker()() as session:
         owners = set(
             await session.scalars(
-                select(AccountOwner.user_id).where(AccountOwner.account_id == uuid.UUID(joint_id))
+                select(AccountOwner.user_id).where(AccountOwner.account_id == uuid.UUID(his))
             )
         )
-    assert owners == {people.owner.user_id, people.member.user_id}
-    assert joint_id == str(await account_for(ana_connection, "uid-1"))
+    assert owners == {people.member.user_id}
 
     async with hub.api(people.member) as client:
         connections = (await client.get("/api/finance/connections")).json()
         accounts = (await client.get("/api/finance/accounts")).json()
     assert [connection["id"] for connection in connections] == [rui_connection["id"]]
-    assert len(accounts) == 2  # both of Ana's accounts are shared by default
+    assert [account["id"] for account in accounts] == [his]
 
 
-async def test_private_accounts_are_hidden_from_other_members(hub: Hub, people: People) -> None:
+async def test_accounts_are_hidden_from_other_users(hub: Hub, people: People) -> None:
     connection = await hub.link(people.owner)
     hub.bank.transactions["uid-1"] = [tx("R1", "10.00", 1)]
     await hub.sync(connection, sync.SyncTrigger.INITIAL)
@@ -393,15 +381,13 @@ async def test_private_accounts_are_hidden_from_other_members(hub: Hub, people: 
     url = f"/api/finance/accounts/{private_id}"
 
     async with hub.api(people.member) as client:
-        refused = await client.patch(url, json={"visibility": "private"})
+        refused = await client.patch(url, json={"display_name": "Mine"})
     assert refused.status_code == 404  # only owners can change an account
 
     async with hub.api(people.owner) as client:
-        changed = await client.patch(
-            url, json={"visibility": "private", "display_name": "Conta da Ana"}
-        )
+        changed = await client.patch(url, json={"display_name": "Conta da Ana"})
     assert changed.status_code == 200
-    assert (changed.json()["visibility"], changed.json()["name"]) == ("private", "Conta da Ana")
+    assert changed.json()["name"] == "Conta da Ana"
 
     async with hub.api(people.member) as client:
         accounts = (await client.get("/api/finance/accounts")).json()
@@ -681,13 +667,11 @@ async def test_a_sync_pairs_transfers_and_names_counterparties(hub: Hub, people:
         transfers = await session.scalar(
             select(func.count())
             .select_from(Transfer)
-            .where(Transfer.household_id == people.owner.household_id)
+            .where(Transfer.user_id == people.owner.user_id)
         )
         names = set(
             await session.scalars(
-                select(Counterparty.name).where(
-                    Counterparty.household_id == people.owner.household_id
-                )
+                select(Counterparty.name).where(Counterparty.user_id == people.owner.user_id)
             )
         )
     assert transfers == 1

@@ -10,13 +10,14 @@ import pytest
 from sqlalchemy import select
 
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.models import Household, User
+from hubnisio.core.models import User
 from hubnisio.finance.categorize.engine import CategorizeResult, categorize
 from hubnisio.finance.categorize.run import run_all
 from hubnisio.finance.categorize.transfers import detect_transfers
-from hubnisio.finance.defaults import seed_household
+from hubnisio.finance.defaults import seed_user
 from hubnisio.finance.models import (
     Account,
+    AccountOwner,
     Category,
     CategoryAssignment,
     Connection,
@@ -40,7 +41,7 @@ pytestmark = pytest.mark.anyio
 
 @dataclass(frozen=True)
 class Home:
-    household_id: uuid.UUID
+    user_id: uuid.UUID
     bpi: uuid.UUID  # account IDs
     revolut: uuid.UUID
     payload_id: uuid.UUID
@@ -51,26 +52,22 @@ class Home:
 async def home(migrated_database: str) -> Home:
     async with get_sessionmaker()() as session, session.begin():
         user = User(email=f"{uuid.uuid4().hex}@example.com", display_name="Test")
-        household = Household(name="Casa")
-        session.add_all([user, household])
+        session.add(user)
         await session.flush()
-        await seed_household(session, household.id)
+        await seed_user(session, user.id)
         connection = Connection(
-            household_id=household.id,
             user_id=user.id,
             provider=ProviderName.ENABLE_BANKING,
             institution_name="BPI",
             institution_country="PT",
             status=ConnectionStatus.ACTIVE,
         )
-        accounts = [
-            Account(household_id=household.id, institution_name=name, currency="EUR")
-            for name in ("BPI", "Revolut")
-        ]
+        accounts = [Account(institution_name=name, currency="EUR") for name in ("BPI", "Revolut")]
         session.add_all([connection, *accounts])
         await session.flush()
+        session.add_all(AccountOwner(account_id=a.id, user_id=user.id) for a in accounts)
+        await session.flush()
         payload = ProviderPayload(
-            household_id=household.id,
             connection_id=connection.id,
             kind="transactions",
             request={},
@@ -81,10 +78,10 @@ async def home(migrated_database: str) -> Home:
         categories = {
             name: id_
             for name, id_ in await session.execute(
-                select(Category.name, Category.id).where(Category.household_id == household.id)
+                select(Category.name, Category.id).where(Category.user_id == user.id)
             )
         }
-        result = Home(household.id, accounts[0].id, accounts[1].id, payload.id, categories)
+        result = Home(user.id, accounts[0].id, accounts[1].id, payload.id, categories)
     return result
 
 
@@ -101,7 +98,6 @@ async def add(
 ) -> uuid.UUID:
     async with get_sessionmaker()() as session, session.begin():
         transaction = Transaction(
-            household_id=home.household_id,
             account_id=account or home.bpi,
             status=TransactionStatus.BOOKED,
             entry_reference=uuid.uuid4().hex,
@@ -130,7 +126,7 @@ async def add_rule(
 ) -> uuid.UUID:
     async with get_sessionmaker()() as session, session.begin():
         rule = Rule(
-            household_id=home.household_id,
+            user_id=home.user_id,
             name=f"Rule {position}",
             position=position,
             match=RuleMatch.ALL,
@@ -144,7 +140,7 @@ async def add_rule(
 
 async def run(home: Home, ids: list[uuid.UUID] | None = None) -> CategorizeResult:
     async with get_sessionmaker()() as session, session.begin():
-        return await categorize(session, home.household_id, ids)
+        return await categorize(session, home.user_id, ids)
 
 
 @dataclass(frozen=True)
@@ -167,7 +163,7 @@ async def state(home: Home, transaction_id: uuid.UUID) -> State:
                 .where(CategoryAssignment.transaction_id == transaction_id)
             )
         ).one_or_none()
-        annotation = await session.get(TransactionAnnotation, transaction_id)
+        annotation = await session.get(TransactionAnnotation, (transaction_id, home.user_id))
         counterparty = (
             await session.get(Counterparty, annotation.counterparty_id)
             if annotation and annotation.counterparty_id
@@ -188,7 +184,7 @@ async def set_default(home: Home, counterparty_name: str, category: str) -> None
     async with get_sessionmaker()() as session, session.begin():
         counterparty = await session.scalar(
             select(Counterparty).where(
-                Counterparty.household_id == home.household_id,
+                Counterparty.user_id == home.user_id,
                 Counterparty.name == counterparty_name,
             )
         )
@@ -244,7 +240,7 @@ async def test_a_manual_category_is_never_overwritten(home: Home) -> None:
     async with get_sessionmaker()() as session, session.begin():
         session.add(
             CategoryAssignment(
-                household_id=home.household_id,
+                user_id=home.user_id,
                 transaction_id=transaction,
                 category_id=home.categories["Gifts & donations"],
                 source=Source.MANUAL,
@@ -270,7 +266,7 @@ async def test_an_ai_suggestion_stays_until_something_higher_applies(home: Home)
     async with get_sessionmaker()() as session, session.begin():
         session.add_all(
             CategoryAssignment(
-                household_id=home.household_id,
+                user_id=home.user_id,
                 transaction_id=transaction,
                 category_id=home.categories["Gifts & donations"],
                 source=Source.AI,
@@ -320,7 +316,7 @@ async def test_a_rule_names_the_counterparty_bpi_doesnt_send(home: Home) -> None
     async with get_sessionmaker()() as session:
         continente = await session.scalar(
             select(Counterparty.id).where(
-                Counterparty.household_id == home.household_id, Counterparty.name == "Continente"
+                Counterparty.user_id == home.user_id, Counterparty.name == "Continente"
             )
         )
     bpi = await add(home, "-42.17", 2, description="COMPRA 4450 CONTINENTE MATOSINHOS")
@@ -348,7 +344,7 @@ async def test_rule_tags_follow_the_rules_and_manual_tags_stay(home: Home) -> No
     )
     await run(home)
     async with get_sessionmaker()() as session, session.begin():
-        annotation = await session.get_one(TransactionAnnotation, transaction)
+        annotation = await session.get_one(TransactionAnnotation, (transaction, home.user_id))
         annotation.tags = ["shared with Ana"]
         await session.delete(await session.get_one(Rule, rule_id))
 
@@ -378,7 +374,7 @@ async def test_a_kind_set_by_hand_wins_over_rules(home: Home) -> None:
         session.add(
             TransactionAnnotation(
                 transaction_id=exchange,
-                household_id=home.household_id,
+                user_id=home.user_id,
                 kind_override=TransactionKind.EXPENSE,
                 kind_source=Source.MANUAL,
             )
@@ -408,7 +404,7 @@ async def test_archived_categories_are_not_assigned(home: Home) -> None:
 
 async def detect(home: Home) -> set[uuid.UUID]:
     async with get_sessionmaker()() as session, session.begin():
-        return await detect_transfers(session, home.household_id)
+        return await detect_transfers(session, home.user_id)
 
 
 async def pairs(home: Home) -> set[tuple[uuid.UUID, uuid.UUID]]:
@@ -417,7 +413,7 @@ async def pairs(home: Home) -> set[tuple[uuid.UUID, uuid.UUID]]:
             (outgoing, incoming)
             for outgoing, incoming in await session.execute(
                 select(Transfer.outgoing_id, Transfer.incoming_id).where(
-                    Transfer.household_id == home.household_id
+                    Transfer.user_id == home.user_id
                 )
             )
         }
@@ -432,7 +428,7 @@ async def test_a_unique_pair_becomes_a_transfer_without_a_category(home: Home) -
     assert (await state(home, out)).category == "Other insurance"
 
     async with get_sessionmaker()() as session, session.begin():
-        await run_all(session, home.household_id)
+        await run_all(session, home.user_id)
 
     assert await pairs(home) == {(out, into)}
     assert (await state(home, out)).category is None
@@ -463,9 +459,7 @@ async def test_an_unlinked_pair_is_never_linked_again(home: Home) -> None:
         transfer = await session.scalar(select(Transfer).where(Transfer.outgoing_id == out))
         assert transfer is not None
         await session.delete(transfer)
-        session.add(
-            TransferDismissal(outgoing_id=out, incoming_id=into, household_id=home.household_id)
-        )
+        session.add(TransferDismissal(outgoing_id=out, incoming_id=into, user_id=home.user_id))
 
     assert await detect(home) == set()
     assert await pairs(home) == set()

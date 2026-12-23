@@ -21,7 +21,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { errorMessage } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 
-/** The household's merchants, most used first. */
+/** The user's merchants, most used first. */
 export function useMerchants(enabled = true) {
   return useQuery({ ...listCounterpartiesOptions(), staleTime: 60_000, enabled });
 }

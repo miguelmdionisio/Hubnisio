@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core import push
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.models import AlertKind, Backup, HouseholdMember, HouseholdRole
+from hubnisio.core.models import AlertKind, Backup, User
 from hubnisio.core.settings import get_settings
 
 STALE_AFTER = timedelta(hours=48)
@@ -20,18 +20,14 @@ blueprint = Blueprint()
 
 
 async def backup_alerts(session: AsyncSession, now: datetime) -> list[push.Alert]:
-    """One alert per owner while backups are expected and overdue. Its key names the last good
-    backup, so each gap alerts once."""
+    """One alert per administrator while backups are expected and overdue. Its key names the
+    last good backup, so each gap alerts once."""
     if not get_settings().backups_expected:
         return []
     last = await session.scalar(select(func.max(Backup.finished_at)))
     if last is not None and now - last <= STALE_AFTER:
         return []
-    owners = await session.scalars(
-        select(HouseholdMember.user_id)
-        .where(HouseholdMember.role == HouseholdRole.OWNER)
-        .distinct()
-    )
+    administrators = await session.scalars(select(User.id).where(User.is_admin))
     since = "never" if last is None else last.astimezone(UTC).isoformat()
     body = (
         "No backup has been made yet."
@@ -40,14 +36,14 @@ async def backup_alerts(session: AsyncSession, now: datetime) -> list[push.Alert
     )
     return [
         push.Alert(
-            user_id=owner,
+            user_id=administrator,
             kind=AlertKind.BACKUP_STALE,
             key=f"backup_stale:{since}",
             title="Backup overdue",
             body=body,
             url="/settings/notifications",
         )
-        for owner in owners
+        for administrator in administrators
     ]
 
 

@@ -8,7 +8,7 @@ web
 
 ## Users
 
-One person running their own money, in a household of two. The partner is a member of the household but doesn't use the hub yet; they may log in later.
+One person running their own money, with a partner who may join as a second, independent user: each has their own data, and they share only joint accounts (ADR-0011).
 
 The user opens the hub in two ways:
 
@@ -21,7 +21,7 @@ Many questions also go to Claude through the hub's MCP server ([ADR-0006](docs/a
 
 Hubnisio is a private, self-hosted personal hub with one app per domain. Finance is the first and only domain so far; fitness and others come later, each meant to be as complete as a standalone app.
 
-Finance gives a full picture of the household's money: every bank account and the broker in one place, categorized, budgeted, with recurring payments, cash flow, net worth and investments. Success is the user trusting the numbers enough to stop opening the banks' own apps to check.
+Finance gives a full picture of the user's money: every bank account and the broker in one place, categorized, budgeted, with recurring payments, cash flow, net worth and investments. Success is the user trusting the numbers enough to stop opening the banks' own apps to check.
 
 ## Positioning
 
@@ -41,7 +41,7 @@ What BPI's, Revolut's and Trading 212's own apps can't do:
 ## Capabilities and Constraints
 
 - Pages today: Overview (spent, left to spend, due soon, net worth, budgets, coming up, spent per day), Spending (with category and merchant pages), Transactions, Categories, Merchants, Rules, Budgets, Recurring, Accounts, Bank connections, Investments.
-- **Mine / Household view:** "Mine" (default) counts what the user moves into shared pots; "Household" counts everything. Another member's private accounts never show, not even by name.
+- **Totals are the user's own:** they count what the user moves into shared pots, not what the pot spends. Another user's accounts never show, not even by name.
 - Money is multi-currency (EUR, MAD, instruments in other currencies), shown in EUR.
 - Desktop and mobile web both count: the user is on iPhone, and quick glances and alerts will happen there. Every page and the navigation are designed for both. No native app planned.
 - More domains will join finance (sport and others), each with its own pages; navigation and the design system must hold several domains.
@@ -51,7 +51,7 @@ What BPI's, Revolut's and Trading 212's own apps can't do:
 ## Evidence on Hand
 
 - Live data: about 1,650 transactions across BPI and Revolut, plus a Trading 212 portfolio of 19 instruments. Private; not for showing.
-- Test fixtures in `frontend/src/test/fixtures.ts` and `backend/tests/households.py` are the safe source of sample content.
+- Test fixtures in `frontend/src/test/fixtures.ts` and `backend/tests/people.py` are the safe source of sample content.
 - No logo or brand assets exist. The name is Hubnisio.
 
 ## Product Principles

@@ -1,8 +1,7 @@
 """Whose health data a query may touch (ADR-0009). Every health query goes through here.
 
-Health data belongs to one member. There is no household view: another member of the same
-household, the owner included, sees nothing of it, not even whether a watch is linked. Rows
-are found by `user_id` alone; a principal's household plays no part.
+Health data belongs to one member. Nobody else, the administrator included, sees anything of it,
+not even whether a watch is linked. Rows are found by `user_id` alone.
 """
 
 import uuid

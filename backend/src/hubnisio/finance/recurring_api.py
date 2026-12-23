@@ -122,7 +122,7 @@ def _query(principal: Principal) -> Select[RecurringSeries, Account]:
         select(RecurringSeries, Account)
         .join(Account, Account.id == RecurringSeries.account_id)
         .where(
-            RecurringSeries.household_id == principal.household_id,
+            RecurringSeries.user_id == principal.user_id,
             RecurringSeries.account_id.in_(visible_account_ids(principal)),
         )
     )

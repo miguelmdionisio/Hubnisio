@@ -1,7 +1,7 @@
-"""Categories, counterparties (merchants) and rules: the household's tools for saying what
+"""Categories, counterparties (merchants) and rules: the user's tools for saying what
 transactions are (ADR-0007).
 
-These belong to the household (ADR-0005). Counts only include transactions the principal may
+These belong to the user (ADR-0011). Counts only include transactions the principal may
 see. Changes that affect categorization re-run it, so the result shows at once.
 """
 
@@ -61,7 +61,7 @@ async def list_categories(
     categories = list(
         await session.scalars(
             select(Category)
-            .where(Category.household_id == principal.household_id, Category.user_id.is_(None))
+            .where(Category.user_id == principal.user_id)
             .order_by(Category.position, Category.name)
         )
     )
@@ -71,6 +71,7 @@ async def list_categories(
             principal,
             select(CategoryAssignment.category_id, func.count())
             .join(Transaction, Transaction.id == CategoryAssignment.transaction_id)
+            .where(CategoryAssignment.user_id == principal.user_id)
             .group_by(CategoryAssignment.category_id),
         )
     )
@@ -103,14 +104,14 @@ async def create_category(
         kind = body.kind or CategoryKind.EXPENSE
     last = await session.scalar(
         select(func.max(Category.position)).where(
-            Category.household_id == principal.household_id,
+            Category.user_id == principal.user_id,
             Category.parent_id == body.parent_id
             if body.parent_id
             else Category.parent_id.is_(None),
         )
     )
     category = Category(
-        household_id=principal.household_id,
+        user_id=principal.user_id,
         parent_id=body.parent_id,
         name=body.name.strip(),
         kind=kind,
@@ -161,7 +162,7 @@ async def update_category(
         recategorize = True
     await session.flush()
     if recategorize:
-        await categorize(session, principal.household_id)
+        await categorize(session, principal.user_id)
     await session.commit()
     counts = dict(
         await _counts(
@@ -227,7 +228,7 @@ async def list_counterparties(
     q: Annotated[str | None, Query(max_length=100)] = None,
 ) -> list[schemas.CounterpartyOut]:
     """Most used first."""
-    query = select(Counterparty).where(Counterparty.household_id == principal.household_id)
+    query = select(Counterparty).where(Counterparty.user_id == principal.user_id)
     if q and q.strip():
         query = query.where(Counterparty.name.ilike(f"%{q.strip()}%"))
     counterparties = list(await session.scalars(query))
@@ -237,13 +238,14 @@ async def list_counterparties(
             principal,
             select(TransactionAnnotation.counterparty_id, func.count())
             .join(Transaction, Transaction.id == TransactionAnnotation.transaction_id)
+            .where(TransactionAnnotation.user_id == principal.user_id)
             .group_by(TransactionAnnotation.counterparty_id),
         )
     )
     aliases: dict[uuid.UUID, list[str]] = defaultdict(list)
     for key, counterparty_id in await session.execute(
         select(CounterpartyAlias.alias_key, CounterpartyAlias.counterparty_id).where(
-            CounterpartyAlias.household_id == principal.household_id
+            CounterpartyAlias.user_id == principal.user_id
         )
     ):
         aliases[counterparty_id].append(key)
@@ -264,7 +266,7 @@ async def create_counterparty(
     if not key:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Give it a name.")
     for existing in await session.scalars(
-        select(Counterparty).where(Counterparty.household_id == principal.household_id)
+        select(Counterparty).where(Counterparty.user_id == principal.user_id)
     ):
         if match_key(existing.name) == key:
             raise HTTPException(
@@ -273,7 +275,7 @@ async def create_counterparty(
     if body.default_category_id is not None:
         await _usable_category(session, principal, body.default_category_id)
     counterparty = Counterparty(
-        household_id=principal.household_id,
+        user_id=principal.user_id,
         name=name,
         default_category_id=body.default_category_id,
     )
@@ -299,9 +301,7 @@ async def update_counterparty(
             await _usable_category(session, principal, body.default_category_id)
         counterparty.default_category_id = body.default_category_id
     await session.flush()
-    await categorize(
-        session, principal.household_id, await _transactions_of(session, [counterparty.id])
-    )
+    await categorize(session, principal.user_id, await _transactions_of(session, [counterparty.id]))
     await session.commit()
     return await _one_counterparty(session, principal, counterparty)
 
@@ -329,9 +329,7 @@ async def merge_counterparty(
         .where(TransactionAnnotation.counterparty_id == source.id)
         .values(counterparty_id=target.id)
     )
-    for rule in await session.scalars(
-        select(Rule).where(Rule.household_id == principal.household_id)
-    ):
+    for rule in await session.scalars(select(Rule).where(Rule.user_id == principal.user_id)):
         if any(action.get("counterparty_id") == str(source.id) for action in rule.actions):
             rule.actions = [
                 {**action, "counterparty_id": str(target.id)}
@@ -342,7 +340,7 @@ async def merge_counterparty(
     target.default_category_id = target.default_category_id or source.default_category_id
     await session.delete(source)
     await session.flush()
-    await categorize(session, principal.household_id, affected)
+    await categorize(session, principal.user_id, affected)
     await session.commit()
     return await _one_counterparty(session, principal, target)
 
@@ -362,13 +360,13 @@ async def create_rule(
     """A new rule, last in order. Categorization re-runs."""
     await _check_references(session, principal, body)
     last = await session.scalar(
-        select(func.max(Rule.position)).where(Rule.household_id == principal.household_id)
+        select(func.max(Rule.position)).where(Rule.user_id == principal.user_id)
     )
-    rule = Rule(household_id=principal.household_id, position=(last or 0) + 1)
+    rule = Rule(user_id=principal.user_id, position=(last or 0) + 1)
     _apply(rule, body)
     session.add(rule)
     await session.flush()
-    await run_all(session, principal.household_id)
+    await run_all(session, principal.user_id)
     await session.commit()
     return _rule_out(rule)
 
@@ -382,7 +380,7 @@ async def update_rule(
     _apply(rule, body)
     rule.updated_at = datetime.now(UTC)
     await session.flush()
-    await run_all(session, principal.household_id)
+    await run_all(session, principal.user_id)
     await session.commit()
     return _rule_out(rule)
 
@@ -396,7 +394,7 @@ async def delete_rule(
     rule = await _own_rule(session, principal, rule_id)
     await session.delete(rule)
     await session.flush()
-    await run_all(session, principal.household_id)
+    await run_all(session, principal.user_id)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -405,14 +403,14 @@ async def delete_rule(
 async def reorder_rules(
     body: schemas.RuleOrder, session: DbSession, principal: CurrentPrincipal
 ) -> list[schemas.RuleOut]:
-    """The new order of all the household's rules, first to last."""
+    """The new order of all the user's rules, first to last."""
     rules = {rule.id: rule for rule in await _rules(session, principal)}
     if set(body.ids) != set(rules) or len(body.ids) != len(rules):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "List every rule exactly once.")
     for position, rule_id in enumerate(body.ids):
         rules[rule_id].position = position
     await session.flush()
-    await run_all(session, principal.household_id)
+    await run_all(session, principal.user_id)
     await session.commit()
     return [_rule_out(rules[rule_id]) for rule_id in body.ids]
 
@@ -438,17 +436,16 @@ async def preview_rule(
             facts_for(row.Transaction, row.Counterparty.name if row.Counterparty else None),
         )
     ]
-    visible = await visible_accounts(session, principal)
     return schemas.RulePreview(
         matches=len(matching),
-        examples=[transaction_out(row, visible) for row in matching[:PREVIEW_EXAMPLES]],
+        examples=[transaction_out(row) for row in matching[:PREVIEW_EXAMPLES]],
     )
 
 
 @router.post("/rules/run", operation_id="runRules")
 async def run_rules(session: DbSession, principal: CurrentPrincipal) -> schemas.RunResult:
     """Pair transfers and categorize everything again."""
-    result = await run_all(session, principal.household_id)
+    result = await run_all(session, principal.user_id)
     await session.commit()
     return _run_result(result)
 
@@ -483,7 +480,7 @@ async def _own_category(
     session: AsyncSession, principal: Principal, category_id: uuid.UUID
 ) -> Category:
     category = await session.get(Category, category_id)
-    if category is None or category.household_id != principal.household_id:
+    if category is None or category.user_id != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such category.")
     return category
 
@@ -491,7 +488,7 @@ async def _own_category(
 async def _usable_category(
     session: AsyncSession, principal: Principal, category_id: uuid.UUID
 ) -> Category:
-    """A merchant's default category: the household's own, and not archived."""
+    """A merchant's default category: the user's own, and not archived."""
     category = await _own_category(session, principal, category_id)
     if category.archived_at is not None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "It's archived.")
@@ -502,7 +499,7 @@ async def _own_counterparty(
     session: AsyncSession, principal: Principal, counterparty_id: uuid.UUID
 ) -> Counterparty:
     counterparty = await session.get(Counterparty, counterparty_id)
-    if counterparty is None or counterparty.household_id != principal.household_id:
+    if counterparty is None or counterparty.user_id != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such counterparty.")
     return counterparty
 
@@ -560,7 +557,7 @@ async def _rules(session: AsyncSession, principal: Principal) -> list[Rule]:
     return list(
         await session.scalars(
             select(Rule)
-            .where(Rule.household_id == principal.household_id)
+            .where(Rule.user_id == principal.user_id)
             .order_by(Rule.position, Rule.created_at)
         )
     )
@@ -582,7 +579,7 @@ async def _rule_specs(session: AsyncSession, principal: Principal) -> list[RuleS
 
 async def _own_rule(session: AsyncSession, principal: Principal, rule_id: uuid.UUID) -> Rule:
     rule = await session.get(Rule, rule_id)
-    if rule is None or rule.household_id != principal.household_id:
+    if rule is None or rule.user_id != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such rule.")
     return rule
 
@@ -590,7 +587,7 @@ async def _own_rule(session: AsyncSession, principal: Principal, rule_id: uuid.U
 async def _check_references(
     session: AsyncSession, principal: Principal, body: schemas.RuleIn
 ) -> None:
-    """Rules may only point at the household's own, unarchived categories and counterparties."""
+    """Rules may only point at the user's own, unarchived categories and counterparties."""
     for action in body.actions:
         if isinstance(action, SetCategory):
             category = await _own_category(session, principal, action.category_id)

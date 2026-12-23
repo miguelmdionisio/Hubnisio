@@ -530,7 +530,8 @@ export const listAccountsOptions = (options?: Options<ListAccountsData>) => quer
  * Delete Account
  *
  * Delete an account with its transactions and everything decided about them, its
- * balances and its transfer pairs. An account with transactions needs `confirm=true`.
+ * balances and its transfer pairs. An account with transactions needs `confirm=true`. A
+ * joint account stays, untouched, for its other owner: only this owner leaves it.
  *
  * A pair's side on an account that stays is kept as a transfer, so spending and income
  * don't change. If the bank still offers the account, a re-link brings it back: hiding is
@@ -553,8 +554,8 @@ export const deleteAccountMutation = (options?: Partial<Options<DeleteAccountDat
 /**
  * Update Account
  *
- * Only an account's owners can change it. Hiding it, or making it a shared pot, is for
- * the whole household.
+ * Only an account's owners can change it. Everything but its name is this owner's own
+ * choice: on a joint account, the other owner's stay as they are.
  */
 export const updateAccountMutation = (options?: Partial<Options<UpdateAccountData>>): UseMutationOptions<UpdateAccountResponse, UpdateAccountError, Options<UpdateAccountData>> => {
     const mutationOptions: UseMutationOptions<UpdateAccountResponse, UpdateAccountError, Options<UpdateAccountData>> = {
@@ -964,7 +965,7 @@ export const updateRuleMutation = (options?: Partial<Options<UpdateRuleData>>): 
 /**
  * Reorder Rules
  *
- * The new order of all the household's rules, first to last.
+ * The new order of all the user's rules, first to last.
  */
 export const reorderRulesMutation = (options?: Partial<Options<ReorderRulesData>>): UseMutationOptions<ReorderRulesResponse, ReorderRulesError, Options<ReorderRulesData>> => {
     const mutationOptions: UseMutationOptions<ReorderRulesResponse, ReorderRulesError, Options<ReorderRulesData>> = {
@@ -1152,7 +1153,7 @@ export const listBudgetsQueryKey = (options?: Options<ListBudgetsData>) => creat
  * List Budgets
  *
  * Each budget for `month`'s month (default: this one): its limit, what last month carried
- * in, what's available, spent and remaining, counting the accounts of `view`.
+ * in, what's available, spent and remaining.
  */
 export const listBudgetsOptions = (options?: Options<ListBudgetsData>) => queryOptions<ListBudgetsResponse, ListBudgetsError, ListBudgetsResponse, ReturnType<typeof listBudgetsQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

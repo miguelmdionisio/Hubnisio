@@ -10,7 +10,6 @@ import {
 } from '@/components/ui/chart';
 import { formatCompactMoney, formatDate, formatMoney, formatShortMonth } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { useView } from '@/lib/view';
 import { axisTicks, netWorthChange } from '../overview/chart-data';
 import { QueryView } from '../overview/panel';
 import { Total } from './spending/parts';
@@ -19,8 +18,7 @@ const config = { amount: { label: 'Net worth', color: 'var(--primary)' } } satis
 
 /** Net worth now, how it moved in 30 days, and its history. */
 export function NetWorth() {
-  const { view } = useView();
-  const netWorth = useQuery(getNetWorthOptions({ query: { view } }));
+  const netWorth = useQuery(getNetWorthOptions());
   return (
     <section aria-label="Net worth" className="mb-7">
       <QueryView query={netWorth} skeleton="h-72 rounded-[18px]">

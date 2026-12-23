@@ -5,14 +5,13 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 from portfolios import Trade, investment_account, new_instrument, set_prices
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from hubnisio.core.db import get_sessionmaker
 from hubnisio.finance.models import (
-    AccountVisibility,
     BalanceSnapshot,
     Connection,
     FxRate,
@@ -45,7 +44,6 @@ async def snapshot(
     async with get_sessionmaker()() as session, session.begin():
         session.add_all(
             BalanceSnapshot(
-                household_id=home.owner.household_id,
                 account_id=account,
                 balance_type=balance_type,
                 amount=Decimal(amount),
@@ -111,13 +109,12 @@ async def test_spending_and_cash_flow(home: Home) -> None:
             ("1100.00", "117.00", "983.00"),
         ]
 
-    # Another member doesn't see the owner's private account, even as a total. (They own no
-    # account here, so only the household view has anything for them.)
+    # The joint account's other owner has decided nothing yet, and doesn't see the private one,
+    # even as a total: only the joint account's plain sums, what the owner marked included.
     async with api(home.member) as client:
-        params["view"] = "household"
         spending = (await client.get("/api/finance/insights/spending", params=params)).json()
-        [food] = spending["groups"]
-        assert food["amounts"] == ["30.00", "70.00"]
+        assert spending["groups"] == []
+        assert spending["uncategorized"] == ["30.00", "112.00"]
 
 
 async def test_net_worth(home: Home) -> None:
@@ -170,16 +167,15 @@ async def test_net_worth(home: Home) -> None:
         assert worth["total"] == "1100.00"
 
     async with api(home.member) as client:
-        worth = (
-            await client.get("/api/finance/insights/net-worth", params={"view": "household"})
-        ).json()
-        assert worth["total"] == "1000.00"
-        assert [a["name"] for a in worth["accounts"]] == ["Conta"]
+        worth = (await client.get("/api/finance/insights/net-worth")).json()
+        # The owner left the savings account out of their own net worth, not the member's.
+        assert worth["total"] == "1500.00"
+        assert [a["name"] for a in worth["accounts"]] == ["Conta", "Poupança"]
 
     # Accounts on one connection share its history: savings was empty before its first.
     async with get_sessionmaker()() as session, session.begin():
         connection_id = await session.scalar(
-            select(Connection.id).where(Connection.household_id == home.owner.household_id)
+            select(Connection.id).where(Connection.user_id == home.owner.user_id)
         )
         session.add_all(
             ProviderAccount(connection_id=connection_id, provider_account_uid=uid, account_id=id_)
@@ -224,7 +220,6 @@ async def test_net_worth_values_an_investment_account_from_its_portfolio(home: H
         as_of=datetime.combine(today, time(9), UTC),
         cash="5000",
         total_value="5000",
-        visibility=AccountVisibility.PRIVATE,
     )
 
     async with api(home.owner) as client:

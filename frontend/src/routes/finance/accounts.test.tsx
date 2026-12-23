@@ -17,9 +17,7 @@ function account(id: string, overrides: Partial<AccountOut>): AccountOut {
     iban_masked: 'PT50 •••• 0154',
     currency: 'EUR',
     cash_account_type: 'CACC',
-    visibility: 'shared',
     include_in_net_worth: true,
-    is_owner: true,
     hidden_at: null,
     is_pot: false,
     pot_category_id: null,
@@ -37,35 +35,30 @@ function account(id: string, overrides: Partial<AccountOut>): AccountOut {
 
 const HIDDEN_AT = new Date().toISOString();
 
-test('shows balances, a total, and lets only owners change an account', async () => {
+test('shows balances and a total, and changes an account', async () => {
   const calls = mockApi({
     'GET /api/finance/accounts': () => [
       account('a1', {}),
       account('a2', {
         name: 'Conta do Rui',
-        is_owner: false,
         balance: { balance_type: 'CLBD', amount: '10.0000', currency: 'EUR', fetched_at: '' },
       }),
       account('a3', { name: 'Poupança', include_in_net_worth: false }),
     ],
-    'PATCH /api/finance/accounts/a1': () => account('a1', { visibility: 'private' }),
+    'PATCH /api/finance/accounts/a1': () => account('a1', { include_in_net_worth: false }),
   });
 
   renderAt('/finance/accounts');
 
   expect(await screen.findAllByText('Conta à Ordem')).toHaveLength(1);
   expect(screen.getByText(/^€100\.00$/)).toBeDefined(); // a1 + a2; a3 is left out of net worth
-  expect(screen.getByRole('switch', { name: 'Conta do Rui is private' })).toHaveProperty(
-    'disabled',
-    true,
-  );
-  expect(screen.queryByRole('button', { name: 'Rename Conta do Rui' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Hide Conta do Rui' })).toBeNull();
   expect(screen.queryByRole('button', { name: /Hidden accounts/ })).toBeNull();
 
-  fireEvent.click(screen.getByRole('switch', { name: 'Conta à Ordem is private' }));
+  fireEvent.click(screen.getByRole('switch', { name: 'Count Conta à Ordem in net worth' }));
   await waitFor(() =>
-    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ visibility: 'private' }),
+    expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
+      include_in_net_worth: false,
+    }),
   );
 });
 
@@ -199,8 +192,8 @@ test('a shared pot shows its balance with a badge, and takes a category for cont
 
   renderAt('/finance/accounts');
 
-  expect(await screen.findAllByText('Not in Mine')).toHaveLength(1);
-  expect(screen.getAllByText(/^€90\.00$/)).toHaveLength(2); // the pot's real balance
+  expect(await screen.findAllByText('Not in totals')).toHaveLength(1);
+  expect(screen.getAllByText(/^€90\.00$/)).toHaveLength(3); // both balances, and the total without the pot's
   const potSwitch = screen.getByRole('switch', { name: 'Conta conjunta is a shared pot' });
   expect(potSwitch.getAttribute('aria-checked')).toBe('true');
 

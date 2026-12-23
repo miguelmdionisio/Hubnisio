@@ -8,16 +8,15 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 import pytest
-from households import Home
+from people import Home
 from portfolios import Trade, investment_account, new_instrument, set_prices
 from sqlalchemy import delete, select
 from yahoo import FakeYahoo, Listed
 
 from hubnisio import cli
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.models import Household
 from hubnisio.finance import tasks
-from hubnisio.finance.models import Instrument, InstrumentPrice, PriceSource
+from hubnisio.finance.models import Account, AccountOwner, Instrument, InstrumentPrice, PriceSource
 from hubnisio.finance.prices.store import (
     PriceRefresh,
     refresh_prices,
@@ -46,7 +45,8 @@ async def home(home: Home) -> AsyncIterator[Home]:
     """Removed afterwards: every refresh looks at every instrument held anywhere."""
     yield home
     async with get_sessionmaker()() as session, session.begin():
-        await session.execute(delete(Household).where(Household.id == home.owner.household_id))
+        owned = select(AccountOwner.account_id).where(AccountOwner.user_id == home.owner.user_id)
+        await session.execute(delete(Account).where(Account.id.in_(owned)))
 
 
 async def prices_of(instrument: uuid.UUID) -> dict[date, tuple[Decimal, PriceSource]]:

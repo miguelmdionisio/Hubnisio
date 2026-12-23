@@ -8,7 +8,7 @@ from sqlalchemy import Date, delete, func, literal, select
 from sqlalchemy.exc import IntegrityError
 
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.models import Household, User
+from hubnisio.core.models import User
 from hubnisio.finance.fx.convert import MAX_RATE_AGE_DAYS, eur_amount, to_eur
 from hubnisio.finance.models import (
     Account,
@@ -125,22 +125,19 @@ async def test_the_expression_converts_a_sum_of_transactions(rates: None) -> Non
     of the sum (NULL), which callers count separately."""
     async with get_sessionmaker()() as session, session.begin():
         user = User(email=f"fx-{uuid.uuid4().hex[:8]}@example.com", display_name="Ana")
-        household = Household(name="Casa")
-        session.add_all([user, household])
+        session.add(user)
         await session.flush()
         connection = Connection(
-            household_id=household.id,
             user_id=user.id,
             provider=ProviderName.ENABLE_BANKING,
             institution_name="Revolut",
             institution_country="LT",
             status=ConnectionStatus.ACTIVE,
         )
-        account = Account(household_id=household.id, institution_name="Revolut", currency="EUR")
+        account = Account(institution_name="Revolut", currency="EUR")
         session.add_all([connection, account])
         await session.flush()
         payload = ProviderPayload(
-            household_id=household.id,
             connection_id=connection.id,
             kind="transactions",
             request={},
@@ -156,7 +153,6 @@ async def test_the_expression_converts_a_sum_of_transactions(rates: None) -> Non
         ):
             session.add(
                 Transaction(
-                    household_id=household.id,
                     account_id=account.id,
                     status=TransactionStatus.BOOKED,
                     entry_reference=uuid.uuid4().hex,

@@ -9,7 +9,7 @@ export type SegmentedOption<T extends string> = {
   title?: string;
 };
 
-/** A pill of mutually exclusive buttons: Mine / Household, the theme. */
+/** A pill of mutually exclusive buttons, such as the theme. */
 export function Segmented<T extends string>({
   label,
   options,

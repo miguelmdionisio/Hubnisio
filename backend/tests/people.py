@@ -1,5 +1,6 @@
-"""A test household for the finance API tests (the `home` fixture is in conftest.py): two
-members, the seeded categories, and three accounts, one of them private to the owner."""
+"""Test users for the finance API tests (the `home` fixture is in conftest.py): two people, each
+with the seeded categories. Two accounts are joint, owned by both, and one is the first's alone,
+so every test also has another user's rows on the same transactions to leave out."""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -10,16 +11,16 @@ from decimal import Decimal
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core.auth import Principal, get_principal
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.models import Household, HouseholdMember, HouseholdRole, User
+from hubnisio.core.models import User
 from hubnisio.finance.categorize.run import run_all
-from hubnisio.finance.defaults import seed_household
+from hubnisio.finance.defaults import seed_user
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
-    AccountVisibility,
     Category,
     Connection,
     ConnectionStatus,
@@ -35,33 +36,25 @@ from hubnisio.main import app
 class Home:
     owner: Principal
     member: Principal
-    shared: uuid.UUID  # account IDs
-    savings: uuid.UUID  # shared too
+    shared: uuid.UUID  # account IDs; this one is joint
+    savings: uuid.UUID  # joint too
     private: uuid.UUID  # the owner's only
     payload_id: uuid.UUID
-    categories: dict[str, uuid.UUID]
+    categories: dict[str, uuid.UUID]  # the owner's
+    member_categories: dict[str, uuid.UUID]
 
 
 async def make_home() -> Home:
     async with get_sessionmaker()() as session, session.begin():
-        owner = User(email=f"o-{uuid.uuid4().hex[:8]}@example.com", display_name="Ana")
-        member = User(email=f"m-{uuid.uuid4().hex[:8]}@example.com", display_name="Rui")
-        household = Household(name="Casa")
-        session.add_all([owner, member, household])
-        await session.flush()
-        session.add_all(
-            [
-                HouseholdMember(
-                    household_id=household.id, user_id=owner.id, role=HouseholdRole.OWNER
-                ),
-                HouseholdMember(
-                    household_id=household.id, user_id=member.id, role=HouseholdRole.MEMBER
-                ),
-            ]
+        owner = User(
+            email=f"o-{uuid.uuid4().hex[:8]}@example.com", display_name="Ana", is_admin=True
         )
-        await seed_household(session, household.id)
+        member = User(email=f"m-{uuid.uuid4().hex[:8]}@example.com", display_name="Rui")
+        session.add_all([owner, member])
+        await session.flush()
+        for user in (owner, member):
+            await seed_user(session, user.id)
         connection = Connection(
-            household_id=household.id,
             user_id=owner.id,
             provider=ProviderName.ENABLE_BANKING,
             institution_name="BPI",
@@ -70,25 +63,23 @@ async def make_home() -> Home:
         )
         accounts = [
             Account(
-                household_id=household.id,
                 institution_name="BPI",
                 currency="EUR",
                 display_name=name,
-                visibility=visibility,
             )
-            for name, visibility in (
-                ("Conta", AccountVisibility.SHARED),
-                ("Poupança", AccountVisibility.SHARED),
-                ("Pessoal", AccountVisibility.PRIVATE),
-            )
+            for name in ("Conta", "Poupança", "Pessoal")
         ]
         session.add_all([connection, *accounts])
         await session.flush()
         session.add_all(
-            AccountOwner(account_id=account.id, user_id=owner.id) for account in accounts
+            AccountOwner(account_id=account.id, user_id=user.id)
+            for account, user in (
+                *((account, owner) for account in accounts),
+                (accounts[0], member),
+                (accounts[1], member),
+            )
         )
         payload = ProviderPayload(
-            household_id=household.id,
             connection_id=connection.id,
             kind="transactions",
             request={},
@@ -96,22 +87,26 @@ async def make_home() -> Home:
         )
         session.add(payload)
         await session.flush()
-        categories = {
-            name: id_
-            for name, id_ in await session.execute(
-                select(Category.name, Category.id).where(Category.household_id == household.id)
-            )
-        }
+        categories = await categories_of(session, owner.id)
+        member_categories = await categories_of(session, member.id)
         result = Home(
-            owner=Principal(owner.id, household.id, HouseholdRole.OWNER),
-            member=Principal(member.id, household.id, HouseholdRole.MEMBER),
+            owner=Principal(owner.id, is_admin=True),
+            member=Principal(member.id, is_admin=False),
             shared=accounts[0].id,
             savings=accounts[1].id,
             private=accounts[2].id,
             payload_id=payload.id,
             categories=categories,
+            member_categories=member_categories,
         )
     return result
+
+
+async def categories_of(session: AsyncSession, user_id: uuid.UUID) -> dict[str, uuid.UUID]:
+    rows = await session.execute(
+        select(Category.name, Category.id).where(Category.user_id == user_id)
+    )
+    return {name: id_ for name, id_ in rows}
 
 
 async def add(
@@ -131,7 +126,6 @@ async def add(
     occurred_on = on or date(2026, 10, day)
     async with get_sessionmaker()() as session, session.begin():
         transaction = Transaction(
-            household_id=home.owner.household_id,
             account_id=account or home.shared,
             status=status,
             entry_reference=uuid.uuid4().hex if status == TransactionStatus.BOOKED else None,
@@ -152,7 +146,8 @@ async def add(
 
 async def refresh(home: Home) -> None:
     async with get_sessionmaker()() as session, session.begin():
-        await run_all(session, home.owner.household_id)
+        for user in (home.owner, home.member):
+            await run_all(session, user.user_id)
 
 
 @asynccontextmanager

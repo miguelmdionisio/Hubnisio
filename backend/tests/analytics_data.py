@@ -7,8 +7,8 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from households import Home, add
-from sqlalchemy import select, update
+from people import Home, add
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from hubnisio.core.auth import Principal
@@ -17,7 +17,6 @@ from hubnisio.core.models import User
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
-    AccountVisibility,
     BalanceSnapshot,
     Budget,
     BudgetLimit,
@@ -40,10 +39,8 @@ from hubnisio.finance.models import (
     TransactionStatus,
     Transfer,
 )
-from hubnisio.finance.scoping import View
 
 SEPTEMBER, OCTOBER = date(2026, 9, 1), date(2026, 10, 1)
-VIEWS: tuple[View, ...] = ("personal", "household")
 
 
 @dataclass(frozen=True)
@@ -71,23 +68,25 @@ async def new_account(
     home: Home,
     name: str,
     owner: Principal,
-    visibility: AccountVisibility,
     *,
     hidden: bool = False,
     currency: str = "EUR",
 ) -> uuid.UUID:
     async with get_sessionmaker()() as session, session.begin():
         account = Account(
-            household_id=home.owner.household_id,
             institution_name="Revolut",
             currency=currency,
             display_name=name,
-            visibility=visibility,
-            hidden_at=datetime(2026, 10, 1, tzinfo=UTC) if hidden else None,
         )
         session.add(account)
         await session.flush()
-        session.add(AccountOwner(account_id=account.id, user_id=owner.user_id))
+        session.add(
+            AccountOwner(
+                account_id=account.id,
+                user_id=owner.user_id,
+                hidden_at=datetime(2026, 10, 1, tzinfo=UTC) if hidden else None,
+            )
+        )
     return account.id
 
 
@@ -96,18 +95,31 @@ async def save(*items: Any) -> None:
         session.add_all(items)
 
 
+async def forget(home: Home) -> None:
+    """Delete the accounts of the two people in `home`, and the test currency's rates."""
+    async with get_sessionmaker()() as session, session.begin():
+        owned = select(AccountOwner.account_id).where(
+            AccountOwner.user_id.in_([home.owner.user_id, home.member.user_id])
+        )
+        await session.execute(delete(Account).where(Account.id.in_(owned)))
+        await session.execute(delete(FxRate).where(FxRate.quote_currency == "XTQ"))
+
+
 async def populate(home: Home) -> Data:
-    household = home.owner.household_id
+    """What both people have, and what each decided about it. On the joint accounts they decided
+    different things: the owner's `savings` is a shared pot, the member's isn't."""
+    owner, member = home.owner.user_id, home.member.user_id
     food, groceries = home.categories["Food"], home.categories["Groceries"]
     rent = home.categories["Rent & mortgage"]
-    hers = await new_account(home, "Rui privado", home.member, AccountVisibility.PRIVATE)
-    theirs = await new_account(home, "Rui", home.member, AccountVisibility.SHARED)
-    hidden = await new_account(home, "Antiga", home.owner, AccountVisibility.SHARED, hidden=True)
-    merchant = Counterparty(household_id=household, name="Pingo")
+    hers = await new_account(home, "Rui privado", home.member)
+    theirs = await new_account(home, "Rui", home.member)
+    hidden = await new_account(home, "Antiga", home.owner, hidden=True)
+    merchant = Counterparty(user_id=owner, name="Pingo")
+    her_merchant = Counterparty(user_id=member, name="Pingo")
     async with get_sessionmaker()() as session, session.begin():
         await session.execute(
-            update(Account)
-            .where(Account.id == home.savings)
+            update(AccountOwner)
+            .where(AccountOwner.account_id == home.savings, AccountOwner.user_id == owner)
             .values(is_pot=True, pot_category_id=rent)
         )
         # fx_rates is global: a test-only currency, its rate the same in every test.
@@ -116,14 +128,11 @@ async def populate(home: Home) -> Data:
             .values(quote_currency="XTQ", on=OCTOBER, rate=Decimal(4), source=FxSource.ECB)
             .on_conflict_do_nothing(index_elements=["quote_currency", "on"])
         )
-        session.add(merchant)
+        session.add_all([merchant, her_merchant])
     # The bank connections the accounts come through: the owner's BPI one, and the member's.
     async with get_sessionmaker()() as session, session.begin():
-        bpi = await session.scalar(
-            select(Connection.id).where(Connection.household_id == household)
-        )
+        bpi = await session.scalar(select(Connection.id).where(Connection.user_id == owner))
         revolut = Connection(
-            household_id=household,
             user_id=home.member.user_id,
             provider=ProviderName.ENABLE_BANKING,
             institution_name="Revolut",
@@ -145,7 +154,7 @@ async def populate(home: Home) -> Data:
             )
         )
 
-    # The owner's shared account.
+    # The joint account.
     weekly = await add(home, "-50.00", 3, description="PINGO DOCE")
     rent_paid = await add(home, "-1200.00", 1)
     rent_back = await add(home, "600.00", 2)  # a repayment: lowers Rent
@@ -167,7 +176,7 @@ async def populate(home: Home) -> Data:
     on_private = await add(home, "100.00", 15, account=home.private)
     their_out = await add(home, "-200.00", 5, account=theirs)
     their_in = await add(home, "200.00", 5, account=home.savings)
-    # The pot's own spending, the private accounts, the member's shared one, a hidden one.
+    # The pot's own spending, the private accounts, the member's other one, a hidden one.
     pot_spends = await add(home, "-120.00", 14, account=home.savings)
     private_groceries = await add(home, "-75.00", 16, account=home.private)
     private_big = await add(home, "-999.00", 17, account=home.private)
@@ -177,23 +186,31 @@ async def populate(home: Home) -> Data:
     await add(home, "-10.00", 0, on=date(2026, 9, 3), account=hidden)
 
     def categorized(
-        transaction: uuid.UUID, category: uuid.UUID, source: Source = Source.MANUAL
+        transaction: uuid.UUID,
+        category: uuid.UUID,
+        source: Source = Source.MANUAL,
+        *,
+        by: uuid.UUID = owner,
     ) -> CategoryAssignment:
         return CategoryAssignment(
-            household_id=household, transaction_id=transaction, category_id=category, source=source
+            user_id=by, transaction_id=transaction, category_id=category, source=source
         )
 
-    def annotated(transaction: uuid.UUID, **fields: Any) -> TransactionAnnotation:
-        return TransactionAnnotation(household_id=household, transaction_id=transaction, **fields)
+    def annotated(
+        transaction: uuid.UUID, *, by: uuid.UUID = owner, **fields: Any
+    ) -> TransactionAnnotation:
+        return TransactionAnnotation(user_id=by, transaction_id=transaction, **fields)
 
-    def override(transaction: uuid.UUID, kind: TransactionKind) -> TransactionAnnotation:
-        return annotated(transaction, kind_override=kind, kind_source=Source.MANUAL)
+    def override(
+        transaction: uuid.UUID, kind: TransactionKind, *, by: uuid.UUID = owner
+    ) -> TransactionAnnotation:
+        return annotated(transaction, by=by, kind_override=kind, kind_source=Source.MANUAL)
 
-    def paired(outgoing: uuid.UUID, incoming: uuid.UUID) -> Transfer:
-        return Transfer(
-            household_id=household, outgoing_id=outgoing, incoming_id=incoming, source=Source.AUTO
-        )
+    def paired(outgoing: uuid.UUID, incoming: uuid.UUID, *, by: uuid.UUID = owner) -> Transfer:
+        return Transfer(user_id=by, outgoing_id=outgoing, incoming_id=incoming, source=Source.AUTO)
 
+    her_groceries = home.member_categories["Groceries"]
+    her_pharmacy = home.member_categories["Pharmacy"]
     await save(
         categorized(weekly, groceries),
         categorized(rent_paid, rent, Source.RULE),
@@ -203,24 +220,29 @@ async def populate(home: Home) -> Data:
         categorized(september, groceries),
         categorized(pot_spends, groceries),
         categorized(private_groceries, groceries),
-        categorized(their_groceries, groceries),
-        categorized(to_pot, groceries),  # ignored in Mine: the pot's category wins
+        categorized(their_groceries, her_groceries, by=member),
+        categorized(to_pot, groceries),  # ignored: the pot's category wins
         annotated(weekly, counterparty_id=merchant.id, tags=["food"], note="weekly shop"),
         override(overridden, TransactionKind.INCOME),
         override(overridden_category, TransactionKind.INCOME),
         override(lone_transfer, TransactionKind.TRANSFER),
         annotated(private_groceries, counterparty_id=merchant.id),
-        annotated(hers_one, counterparty_id=merchant.id),
-        annotated(hers_two, counterparty_id=merchant.id),
+        annotated(hers_one, by=member, counterparty_id=her_merchant.id),
+        annotated(hers_two, by=member, counterparty_id=her_merchant.id),
+        # What the member decided about the same joint transactions.
+        categorized(weekly, her_pharmacy, by=member),
+        annotated(weekly, by=member, counterparty_id=her_merchant.id, tags=["hers"], note="hers"),
+        categorized(pot_spends, her_groceries, by=member),
+        override(rent_paid, TransactionKind.TRANSFER, by=member),
+        paired(to_pot, into_pot, by=member),
         paired(to_pot, into_pot),
         paired(from_pot, back),
         paired(to_private, on_private),
-        paired(their_out, their_in),
+        paired(their_out, their_in, by=member),
     )
     await save(
         *(
             BalanceSnapshot(
-                household_id=household,
                 account_id=account,
                 balance_type=balance_type,
                 amount=Decimal(amount),
@@ -242,7 +264,7 @@ async def populate(home: Home) -> Data:
         ),
         *(
             RecurringSeries(
-                household_id=household,
+                user_id=by,
                 account_id=account,
                 match_key=name.lower(),
                 name=name,
@@ -257,23 +279,28 @@ async def populate(home: Home) -> Data:
                 status=RecurringStatus.ACTIVE,
                 review=review,
             )
-            for account, name, review in (
-                (home.shared, "Netflix", Review.CONFIRMED),
-                (home.private, "Gym", Review.SUGGESTED),
-                (hers, "Spotify", Review.CONFIRMED),
-                (home.shared, "Jornal", Review.DISMISSED),
+            for by, account, name, review in (
+                (owner, home.shared, "Netflix", Review.CONFIRMED),
+                (owner, home.private, "Gym", Review.SUGGESTED),
+                (member, hers, "Spotify", Review.CONFIRMED),
+                (owner, home.shared, "Jornal", Review.DISMISSED),
+                (member, home.shared, "Netflix", Review.SUGGESTED),
             )
         ),
     )
     # The overall budget, a group's and a sub-limit inside it, changed from October on.
-    overall = Budget(household_id=household, category_id=None, rollover=True)
-    group = Budget(household_id=household, category_id=food, overspend=Overspend.CARRY)
-    sub = Budget(household_id=household, category_id=groceries, rollover=True)
-    await save(overall, group, sub)
+    overall = Budget(user_id=owner, category_id=None, rollover=True)
+    group = Budget(user_id=owner, category_id=food, overspend=Overspend.CARRY)
+    sub = Budget(user_id=owner, category_id=groceries, rollover=True)
+    her_overall = Budget(user_id=member, category_id=None)
+    her_group = Budget(user_id=member, category_id=home.member_categories["Food"])
+    await save(overall, group, sub, her_overall, her_group)
     await save(
         BudgetLimit(budget_id=overall.id, starts_on=SEPTEMBER, amount=Decimal(1000)),
         BudgetLimit(budget_id=group.id, starts_on=SEPTEMBER, amount=Decimal(200)),
         BudgetLimit(budget_id=group.id, starts_on=OCTOBER, amount=Decimal(150)),
+        BudgetLimit(budget_id=her_overall.id, starts_on=SEPTEMBER, amount=Decimal(777)),
+        BudgetLimit(budget_id=her_group.id, starts_on=SEPTEMBER, amount=Decimal(70)),
         BudgetLimit(budget_id=sub.id, starts_on=SEPTEMBER, amount=Decimal(100)),
     )
     return Data(

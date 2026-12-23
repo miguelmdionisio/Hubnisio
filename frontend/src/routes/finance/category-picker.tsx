@@ -16,7 +16,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 
-/** The household's categories, cached: they change rarely. */
+/** The user's categories, cached: they change rarely. */
 export function useCategories() {
   return useQuery({ ...listCategoriesOptions(), staleTime: 5 * 60_000 });
 }

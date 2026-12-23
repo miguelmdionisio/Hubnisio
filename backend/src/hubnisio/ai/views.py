@@ -30,7 +30,6 @@ from hubnisio.finance.insights.returns import ReturnsInputs, add_movement
 from hubnisio.finance.insights.spending import CategoryInfo, MonthlySums, add_months, month_start
 from hubnisio.finance.models import CategoryKind, Overspend, TransactionKind
 from hubnisio.finance.prices.table import MAX_PRICE_AGE_DAYS, InstrumentInfo, PriceTable
-from hubnisio.finance.scoping import View
 from hubnisio.health.insights.body import AgeReading, WeighIn
 from hubnisio.health.insights.performance import ActivityFacts, ClimbFacts
 from hubnisio.health.insights.recovery import DayFacts
@@ -42,12 +41,12 @@ from hubnisio.health.sync import today_in
 Connection = AsyncConnection[tuple[Any, ...]]
 
 
-async def monthly_sums(connection: Connection, view: View, first: date, last: date) -> MonthlySums:
+async def monthly_sums(connection: Connection, first: date, last: date) -> MonthlySums:
     """What `monthly_sums` gives for the months from `first`'s to `last`'s."""
     cursor = await connection.execute(
         "SELECT month, category_id, kind, eur, unconverted FROM analytics.monthly_category_spend"
-        " WHERE view = %s AND month BETWEEN %s AND %s",
-        [view, month_start(first), month_start(last)],
+        " WHERE month BETWEEN %s AND %s",
+        [month_start(first), month_start(last)],
     )
     sums = MonthlySums()
     for month, category_id, kind, eur, unconverted in await cursor.fetchall():
@@ -56,7 +55,7 @@ async def monthly_sums(connection: Connection, view: View, first: date, last: da
 
 
 async def categories(connection: Connection) -> dict[uuid.UUID, CategoryInfo]:
-    """What `household_categories` gives: archived categories too."""
+    """What `user_categories` gives: archived categories too."""
     cursor = await connection.execute(
         "SELECT id, name, kind, parent_id, position FROM analytics.categories"
     )
@@ -85,7 +84,7 @@ async def budget_specs(connection: Connection) -> list[BudgetSpec]:
 
 async def balance_inputs(connection: Connection) -> NetWorthInputs:
     """What `load_inputs` gives, for every account that isn't hidden; `only` with
-    `net_worth_accounts` narrows it to a view's net worth."""
+    `net_worth_accounts` narrows it to net worth."""
     cursor = await connection.execute(
         "SELECT a.id, a.name, a.currency, a.is_investment, b.booked_balance, b.booked_currency,"
         " coalesce(b.reference_date, b.fetched_at::date)"
@@ -253,13 +252,10 @@ async def returns_inputs(
     return list(found.values())
 
 
-async def net_worth_accounts(connection: Connection, view: View) -> set[uuid.UUID]:
-    """The accounts net worth counts in `view`, as `listed_counted_account_ids` and
-    `include_in_net_worth` give them."""
+async def net_worth_accounts(connection: Connection) -> set[uuid.UUID]:
+    """The accounts net worth counts, as `net_worth_account_ids` gives them."""
     cursor = await connection.execute(
-        "SELECT id FROM analytics.accounts WHERE NOT hidden AND include_in_net_worth"
-        " AND (%s = 'household' OR (is_owner AND NOT is_pot))",
-        [view],
+        "SELECT id FROM analytics.accounts WHERE NOT hidden AND include_in_net_worth AND NOT is_pot"
     )
     return {id_ for (id_,) in await cursor.fetchall()}
 

@@ -26,14 +26,13 @@ from hubnisio.finance.insights.spending import (
     MonthlySums,
     add_months,
     cents,
-    household_categories,
     month_start,
     monthly_sums,
     spent,
     total_spending,
+    user_categories,
 )
 from hubnisio.finance.models import Budget, BudgetLimit, CategoryKind, Overspend, TransactionKind
-from hubnisio.finance.scoping import View
 
 
 @dataclass(frozen=True)
@@ -78,7 +77,7 @@ def budget_months(
 
 @dataclass(frozen=True)
 class BudgetSpec:
-    """A budget as stored; `category_id` is None for the household's overall budget."""
+    """A budget as stored; `category_id` is None for the user's overall budget."""
 
     category_id: uuid.UUID | None
     rollover: bool
@@ -87,14 +86,14 @@ class BudgetSpec:
 
 
 async def budgets_for_month(
-    session: AsyncSession, principal: Principal, month: date, *, view: View
+    session: AsyncSession, principal: Principal, month: date
 ) -> schemas.BudgetsOut:
     month = month_start(month)
-    categories = await household_categories(session, principal)
+    categories = await user_categories(session, principal)
     budgets = [
         budget
         for budget in await session.scalars(
-            select(Budget).where(Budget.household_id == principal.household_id)
+            select(Budget).where(Budget.user_id == principal.user_id)
         )
         if budget.category_id is None or budget.category_id in categories
     ]
@@ -105,7 +104,7 @@ async def budgets_for_month(
         BudgetSpec(budget.category_id, budget.rollover, budget.overspend, limits[budget.id])
         for budget in budgets
     ]
-    sums = await monthly_sums(session, principal, first_month(specs, month), month, view=view)
+    sums = await monthly_sums(session, principal, first_month(specs, month), month)
     return compute_budgets(month, specs, categories, sums)
 
 

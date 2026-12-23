@@ -1,5 +1,5 @@
-"""Shared pots and the two views (ADR-0005): in Mine, money moved into a pot is spending in its
-category, and the pot's own spending and balance are left out."""
+"""Shared pots (ADR-0011): money moved into a pot is spending in its category, and the pot's own
+spending and balance are left out of the totals."""
 
 import uuid
 from decimal import Decimal
@@ -7,22 +7,20 @@ from typing import Any
 
 import httpx
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.finance.models import Account, AccountOwner, AccountVisibility, BalanceSnapshot
+from hubnisio.finance.models import Account, AccountOwner, BalanceSnapshot
 
 pytestmark = pytest.mark.anyio
 
 OCTOBER = {"months": 1, "until": "2026-10-01"}
-HOUSEHOLD = {"view": "household"}
 
 
 async def snapshot(home: Home, account: uuid.UUID, amount: str) -> None:
     async with get_sessionmaker()() as session, session.begin():
         session.add(
             BalanceSnapshot(
-                household_id=home.owner.household_id,
                 account_id=account,
                 balance_type="ITAV",
                 amount=Decimal(amount),
@@ -59,7 +57,7 @@ def flow_of(cash_flow: dict[str, Any]) -> tuple[str, str]:
     return month["income"], month["spending"]
 
 
-async def test_the_example_in_both_views(home: Home) -> None:
+async def test_the_example(home: Home) -> None:
     """1,000 on a personal account, 300 moved into the pot, and the pot spends 120."""
     rent = home.categories["Rent & mortgage"]
     await add(home, "-300.00", 12)  # Conta -> the pot, paired by matching
@@ -76,7 +74,7 @@ async def test_the_example_in_both_views(home: Home) -> None:
         pot = await make_pot(client, home.savings, rent)
         assert (pot["is_pot"], pot["pot_category_id"]) == (True, str(rent))
 
-        # Mine, the default: the move into the pot is spending; the pot's own isn't.
+        # The move into the pot is spending; the pot's own isn't.
         assert spent_in(await get(client, "insights/spending", **OCTOBER)) == {
             "uncategorized": "0.00",
             "Rent & mortgage": "300.00",
@@ -86,12 +84,11 @@ async def test_the_example_in_both_views(home: Home) -> None:
         assert worth["total"] == "700.00"
         assert sorted(a["name"] for a in worth["accounts"]) == ["Conta", "Pessoal"]
 
-        # Household: everything in full, the moves are transfers.
-        spending = await get(client, "insights/spending", **OCTOBER, **HOUSEHOLD)
-        assert spent_in(spending) == {"uncategorized": "120.00"}
-        cash_flow = await get(client, "insights/cash-flow", **OCTOBER, **HOUSEHOLD)
-        assert flow_of(cash_flow) == ("0.00", "120.00")
-        assert (await get(client, "insights/net-worth", **HOUSEHOLD))["total"] == "880.00"
+        # Asked for by itself, the pot shows its own spending; the move into it is a transfer.
+        month = await get(
+            client, "insights/spending/month", month="2026-10-01", account_id=home.savings
+        )
+        assert month["total"] == "120.00"
 
         # The pot's real balance still shows on the accounts list.
         accounts = {a["name"]: a for a in await get(client, "accounts")}
@@ -111,19 +108,15 @@ async def test_money_back_from_the_pot_lowers_its_category(home: Home) -> None:
         spending = await get(client, "insights/spending", **OCTOBER)
         assert spent_in(spending) == {"uncategorized": "0.00", "Rent & mortgage": "250.00"}
         assert flow_of(await get(client, "insights/cash-flow", **OCTOBER)) == ("0.00", "250.00")
-        household = await get(client, "insights/cash-flow", **OCTOBER, **HOUSEHOLD)
-        assert flow_of(household) == ("0.00", "0.00")
 
 
-async def test_another_members_deposit_never_shows_in_mine(home: Home) -> None:
+async def test_the_other_owners_deposit_never_shows(home: Home) -> None:
     rent = home.categories["Rent & mortgage"]
     async with get_sessionmaker()() as session, session.begin():
         theirs = Account(
-            household_id=home.owner.household_id,
             institution_name="Revolut",
             currency="EUR",
             display_name="Rui",
-            visibility=AccountVisibility.SHARED,
         )
         session.add(theirs)
         await session.flush()
@@ -139,18 +132,18 @@ async def test_another_members_deposit_never_shows_in_mine(home: Home) -> None:
             "uncategorized": "0.00"
         }
         assert flow_of(await get(client, "insights/cash-flow", **OCTOBER)) == ("0.00", "0.00")
-        household = await get(client, "insights/cash-flow", **OCTOBER, **HOUSEHOLD)
-        assert flow_of(household) == ("80.00", "0.00")
 
-    # For the member, it's their own contribution.
+    # For the member, it's their own contribution, once the account is a pot for them too.
     async with api(home.member) as client:
+        assert (await get(client, "accounts"))[0]["is_pot"] is False
+        await make_pot(client, home.savings, home.member_categories["Rent & mortgage"])
         assert spent_in(await get(client, "insights/spending", **OCTOBER)) == {
             "uncategorized": "0.00",
             "Rent & mortgage": "200.00",
         }
 
 
-async def test_budgets_follow_the_view(home: Home) -> None:
+async def test_budgets_count_what_went_into_the_pot(home: Home) -> None:
     rent = home.categories["Rent & mortgage"]
     await add(home, "-300.00", 12)
     await add(home, "300.00", 12, account=home.savings)
@@ -176,11 +169,6 @@ async def test_budgets_follow_the_view(home: Home) -> None:
         assert mine["overall"]["spent"] == "300.00"
         assert mine["uncategorized"] == "0.00"
 
-        household = await get(client, "budgets", month="2026-10-01", **HOUSEHOLD)
-        assert household["budgets"][0]["spent"] == "0.00"
-        assert household["overall"]["spent"] == "120.00"
-        assert household["uncategorized"] == "120.00"
-
 
 async def test_a_contribution_without_a_category_is_uncategorized(home: Home) -> None:
     await add(home, "-300.00", 12)
@@ -204,7 +192,9 @@ async def test_a_contribution_without_a_category_is_uncategorized(home: Home) ->
 
 async def test_only_an_owner_sets_a_pot_and_its_category_is_for_spending(home: Home) -> None:
     async with api(home.member) as client:
-        response = await client.patch(f"/api/finance/accounts/{home.shared}", json={"is_pot": True})
+        response = await client.patch(
+            f"/api/finance/accounts/{home.private}", json={"is_pot": True}
+        )
         assert response.status_code == 404
 
     async with api(home.owner) as client:

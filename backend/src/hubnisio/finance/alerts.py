@@ -11,7 +11,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hubnisio.core.auth import Principal, household_principals
+from hubnisio.core.auth import Principal, all_principals
 from hubnisio.core.models import AlertKind
 from hubnisio.core.push import Alert
 from hubnisio.finance.budgets import budgets_for_month
@@ -55,9 +55,9 @@ async def bill_alerts(session: AsyncSession, principal: Principal, today: date) 
 
 
 async def budget_alerts(session: AsyncSession, principal: Principal, today: date) -> list[Alert]:
-    """A budget (or the one on all spending) over its limit this month, in the member's own
-    view. Once per budget per month; the amounts stay in the app."""
-    budgets = await budgets_for_month(session, principal, today, view="personal")
+    """A budget (or the one on all spending) over its limit this month. Once per budget
+    per month; the amounts stay in the app."""
+    budgets = await budgets_for_month(session, principal, today)
     month = budgets.month.isoformat()[:7]
     over: list[tuple[str, str]] = []
     if budgets.overall is not None and budgets.overall.remaining < 0:
@@ -139,7 +139,7 @@ async def connection_alerts(
 async def finance_alerts(session: AsyncSession, now: datetime, today: date) -> list[Alert]:
     """Every member's finance alerts, as of `now` (and `today`, in the alerts' time zone)."""
     alerts: list[Alert] = []
-    for principal in await household_principals(session):
+    for principal in await all_principals(session):
         alerts += await bill_alerts(session, principal, today)
         alerts += await budget_alerts(session, principal, today)
         alerts += await connection_alerts(session, principal.user_id, now)

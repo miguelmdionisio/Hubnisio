@@ -22,7 +22,6 @@ from hubnisio.core.models import (
     AuditEvent,
     AuthChallenge,
     EnrolmentLink,
-    HouseholdRole,
     LoginSession,
     Passkey,
     PushSubscription,
@@ -72,7 +71,7 @@ async def browser(origin: str | None = ORIGIN) -> AsyncIterator[httpx.AsyncClien
 
 async def member() -> str:
     email = f"p-{uuid.uuid4().hex[:8]}@example.com"
-    assert await bootstrap(email, "Pat", "Home") == 0
+    assert await bootstrap(email, "Pat") == 0
     return email
 
 
@@ -444,7 +443,7 @@ async def test_development_user_works_without_a_session(
     get_settings.cache_clear()
     async with get_sessionmaker()() as session:
         principal = await get_principal(session, None)
-    assert principal.role is HouseholdRole.OWNER
+    assert principal.is_admin
     async with browser(origin=None) as client:
         assert (await client.get("/api/auth/me")).json()["signed_in"] is False
     get_settings.cache_clear()

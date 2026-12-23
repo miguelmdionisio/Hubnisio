@@ -31,7 +31,7 @@ First time only:
    ```bash
    docker compose up --build
    ```
-6. In another terminal, create your user and household. In development the API acts as this user when nobody is signed in.
+6. In another terminal, create your user, the hub's administrator. In development the API acts as this user when nobody is signed in.
    ```bash
    docker compose run --rm api python -m hubnisio.cli bootstrap --email you@example.com --name "Your Name"
    ```
@@ -176,7 +176,7 @@ Link banks on the PC: Enable Banking redirects back to `localhost`. `tailscale s
 
 ## Using the hub from Claude
 
-Claude Code and Claude Desktop can read your data through the hub's MCP server ([ADR-0006](docs/adr/0006-ai-access.md)). It runs in the api container and connects as your own Postgres login, which can only read the `analytics` views and suggest categories. So it sees what you see in the app (your view by default, or the household's), and the only thing it can change is a category suggestion. Every tool call is recorded in `core.ai_calls`, without the data it returned.
+Claude Code and Claude Desktop can read your data through the hub's MCP server ([ADR-0006](docs/adr/0006-ai-access.md)). It runs in the api container and connects as your own Postgres login, which can only read the `analytics` views and suggest categories. So it sees what you see in the app, and the only thing it can change is a category suggestion. Every tool call is recorded in `core.ai_calls`, without the data it returned.
 
 1. Turn it on: set `HUBNISIO_AI_ENABLED=true` in `.env`, then rebuild and recreate the containers. The stack must be running whenever Claude uses the server.
    ```bash

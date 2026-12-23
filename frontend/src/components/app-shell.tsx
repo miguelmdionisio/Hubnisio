@@ -9,14 +9,12 @@ import { useHubUnreachable } from '@/lib/reachability';
 import { ThemeProvider } from '@/lib/theme';
 import { slideFor } from '@/lib/transitions';
 import { cn } from '@/lib/utils';
-import { useView, VIEW_LABELS, VIEW_NOTES, type View, ViewProvider } from '@/lib/view';
 import { DOMAINS, type Domain, domainForPath, FINANCE, HEALTH, navItems } from './domains';
 import { EdgeSwipeBack } from './edge-swipe-back';
 import { HealthFreshness } from './health-freshness';
 import { PullToRefresh } from './pull-to-refresh';
 import { ReauthDialog } from './reauth-dialog';
 import { SearchProvider, useOpenSearch } from './search';
-import { Segmented } from './segmented';
 import { SyncFreshness } from './sync-freshness';
 import { ThemeSwitch } from './theme-switch';
 
@@ -35,11 +33,9 @@ export function AppShell() {
   }
   return (
     <ThemeProvider>
-      <ViewProvider>
-        <SearchProvider>
-          <Shell />
-        </SearchProvider>
-      </ViewProvider>
+      <SearchProvider>
+        <Shell />
+      </SearchProvider>
     </ThemeProvider>
   );
 }
@@ -284,23 +280,6 @@ function TabBar({ domain }: { domain: Domain }) {
   );
 }
 
-/** Mine or Household: which accounts the page's sums count. */
-function ViewSwitch() {
-  const { view, setView } = useView();
-  return (
-    <Segmented
-      label="View"
-      value={view}
-      onChange={setView}
-      options={(['personal', 'household'] satisfies View[]).map((option) => ({
-        value: option,
-        label: VIEW_LABELS[option],
-        title: VIEW_NOTES[option],
-      }))}
-    />
-  );
-}
-
 /** Search on the phone, where there's no Ctrl K: last in the header's top row, before any actions. */
 function PhoneSearch() {
   const openSearch = useOpenSearch();
@@ -317,20 +296,17 @@ function PhoneSearch() {
 }
 
 /**
- * Every page's header: its title, how fresh the data is, and on pages that sum money
- * (`showsView`) the Mine / Household switch, then the page's own actions. `leading` comes
- * before the title: a drill-down's back button and chip.
+ * Every page's header: its title, how fresh the data is, then the page's own actions.
+ * `leading` comes before the title: a drill-down's back button and chip.
  */
 export function PageHeader({
   title,
   leading,
   actions,
-  showsView,
 }: {
   title: string;
   leading?: ReactNode; // before the title: a back button, a chip
   actions?: ReactNode;
-  showsView?: boolean;
 }) {
   const domain = useCurrentDomain();
   return (
@@ -344,7 +320,6 @@ export function PageHeader({
       {domain === FINANCE && <SyncFreshness className="hidden md:flex" />}
       {/* Health's at every width: one watch, and the phone is where Today is read. */}
       {domain === HEALTH && <HealthFreshness />}
-      {showsView && <ViewSwitch />}
       <PhoneSearch />
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>

@@ -15,7 +15,6 @@ import { type CategoryStyle, Chip, useCategoryStyles } from '@/components/catego
 import { formatMoney, formatWholeMoney } from '@/lib/format';
 import { currentMonth, monthStart } from '@/lib/months';
 import { cn } from '@/lib/utils';
-import { useView } from '@/lib/view';
 import { QueryView } from '@/routes/overview/panel';
 import { TransactionDays } from '../transaction-rows';
 import { DayBars, RunningTotal } from './charts';
@@ -77,8 +76,7 @@ function findBudget(budgets: BudgetOut[], id: string): BudgetOut | undefined {
 
 /** The category's budget this month, with where the month's pace should be. */
 function CategoryBudget({ id, month, style }: { id: string; month: string; style: CategoryStyle }) {
-  const { view } = useView();
-  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(month), view } }));
+  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(month) } }));
   const budget = budgets.data ? findBudget(budgets.data.budgets, id) : undefined;
   if (!budget) return null;
   const spent = Number(budget.spent);
@@ -212,7 +210,6 @@ export function CategorySpendingPage() {
       <PageHeader
         title={style.name}
         leading={<Leading search={search} chip={<Chip style={style} size="sm" />} />}
-        showsView
       />
       <SpendingControls
         search={search}
@@ -264,7 +261,6 @@ export function MerchantSpendingPage() {
       <PageHeader
         title={name}
         leading={<Leading search={search} chip={<Chip style={style} letter={name} size="sm" />} />}
-        showsView
       />
       <SpendingControls
         search={search}

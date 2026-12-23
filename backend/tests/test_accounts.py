@@ -7,12 +7,18 @@ from typing import Any
 
 import httpx
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 from sqlalchemy import func, select
 
 from hubnisio.core.db import get_sessionmaker
 from hubnisio.finance.insights.spending import add_months
-from hubnisio.finance.models import BalanceSnapshot, Transaction, Transfer
+from hubnisio.finance.models import (
+    Account,
+    BalanceSnapshot,
+    Transaction,
+    TransactionAnnotation,
+    Transfer,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -30,7 +36,6 @@ async def snapshot(home: Home, account: uuid.UUID, amount: str) -> None:
     async with get_sessionmaker()() as session, session.begin():
         session.add(
             BalanceSnapshot(
-                household_id=home.owner.household_id,
                 account_id=account,
                 balance_type="ITAV",
                 amount=Decimal(amount),
@@ -92,11 +97,17 @@ async def test_a_hidden_account_leaves_lists_and_net_worth_but_its_history_count
         assert await names(client) == ["Conta", "Pessoal", "Poupança"]
 
 
-async def test_deleting_an_account_keeps_its_transfers_as_transfers(home: Home) -> None:
-    kept_out = await add(home, "-300.00", 12)  # pairs with the savings account below
-    await add(home, "300.00", 12, account=home.savings)
+@pytest.mark.parametrize("joint", [False, True])
+async def test_deleting_an_account_keeps_its_transfers_as_transfers(
+    home: Home, joint: bool
+) -> None:
+    """Alike for an account of one's own and a joint one, except that the joint one stays whole
+    for its other owner."""
+    gone = home.savings if joint else home.private
+    kept_out = await add(home, "-300.00", 12)  # pairs with the deleted account below
+    await add(home, "300.00", 12, account=gone)
     kept_in = await add(home, "50.00", 0, on=date(2026, 9, 20))
-    await add(home, "-50.00", 0, on=date(2026, 9, 20), account=home.savings)
+    await add(home, "-50.00", 0, on=date(2026, 9, 20), account=gone)
     await add(home, "-20.00", 5)  # spending on the account that stays
     await refresh(home)
 
@@ -104,7 +115,7 @@ async def test_deleting_an_account_keeps_its_transfers_as_transfers(home: Home) 
         flow = (await client.get("/api/finance/insights/cash-flow", params=OCTOBER)).json()
         spending = (await client.get("/api/finance/insights/spending", params=OCTOBER)).json()
 
-        blocked = await client.delete(f"/api/finance/accounts/{home.savings}")
+        blocked = await client.delete(f"/api/finance/accounts/{gone}")
         assert blocked.status_code == 409
         assert blocked.json() == {
             "detail": "This account has transactions. Confirm to delete them with it.",
@@ -112,11 +123,11 @@ async def test_deleting_an_account_keeps_its_transfers_as_transfers(home: Home) 
             "transfer_count": 2,
         }
 
-        deleted = await client.delete(
-            f"/api/finance/accounts/{home.savings}", params={"confirm": True}
-        )
+        deleted = await client.delete(f"/api/finance/accounts/{gone}", params={"confirm": True})
         assert deleted.status_code == 204, deleted.text
-        assert await names(client, include_hidden=True) == ["Conta", "Pessoal"]
+        assert await names(client, include_hidden=True) == (
+            ["Conta", "Pessoal"] if joint else ["Conta", "Poupança"]
+        )
 
         # Spending and income are unchanged: the kept sides are transfers on their own.
         assert (await client.get("/api/finance/insights/cash-flow", params=OCTOBER)).json() == flow
@@ -132,14 +143,12 @@ async def test_deleting_an_account_keeps_its_transfers_as_transfers(home: Home) 
 
     async with get_sessionmaker()() as session:
         left = await session.scalar(
-            select(func.count())
-            .select_from(Transaction)
-            .where(Transaction.account_id == home.savings)
+            select(func.count()).select_from(Transaction).where(Transaction.account_id == gone)
         )
-        pairs = await session.scalar(
-            select(func.count()).select_from(Transfer).where(Transfer.outgoing_id == kept_out)
+        pairs = list(
+            await session.scalars(select(Transfer.user_id).where(Transfer.outgoing_id == kept_out))
         )
-    assert (left, pairs) == (0, 0)
+    assert (left, pairs) == ((2, [home.member.user_id]) if joint else (0, []))
 
     # The rules engine leaves the kept kind alone; unmarking it by hand still works.
     await refresh(home)
@@ -159,15 +168,50 @@ async def test_an_empty_account_deletes_without_confirmation(home: Home) -> None
 async def test_only_an_owner_hides_or_deletes(home: Home) -> None:
     await add(home, "-10.00", 3)
     async with api(home.member) as client:
-        # The member sees the shared account but doesn't own it; the private one is unknown.
-        assert await names(client) == ["Conta", "Poupança"]
-        for account in (home.shared, home.private):
-            hide = await client.patch(f"/api/finance/accounts/{account}", json={"hidden": True})
-            delete = await client.delete(
-                f"/api/finance/accounts/{account}", params={"confirm": True}
+        # The owner's own account is unknown to the member.
+        url = f"/api/finance/accounts/{home.private}"
+        hide = await client.patch(url, json={"hidden": True})
+        delete = await client.delete(url, params={"confirm": True})
+        assert (hide.status_code, delete.status_code) == (404, 404)
+
+        # On a joint one, hiding it is each owner's own choice.
+        hide = await client.patch(f"/api/finance/accounts/{home.shared}", json={"hidden": True})
+        assert hide.status_code == 200, hide.text
+        assert await names(client) == ["Poupança"]
+    async with api(home.owner) as client:
+        assert await names(client) == ["Conta", "Pessoal", "Poupança"]
+
+
+async def test_leaving_a_joint_account_takes_only_ones_own_decisions(home: Home) -> None:
+    """The last to leave deletes it."""
+    spent = await add(home, "-10.00", 3, counterparty="Padaria")
+    await refresh(home)
+    for user in (home.owner, home.member):
+        async with api(user) as client:
+            body = {"note": user.user_id.hex}
+            edited = await client.patch(f"/api/finance/transactions/{spent}", json=body)
+            assert edited.status_code == 200, edited.text
+
+    url = f"/api/finance/accounts/{home.shared}"
+    async with api(home.member) as client:
+        assert (await client.delete(url, params={"confirm": True})).status_code == 204
+        assert (await client.get("/api/finance/transactions")).json()["items"] == []
+        assert (await client.delete(url, params={"confirm": True})).status_code == 404
+    async with api(home.owner) as client:
+        [item] = (await client.get("/api/finance/transactions")).json()["items"]
+        assert (item["id"], item["note"]) == (str(spent), home.owner.user_id.hex)
+        async with get_sessionmaker()() as session:
+            notes = list(
+                await session.scalars(
+                    select(TransactionAnnotation.user_id).where(
+                        TransactionAnnotation.transaction_id == spent
+                    )
+                )
             )
-            assert (hide.status_code, delete.status_code) == (404, 404)
-        assert await names(client) == ["Conta", "Poupança"]
+        assert notes == [home.owner.user_id]
+        assert (await client.delete(url, params={"confirm": True})).status_code == 204
+    async with get_sessionmaker()() as session:
+        assert await session.get(Account, home.shared) is None
 
 
 async def test_the_list_keeps_its_order_when_an_account_changes(home: Home) -> None:

@@ -19,7 +19,6 @@ import { errorMessage } from '@/lib/errors';
 import { formatMoney, formatMonthName, formatWholeMoney, parseDate } from '@/lib/format';
 import { currentMonth, monthStart } from '@/lib/months';
 import { cn } from '@/lib/utils';
-import { useView } from '@/lib/view';
 import { DayBars } from './finance/spending/charts';
 import { netWorthChange } from './overview/chart-data';
 import { QueryView } from './overview/panel';
@@ -33,16 +32,15 @@ const REVIEW_LIMIT = 200;
 
 /** The glance: four figures that open their pages, budgets, what's coming up, spent per day. */
 export function HomePage() {
-  const { view } = useView();
   const month = currentMonth();
-  const spending = useQuery(getSpendingMonthOptions({ query: { month: monthStart(month), view } }));
-  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(month), view } }));
+  const spending = useQuery(getSpendingMonthOptions({ query: { month: monthStart(month) } }));
+  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(month) } }));
   const upcoming = useQuery(listUpcomingPaymentsOptions({ query: { days: COMING_UP_DAYS } }));
-  const netWorth = useQuery(getNetWorthOptions({ query: { view } }));
+  const netWorth = useQuery(getNetWorthOptions());
   const payments = upcoming.data?.filter((payment) => payment.kind === 'expense');
   return (
     <>
-      <PageHeader title="Overview" showsView actions={<ToReview />} />
+      <PageHeader title="Overview" actions={<ToReview />} />
       <SyncStatus />
       <h2 className="sr-only">At a glance</h2>
       <div className="mt-4 grid grid-cols-2 gap-2.5 tabular-nums md:grid-cols-4 md:gap-3">

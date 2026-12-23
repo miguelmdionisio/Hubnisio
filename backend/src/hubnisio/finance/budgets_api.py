@@ -1,15 +1,15 @@
 """Budgets: monthly limits per expense category or group, and one on all spending
 (ADR-0007, "Budgets").
 
-Budgets belong to the household, like categories; the spending shown against them counts the
-accounts of the chosen view (finance/scoping.py).
+Budgets belong to a user, like categories; the spending shown against them counts the accounts
+in that user's totals (finance/scoping.py).
 """
 
 import uuid
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +19,6 @@ from hubnisio.finance.budgets import budgets_for_month
 from hubnisio.finance.deps import CurrentPrincipal, DbSession
 from hubnisio.finance.insights.spending import month_start
 from hubnisio.finance.models import Budget, BudgetLimit, Category, CategoryKind
-from hubnisio.finance.scoping import View
 
 router = APIRouter(prefix="/finance", tags=["finance"])
 
@@ -29,11 +28,10 @@ async def list_budgets(
     session: DbSession,
     principal: CurrentPrincipal,
     month: date | None = None,
-    view: View = "personal",
 ) -> schemas.BudgetsOut:
     """Each budget for `month`'s month (default: this one): its limit, what last month carried
-    in, what's available, spent and remaining, counting the accounts of `view`."""
-    return await budgets_for_month(session, principal, month or date.today(), view=view)
+    in, what's available, spent and remaining."""
+    return await budgets_for_month(session, principal, month or date.today())
 
 
 @router.put("/budgets/overall", operation_id="setOverallBudget")
@@ -42,9 +40,7 @@ async def set_overall_budget(
 ) -> schemas.BudgetSettings:
     """Cap all spending, uncategorized included, from `from_month` on. Works like `setBudget`."""
     budget = await session.scalar(
-        select(Budget).where(
-            Budget.household_id == principal.household_id, Budget.category_id.is_(None)
-        )
+        select(Budget).where(Budget.user_id == principal.user_id, Budget.category_id.is_(None))
     )
     return await _save_budget(session, principal, budget, None, body)
 
@@ -57,9 +53,7 @@ async def set_overall_budget(
 async def delete_overall_budget(session: DbSession, principal: CurrentPrincipal) -> Response:
     """Remove the overall budget, its past months included."""
     await session.execute(
-        delete(Budget).where(
-            Budget.household_id == principal.household_id, Budget.category_id.is_(None)
-        )
+        delete(Budget).where(Budget.user_id == principal.user_id, Budget.category_id.is_(None))
     )
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -104,7 +98,7 @@ async def _save_budget(
     """Create or update the budget (`category_id` None: the overall one), then set its limit
     from `body.from_month`, dropping any later ones."""
     if budget is None:
-        budget = Budget(household_id=principal.household_id, category_id=category_id)
+        budget = Budget(user_id=principal.user_id, category_id=category_id)
         session.add(budget)
     budget.rollover = body.rollover
     budget.overspend = body.overspend
@@ -148,8 +142,7 @@ async def _expense_category(
     category = await session.scalar(
         select(Category).where(
             Category.id == category_id,
-            Category.household_id == principal.household_id,
-            or_(Category.user_id.is_(None), Category.user_id == principal.user_id),
+            Category.user_id == principal.user_id,
         )
     )
     if category is None:

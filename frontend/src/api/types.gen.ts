@@ -52,15 +52,10 @@ export type AccountOut = {
      * Cash Account Type
      */
     cash_account_type: string | null;
-    visibility: AccountVisibility;
     /**
      * Include In Net Worth
      */
     include_in_net_worth: boolean;
-    /**
-     * Is Owner
-     */
-    is_owner: boolean;
     /**
      * Hidden At
      */
@@ -92,7 +87,6 @@ export type AccountUpdate = {
      * Display Name
      */
     display_name?: string | null;
-    visibility?: AccountVisibility | null;
     /**
      * Include In Net Worth
      */
@@ -110,11 +104,6 @@ export type AccountUpdate = {
      */
     pot_category_id?: string | null;
 };
-
-/**
- * AccountVisibility
- */
-export type AccountVisibility = 'shared' | 'private';
 
 /**
  * ActivityClimb
@@ -5972,10 +5961,6 @@ export type GetSpendingData = {
          * Until
          */
         until?: string | null;
-        /**
-         * View
-         */
-        view?: 'personal' | 'household';
     };
     url: '/api/finance/insights/spending';
 };
@@ -6006,10 +5991,6 @@ export type GetSpendingMonthData = {
          * Month
          */
         month?: string | null;
-        /**
-         * View
-         */
-        view?: 'personal' | 'household';
         /**
          * Account Id
          */
@@ -6056,10 +6037,6 @@ export type GetCashFlowData = {
          * Until
          */
         until?: string | null;
-        /**
-         * View
-         */
-        view?: 'personal' | 'household';
     };
     url: '/api/finance/insights/cash-flow';
 };
@@ -6090,10 +6067,6 @@ export type GetNetWorthData = {
          * Date From
          */
         date_from?: string | null;
-        /**
-         * View
-         */
-        view?: 'personal' | 'household';
     };
     url: '/api/finance/insights/net-worth';
 };
@@ -6192,10 +6165,6 @@ export type ListBudgetsData = {
          * Month
          */
         month?: string | null;
-        /**
-         * View
-         */
-        view?: 'personal' | 'household';
     };
     url: '/api/finance/budgets';
 };

@@ -4,10 +4,10 @@ What counts (ADR-0007): booked transactions that aren't transfers, in euros at t
 their date. A category's sum is net, so a refund in an expense category lowers its spending.
 Transactions without a category are summed by their kind (expense or income).
 
-In the personal view (ADR-0005, "Shared pots") only the principal's own accounts count, and a
-transfer pair with a shared pot isn't a transfer: the principal's side counts by its sign in
-the pot's contributions category, or by its sign as uncategorized. Money moved back from the
-pot lowers that category's spending.
+A shared pot (ADR-0011) doesn't count, and a transfer pair with one isn't a transfer: the side on
+the user's other account counts by its sign in the pot's contributions category, or by its sign
+as uncategorized. Money moved back from the pot lowers that category's spending. Narrowed to
+one account, that account counts whatever it is, so a pot's own spending can be seen.
 """
 
 import uuid
@@ -24,7 +24,6 @@ from sqlalchemy import (
     DateTime,
     and_,
     cast,
-    false,
     func,
     not_,
     or_,
@@ -38,7 +37,7 @@ from hubnisio.finance import schemas
 from hubnisio.finance.fx.convert import eur_amount
 from hubnisio.finance.kinds import IS_TRANSFER
 from hubnisio.finance.models import (
-    Account,
+    AccountOwner,
     Category,
     CategoryAssignment,
     CategoryKind,
@@ -48,7 +47,13 @@ from hubnisio.finance.models import (
     TransactionStatus,
     Transfer,
 )
-from hubnisio.finance.scoping import View, counted_account_ids, visible_account_ids
+from hubnisio.finance.scoping import (
+    counted_account_ids,
+    own_annotation,
+    own_assignment,
+    own_transfer,
+    visible_account_ids,
+)
 
 CENT = Decimal("0.01")
 
@@ -116,51 +121,56 @@ def cents(amount: Decimal) -> Decimal:
     return amount.quantize(CENT)
 
 
+def _counted(principal: Principal, account_id: uuid.UUID | None) -> ColumnElement[bool]:
+    """The transactions that count: those on the accounts in the principal's totals, or on the
+    one account asked for, if they may see it."""
+    if account_id is None:
+        return Transaction.account_id.in_(counted_account_ids(principal))
+    return and_(
+        Transaction.account_id == account_id,
+        Transaction.account_id.in_(visible_account_ids(principal)),
+    )
+
+
 async def _grouped_rows(
     session: AsyncSession,
     principal: Principal,
     first: date,
     end: date,
     *,
-    view: View,
     group_by: Sequence[ColumnElement[Any] | InstrumentedAttribute[Any]],
     account_id: uuid.UUID | None = None,
 ) -> Sequence[tuple[Any, ...]]:
     """Booked, non-transfer transactions from `first` up to `end` (exclusive) in the accounts
-    that count in `view`, grouped by `group_by`, the transaction's category (a move to or from
+    that count (`_counted`), grouped by `group_by`, the transaction's category (a move to or from
     a pot takes the pot's), its kind override and its sign. Rows are (*group_by, category,
     override, positive, euros, unconverted, converted): the EUR sum, the transactions left out
     for want of a rate, and those summed."""
+    other_side, pot = aliased(Transaction), aliased(AccountOwner)
+    to_pot = pot.account_id.is_not(None)
     query = (
         select()
         .select_from(Transaction)
+        .outerjoin(Transfer, own_transfer(principal.user_id))
         .outerjoin(
-            Transfer,
-            or_(Transfer.outgoing_id == Transaction.id, Transfer.incoming_id == Transaction.id),
-        )
-    )
-    category: ColumnElement[uuid.UUID] = CategoryAssignment.category_id.expression
-    to_pot: ColumnElement[bool] = false()
-    if view == "personal":
-        other_side, pot = aliased(Transaction), aliased(Account)
-        query = query.outerjoin(
             other_side,
             and_(
                 or_(other_side.id == Transfer.outgoing_id, other_side.id == Transfer.incoming_id),
                 other_side.id != Transaction.id,
             ),
-        ).outerjoin(
+        )
+        .outerjoin(
             pot,
             and_(
-                pot.id == other_side.account_id,
+                pot.account_id == other_side.account_id,
+                pot.user_id == principal.user_id,
                 pot.is_pot,
-                pot.id.in_(visible_account_ids(principal)),
             ),
         )
-        to_pot = pot.id.is_not(None)
-        # A move to or from a pot takes the pot's category and its own sign, whatever was
-        # decided about the transaction.
-        category = func.coalesce(pot.pot_category_id, CategoryAssignment.category_id)
+    )
+    # A move to or from a pot takes the pot's category and its own sign, whatever was decided
+    # about the transaction.
+    category = func.coalesce(pot.pot_category_id, CategoryAssignment.category_id)
     eur = eur_amount(
         func.coalesce(CategoryAssignment.amount, Transaction.amount),
         Transaction.currency,
@@ -179,20 +189,18 @@ async def _grouped_rows(
     # A move to a pot has no merchant or kind override of its own.
     query = query.outerjoin(
         TransactionAnnotation,
-        and_(TransactionAnnotation.transaction_id == Transaction.id, not_(to_pot)),
+        and_(own_annotation(principal.user_id), not_(to_pot)),
     ).outerjoin(
         CategoryAssignment,
-        and_(CategoryAssignment.transaction_id == Transaction.id, not_(to_pot)),
+        and_(own_assignment(principal.user_id), not_(to_pot)),
     )
     query = query.where(
-        Transaction.account_id.in_(counted_account_ids(principal, view)),
+        _counted(principal, account_id),
         Transaction.status == TransactionStatus.BOOKED,
         Transaction.occurred_on >= first,
         Transaction.occurred_on < end,
         or_(not_(IS_TRANSFER), to_pot),
     )
-    if account_id is not None:
-        query = query.where(Transaction.account_id == account_id)
     rows = await session.execute(
         query.group_by(*group_by, category, TransactionAnnotation.kind_override, positive)
     )
@@ -204,17 +212,16 @@ def _kind(override: TransactionKind | None, is_positive: bool) -> TransactionKin
 
 
 async def monthly_sums(
-    session: AsyncSession, principal: Principal, first: date, last: date, *, view: View
+    session: AsyncSession, principal: Principal, first: date, last: date
 ) -> MonthlySums:
-    """Sums for the months from `first`'s to `last`'s, over the accounts that count in
-    `view` (finance/scoping.py)."""
+    """Sums for the months from `first`'s to `last`'s, over the accounts that count
+    (finance/scoping.py)."""
     month = cast(func.date_trunc("month", cast(Transaction.occurred_on, DateTime)), Date)
     rows = await _grouped_rows(
         session,
         principal,
         month_start(first),
         add_months(month_start(last), 1),
-        view=view,
         group_by=[month],
     )
     sums = MonthlySums()
@@ -242,17 +249,15 @@ async def daily_rows(
     first: date,
     end: date,
     *,
-    view: View,
     account_id: uuid.UUID | None = None,
 ) -> list[DayRow]:
     """`DayRow`s from `first` up to `end` (exclusive), by the same rules as `monthly_sums`,
-    optionally for one account only (still within `view`)."""
+    optionally for one account only."""
     rows = await _grouped_rows(
         session,
         principal,
         first,
         end,
-        view=view,
         group_by=[Transaction.occurred_on, TransactionAnnotation.counterparty_id],
         account_id=account_id,
     )
@@ -267,28 +272,24 @@ async def first_booked_day(
     session: AsyncSession,
     principal: Principal,
     *,
-    view: View,
     account_id: uuid.UUID | None = None,
 ) -> date | None:
     """The earliest booked transaction in the accounts counted: before it, a month is only
     partly known."""
     query = select(func.min(Transaction.occurred_on)).where(
-        Transaction.account_id.in_(counted_account_ids(principal, view)),
+        _counted(principal, account_id),
         Transaction.status == TransactionStatus.BOOKED,
     )
-    if account_id is not None:
-        query = query.where(Transaction.account_id == account_id)
     return await session.scalar(query)
 
 
-async def household_categories(
+async def user_categories(
     session: AsyncSession, principal: Principal
 ) -> dict[uuid.UUID, CategoryInfo]:
     """Every category the principal may use, archived ones too: past spending keeps its name."""
     rows = await session.scalars(
         select(Category).where(
-            Category.household_id == principal.household_id,
-            or_(Category.user_id.is_(None), Category.user_id == principal.user_id),
+            Category.user_id == principal.user_id,
         )
     )
     return {

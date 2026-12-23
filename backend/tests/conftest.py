@@ -11,15 +11,12 @@ from pathlib import Path
 
 import pytest
 from alembic.config import Config
-from analytics_data import Data, Login, email_of, populate
-from households import Home, make_home
-from sqlalchemy import delete
+from analytics_data import Data, Login, email_of, forget, populate
+from people import Home, make_home
 
 from hubnisio.cli import ai_login, ai_role_name
 from hubnisio.core.db import get_engine, get_sessionmaker
-from hubnisio.core.models import Household
 from hubnisio.core.settings import get_settings
-from hubnisio.finance.models import FxRate
 
 ALEMBIC_INI = Path(__file__).parents[1] / "alembic.ini"
 
@@ -78,7 +75,7 @@ def migrated_database(alembic_config: Config, database_url: str) -> Iterator[str
 
 @pytest.fixture
 async def home(migrated_database: str) -> Home:
-    """A household with two members and three accounts (see households.py)."""
+    """Two users and three accounts, two of them joint (see people.py)."""
     return await make_home()
 
 
@@ -103,6 +100,4 @@ async def data(home: Home) -> AsyncIterator[Data]:
     """The cases in analytics_data.py. Removed afterwards: the FX tests look at every currency
     in use, and these are fake."""
     yield await populate(home)
-    async with get_sessionmaker()() as session, session.begin():
-        await session.execute(delete(Household).where(Household.id == home.owner.household_id))
-        await session.execute(delete(FxRate).where(FxRate.quote_currency == "XTQ"))
+    await forget(home)

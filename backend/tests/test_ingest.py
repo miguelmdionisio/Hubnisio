@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import func, select
 
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.models import Household, User
+from hubnisio.core.models import User
 from hubnisio.finance.ingest.apply import apply_payloads
 from hubnisio.finance.ingest.renormalize import renormalize_account
 from hubnisio.finance.ingest.store import BANK_FACTS, StoreResult
@@ -37,7 +37,8 @@ pytestmark = pytest.mark.anyio
 
 @dataclass(frozen=True)
 class World:
-    household_id: uuid.UUID
+    user_id: uuid.UUID
+    partner_id: uuid.UUID
     account_id: uuid.UUID
     connection_ids: tuple[uuid.UUID, uuid.UUID]  # e.g. two partners' consents for a joint account
 
@@ -46,12 +47,11 @@ class World:
 async def world(migrated_database: str) -> World:
     async with get_sessionmaker()() as session, session.begin():
         user = User(email=f"{uuid.uuid4().hex}@example.com", display_name="Test")
-        household = Household(name="Test")
-        session.add_all([user, household])
+        partner = User(email=f"{uuid.uuid4().hex}@example.com", display_name="Partner")
+        session.add_all([user, partner])
         await session.flush()
         connections = [
             Connection(
-                household_id=household.id,
                 user_id=user.id,
                 provider=ProviderName.ENABLE_BANKING,
                 institution_name="Banco Exemplo",
@@ -61,14 +61,13 @@ async def world(migrated_database: str) -> World:
             for _ in range(2)
         ]
         account = Account(
-            household_id=household.id,
             identification_hash=uuid.uuid4().hex,
             institution_name="Banco Exemplo",
             currency="EUR",
         )
         session.add_all([*connections, account])
         await session.flush()
-        created = World(household.id, account.id, (connections[0].id, connections[1].id))
+        created = World(user.id, partner.id, account.id, (connections[0].id, connections[1].id))
     return created
 
 
@@ -107,7 +106,6 @@ async def sync(
     """What a sync does after fetching: store the payloads, then apply them."""
     async with get_sessionmaker()() as session, session.begin():
         run = SyncRun(
-            household_id=world.household_id,
             connection_id=world.connection_ids[connection],
             account_id=world.account_id,
             trigger="scheduled",
@@ -121,7 +119,6 @@ async def sync(
         responses += [("transactions", {"transactions": page}) for page in pages]
         payloads = [
             ProviderPayload(
-                household_id=world.household_id,
                 connection_id=world.connection_ids[connection],
                 account_id=world.account_id,
                 sync_run_id=run.id,
@@ -139,7 +136,6 @@ async def sync(
         return await apply_payloads(
             session,
             provider=ProviderName.ENABLE_BANKING,
-            household_id=world.household_id,
             account_id=world.account_id,
             sync_run_id=run.id,
             payloads=payloads,
@@ -313,9 +309,7 @@ async def test_renormalize_rebuilds_the_same_rows(world: World) -> None:
     noted = next(row for row in before if row.entry_reference == "R1")
     async with get_sessionmaker()() as session, session.begin():
         session.add(
-            TransactionAnnotation(
-                transaction_id=noted.id, household_id=world.household_id, note="Keep me"
-            )
+            TransactionAnnotation(transaction_id=noted.id, user_id=world.user_id, note="Keep me")
         )
 
     async with get_sessionmaker()() as session, session.begin():
@@ -326,7 +320,7 @@ async def test_renormalize_rebuilds_the_same_rows(world: World) -> None:
     assert facts(after) == facts(before)
     assert [row.id for row in after] == [row.id for row in before]  # the user layer stays
     async with get_sessionmaker()() as session:
-        annotation = await session.get(TransactionAnnotation, noted.id)
+        annotation = await session.get(TransactionAnnotation, (noted.id, world.user_id))
     assert annotation is not None
     assert annotation.note == "Keep me"
 
@@ -340,7 +334,6 @@ async def test_renormalize_removes_rows_the_payloads_no_longer_produce(world: Wo
         assert payload_id is not None
         session.add(  # as if an older parser had produced a row the current one doesn't
             Transaction(
-                household_id=world.household_id,
                 account_id=world.account_id,
                 status=TransactionStatus.BOOKED,
                 entry_reference="STALE",
@@ -361,34 +354,40 @@ async def test_renormalize_removes_rows_the_payloads_no_longer_produce(world: Wo
 
 
 async def annotate(world: World, transaction_id: uuid.UUID, note: str) -> None:
+    """Both owners of the account note it and give it a category of theirs."""
     async with get_sessionmaker()() as session, session.begin():
-        category = Category(household_id=world.household_id, name=note, kind=CategoryKind.EXPENSE)
-        session.add(category)
-        await session.flush()
-        session.add_all(
-            [
-                TransactionAnnotation(
-                    transaction_id=transaction_id, household_id=world.household_id, note=note
-                ),
-                CategoryAssignment(
-                    household_id=world.household_id,
-                    transaction_id=transaction_id,
-                    category_id=category.id,
-                    source=Source.MANUAL,
-                ),
-            ]
-        )
+        for user_id in (world.user_id, world.partner_id):
+            category = Category(user_id=user_id, name=note, kind=CategoryKind.EXPENSE)
+            session.add(category)
+            await session.flush()
+            session.add_all(
+                [
+                    TransactionAnnotation(
+                        transaction_id=transaction_id, user_id=user_id, note=note
+                    ),
+                    CategoryAssignment(
+                        user_id=user_id,
+                        transaction_id=transaction_id,
+                        category_id=category.id,
+                        source=Source.MANUAL,
+                    ),
+                ]
+            )
 
 
-async def user_layer(transaction_id: uuid.UUID) -> tuple[str | None, int]:
+async def user_layer(transaction_id: uuid.UUID) -> tuple[list[str | None], int]:
     async with get_sessionmaker()() as session:
-        annotation = await session.get(TransactionAnnotation, transaction_id)
+        notes = await session.scalars(
+            select(TransactionAnnotation.note).where(
+                TransactionAnnotation.transaction_id == transaction_id
+            )
+        )
         assignments = await session.scalar(
             select(func.count())
             .select_from(CategoryAssignment)
             .where(CategoryAssignment.transaction_id == transaction_id)
         )
-    return (annotation.note if annotation else None, assignments or 0)
+    return list(notes), assignments or 0
 
 
 async def test_edits_on_a_pending_transaction_follow_it_when_it_books(world: World) -> None:
@@ -400,7 +399,7 @@ async def test_edits_on_a_pending_transaction_follow_it_when_it_books(world: Wor
 
     (booked,) = await stored(world)
     assert booked.status is TransactionStatus.BOOKED
-    assert await user_layer(booked.id) == ("Coffee with Rui", 1)
+    assert await user_layer(booked.id) == (["Coffee with Rui"] * 2, 2)
 
 
 async def test_edits_follow_a_pending_transaction_that_is_still_pending(world: World) -> None:
@@ -412,7 +411,7 @@ async def test_edits_follow_a_pending_transaction_that_is_still_pending(world: W
 
     (second,) = await stored(world)
     assert second.id != first.id
-    assert await user_layer(second.id) == ("Coffee", 1)
+    assert await user_layer(second.id) == (["Coffee"] * 2, 2)
 
 
 async def test_edits_on_a_vanished_pending_transaction_go_with_it(world: World) -> None:
@@ -423,5 +422,5 @@ async def test_edits_on_a_vanished_pending_transaction_go_with_it(world: World) 
     await sync(world, [tx("R1", "99.00", 11)])  # nothing with the same amount
 
     (other,) = await stored(world)
-    assert await user_layer(other.id) == (None, 0)
-    assert await user_layer(pending.id) == (None, 0)
+    assert await user_layer(other.id) == ([], 0)
+    assert await user_layer(pending.id) == ([], 0)

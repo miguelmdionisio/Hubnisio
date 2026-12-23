@@ -11,13 +11,12 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
 
-from sqlalchemy import func, not_, or_, select, update
+from sqlalchemy import func, not_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.finance.kinds import IS_TRANSFER
 from hubnisio.finance.models import (
-    Account,
     Counterparty,
     RecurringSeries,
     RecurringStatus,
@@ -27,6 +26,7 @@ from hubnisio.finance.models import (
     Transfer,
 )
 from hubnisio.finance.recurring.detect import Candidate, Payment, detect, status_on
+from hubnisio.finance.scoping import own_annotation, own_transfer, owned_account_ids
 
 
 @dataclass(frozen=True)
@@ -36,9 +36,9 @@ class RecurringResult:
 
 
 async def detect_recurring(
-    session: AsyncSession, household_id: uuid.UUID, today: date
+    session: AsyncSession, user_id: uuid.UUID, today: date
 ) -> RecurringResult:
-    """Re-detect every account's series. The caller commits."""
+    """Re-detect the series on every account of the user's. The caller commits."""
     rows = await session.execute(
         select(
             Transaction.id,
@@ -50,15 +50,12 @@ async def detect_recurring(
             TransactionAnnotation.counterparty_id,
             Counterparty.name,
         )
-        .join(Account, Account.id == Transaction.account_id)
-        .outerjoin(TransactionAnnotation, TransactionAnnotation.transaction_id == Transaction.id)
+        .select_from(Transaction)
+        .outerjoin(TransactionAnnotation, own_annotation(user_id))
         .outerjoin(Counterparty, Counterparty.id == TransactionAnnotation.counterparty_id)
-        .outerjoin(
-            Transfer,
-            or_(Transfer.outgoing_id == Transaction.id, Transfer.incoming_id == Transaction.id),
-        )
+        .outerjoin(Transfer, own_transfer(user_id))
         .where(
-            Account.household_id == household_id,
+            Transaction.account_id.in_(owned_account_ids(user_id)),
             Transaction.status == TransactionStatus.BOOKED,
             not_(IS_TRANSFER),
         )
@@ -70,15 +67,13 @@ async def detect_recurring(
         )
 
     existing = list(
-        await session.scalars(
-            select(RecurringSeries).where(RecurringSeries.household_id == household_id)
-        )
+        await session.scalars(select(RecurringSeries).where(RecurringSeries.user_id == user_id))
     )
     links_now = await session.execute(
         select(
             TransactionAnnotation.transaction_id, TransactionAnnotation.recurring_series_id
         ).where(
-            TransactionAnnotation.household_id == household_id,
+            TransactionAnnotation.user_id == user_id,
             TransactionAnnotation.recurring_series_id.is_not(None),
         )
     )
@@ -113,7 +108,7 @@ async def detect_recurring(
             if series is None:
                 if status == RecurringStatus.CANCELLED:
                     continue  # long over: not worth suggesting
-                series = RecurringSeries(household_id=household_id, account_id=account_id)
+                series = RecurringSeries(user_id=user_id, account_id=account_id)
                 session.add(series)
                 created += 1
             _apply(series, candidate, status)
@@ -138,7 +133,10 @@ async def detect_recurring(
     if stale:
         await session.execute(
             update(TransactionAnnotation)
-            .where(TransactionAnnotation.transaction_id.in_(stale))
+            .where(
+                TransactionAnnotation.user_id == user_id,
+                TransactionAnnotation.transaction_id.in_(stale),
+            )
             .values(recurring_series_id=None)
         )
     if links:
@@ -146,7 +144,7 @@ async def detect_recurring(
             [
                 {
                     "transaction_id": transaction_id,
-                    "household_id": household_id,
+                    "user_id": user_id,
                     "recurring_series_id": series_id,
                 }
                 for transaction_id, series_id in links.items()
@@ -154,7 +152,7 @@ async def detect_recurring(
         )
         await session.execute(
             statement.on_conflict_do_update(
-                index_elements=["transaction_id"],
+                index_elements=["transaction_id", "user_id"],
                 set_={"recurring_series_id": statement.excluded.recurring_series_id},
             )
         )

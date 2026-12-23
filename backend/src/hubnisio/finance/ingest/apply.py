@@ -36,7 +36,6 @@ async def apply_payloads(
     session: AsyncSession,
     *,
     provider: ProviderName,
-    household_id: uuid.UUID,
     account_id: uuid.UUID,
     sync_run_id: uuid.UUID,
     payloads: Sequence[ProviderPayload],
@@ -54,7 +53,6 @@ async def apply_payloads(
         if (balances := normalizer.balances.get(kind)) is not None:
             await store_balances(
                 session,
-                household_id=household_id,
                 account_id=account_id,
                 sync_run_id=sync_run_id,
                 records=balances(raw),
@@ -78,21 +76,16 @@ async def apply_payloads(
         if (listed := normalizer.instruments.get(kind)) is not None:
             instruments.extend(listed(raw))
 
-    stored = await store_transactions(
-        session, household_id=household_id, account_id=account_id, seen=seen
-    )
+    stored = await store_transactions(session, account_id=account_id, seen=seen)
     if not (instruments or positions):
         return stored
     ids = await store_instruments(session, instruments)
-    added = await store_fills(
-        session, household_id=household_id, account_id=account_id, seen=fills, instruments=ids
-    )
+    added = await store_fills(session, account_id=account_id, seen=fills, instruments=ids)
     if positions is not None:
         if totals is None:
             raise ValueError("Positions without the summary to go with them.")
         await store_portfolio(
             session,
-            household_id=household_id,
             account_id=account_id,
             sync_run_id=sync_run_id,
             totals=totals,

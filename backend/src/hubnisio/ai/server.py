@@ -45,7 +45,6 @@ from hubnisio.finance.insights.spending import (
 from hubnisio.finance.models import Cadence, RecurringStatus, Review, TransactionKind
 from hubnisio.finance.prices.table import PriceTable
 from hubnisio.finance.recurring.detect import description_key, status_on
-from hubnisio.finance.scoping import View
 from hubnisio.health.body_api import Period as BodyPeriod
 from hubnisio.health.insights import sleep as sleep_insights
 from hubnisio.health.insights.body import Body, body
@@ -72,17 +71,16 @@ see only what the user may see in the app. They change nothing but category sugg
 - Amounts are signed: negative is money out. Fields named "spent" are positive when spent.
 - Totals are in euros, at the exchange rate on each transaction's day. Investment figures are \
 in the investment account's currency.
-- Spending counts booked transactions that aren't transfers between the household's own \
+- Spending counts booked transactions that aren't transfers between the user's own \
 accounts. Money in with an expense category (a refund, or someone paying the user back) lowers \
 that category's spending.
-- view: "personal" (the default, as on the app's pages) counts the user's own accounts. A \
-shared pot is left out, and money the user moves into it counts as spending in the pot's \
-category. "household" counts every account the user can see, the pot's spending included.
+- Totals leave out a shared pot (is_pot), an account the user shares with somebody: money they \
+move into it counts as their spending, in the pot's category; its own spending doesn't.
 - Prefer the specific tools; query_sql is for what they don't answer.
 
 Health (the health_* tools) is the user's own data from their Garmin watch: activities, \
-training load, sleep, recovery, performance and body. Nobody else's, not even another member \
-of the household. Units: seconds, metres, m/s, bpm, watts and kg unless a field says \
+training load, sleep, recovery, performance and body. Nobody else's. \
+Units: seconds, metres, m/s, bpm, watts and kg unless a field says \
 otherwise; days are the user's local dates. Race predictions, VO2max, critical power and \
 speed are estimates from the user's own efforts, not results. Training load is Hubnisio's \
 own hrTSS-style score from heart rate, so it differs from Garmin's.
@@ -90,13 +88,9 @@ own hrTSS-style score from heart rate, so it differs from Garmin's.
 
 Months = Annotated[int, Field(ge=1, le=36, description="How many months, ending with until's.")]
 Limit = Annotated[int, Field(ge=1, le=200)]
-ViewArgument = Annotated[
-    View,
-    Field(description="personal: the user's own accounts (the default); household: all."),
-]
 
 # What a merchant or description in a suggestion stands for: the group's spending as
-# uncategorized_overview counts it (household view), plus what an AI suggested for before.
+# uncategorized_overview counts it (pots included), plus what an AI suggested for before.
 SUGGESTABLE: LiteralString = (
     "t.status = 'booked' AND t.kind = 'expense'"
     " AND (t.category_id IS NULL OR t.category_source = 'ai')"
@@ -105,7 +99,7 @@ SUGGESTABLE: LiteralString = (
 CATEGORIZE_PROMPT = """\
 Categorize the user's spending that has no category yet, as suggestions they review in the app.
 
-1. Call uncategorized_overview with view "household" and limit 200: what has no category, \
+1. Call uncategorized_overview with include_pots true and limit 200: what has no category, \
 grouped by merchant, else by the description without digits, the most spent first.
 2. Call list_categories for the categories you can use. Only expense categories fit spending.
 3. Go through the groups in order. Where the merchant or description makes the category clear, \
@@ -185,8 +179,8 @@ class Tools:
                 outputs.Account.model_validate(row)
                 for row in await _dicts(
                     db,
-                    "SELECT id, name, institution, currency, account_type, visibility, is_owner,"
-                    " is_pot, pot_category_id, include_in_net_worth"
+                    "SELECT id, name, institution, currency, account_type, is_pot,"
+                    " pot_category_id, include_in_net_worth"
                     " FROM analytics.accounts WHERE NOT hidden ORDER BY institution, name",
                 )
             ]
@@ -263,7 +257,7 @@ class Tools:
             conditions.append("t.category_source = 'ai'")
         query = sql.SQL(
             "SELECT t.id, t.account_id, a.name AS account, t.status, t.occurred_on, t.amount,"
-            " t.currency, t.eur_amount, t.kind, t.in_mine, t.description, t.bank_counterparty,"
+            " t.currency, t.eur_amount, t.kind, t.counted, t.description, t.bank_counterparty,"
             " t.merchant_id, t.merchant, t.category_id, t.category, t.group_name AS group,"
             " t.category_source, t.tags, t.rule_tags, t.note, count(*) OVER () AS matched"
             " FROM analytics.transactions t JOIN analytics.accounts a ON a.id = t.account_id"
@@ -282,7 +276,7 @@ class Tools:
         return await self._call("search_transactions", arguments, read)
 
     async def spending_summary(
-        self, months: Months = 12, until: date | None = None, view: ViewArgument = "personal"
+        self, months: Months = 12, until: date | None = None
     ) -> schemas.Spending:
         """Spending per month by expense group and category, plus uncategorized spending: the
         app's spending chart. Each amount list follows `months`. until: a day in the last month
@@ -290,26 +284,24 @@ class Tools:
 
         async def read(db: Connection) -> tuple[schemas.Spending, int]:
             window = months_until(until or date.today(), months)
-            sums = await views.monthly_sums(db, view, window[0], window[-1])
+            sums = await views.monthly_sums(db, window[0], window[-1])
             result = spending_by_group(sums, await views.categories(db), window)
             return result, len(result.groups)
 
-        arguments = {"months": months, "until": until, "view": view}
+        arguments = {"months": months, "until": until}
         return await self._call("spending_summary", arguments, read)
 
-    async def cashflow(
-        self, months: Months = 12, until: date | None = None, view: ViewArgument = "personal"
-    ) -> schemas.CashFlow:
+    async def cashflow(self, months: Months = 12, until: date | None = None) -> schemas.CashFlow:
         """Income, spending and their difference per month: the app's cash flow. until: a day
         in the last month (default: this month)."""
 
         async def read(db: Connection) -> tuple[schemas.CashFlow, int]:
             window = months_until(until or date.today(), months)
-            sums = await views.monthly_sums(db, view, window[0], window[-1])
+            sums = await views.monthly_sums(db, window[0], window[-1])
             result = cash_flow(sums, await views.categories(db), window)
             return result, len(result.months)
 
-        arguments = {"months": months, "until": until, "view": view}
+        arguments = {"months": months, "until": until}
         return await self._call("cashflow", arguments, read)
 
     async def budget_status(
@@ -317,7 +309,6 @@ class Tools:
         month: Annotated[
             date | None, Field(description="A day in the month (default: this month).")
         ] = None,
-        view: ViewArgument = "personal",
     ) -> schemas.BudgetsOut:
         """The month's budgets, as the Budgets page shows them: the overall budget (all
         spending) and those on a group or category, each with its limit, what carried in from
@@ -327,11 +318,11 @@ class Tools:
         async def read(db: Connection) -> tuple[schemas.BudgetsOut, int]:
             first = month_start(month or date.today())
             specs = await views.budget_specs(db)
-            sums = await views.monthly_sums(db, view, first_month(specs, first), first)
+            sums = await views.monthly_sums(db, first_month(specs, first), first)
             result = compute_budgets(first, specs, await views.categories(db), sums)
             return result, len(result.budgets) + (result.overall is not None)
 
-        return await self._call("budget_status", {"month": month, "view": view}, read)
+        return await self._call("budget_status", {"month": month}, read)
 
     async def recurring_payments(
         self, include_suggested: bool = False
@@ -366,19 +357,19 @@ class Tools:
             "recurring_payments", {"include_suggested": include_suggested}, read
         )
 
-    async def balances(self, view: ViewArgument = "personal") -> outputs.Balances:
+    async def balances(self) -> outputs.Balances:
         """Each account's latest balance from the bank (hidden accounts left out), and net worth
-        today in euros: the accounts that count in the view, at their booked balance moved by
+        today in euros: the accounts that count in it, at their booked balance moved by
         the transactions booked since. An investment account counts at its cash plus its
         holdings at today's prices."""
 
         async def read(db: Connection) -> tuple[outputs.Balances, int]:
             today = date.today()
             inputs = await views.balance_inputs(db)
-            counted = await views.net_worth_accounts(db, view)
+            counted = await views.net_worth_accounts(db)
             prices = await views.price_table(db, inputs.instrument_ids, today, today)
             rates = await views.rate_table(db, inputs.currencies | prices.currencies, today, today)
-            # Every account's balance today, and net worth from those the view counts.
+            # Every account's balance today, and net worth from those that count in it.
             today_balances = {
                 account.id: account
                 for account in compute_net_worth(inputs, rates, prices, today, today).accounts
@@ -405,7 +396,6 @@ class Tools:
                 )
             ]
             result = outputs.Balances(
-                view=view,
                 net_worth=worth.total,
                 accounts=found,
                 unconverted=worth.unconverted,
@@ -413,7 +403,7 @@ class Tools:
             )
             return result, len(found)
 
-        return await self._call("balances", {"view": view}, read)
+        return await self._call("balances", {}, read)
 
     async def net_worth_history(
         self,
@@ -428,10 +418,9 @@ class Tools:
             outputs.Every,
             Field(description="day: every day; week: each Sunday; month: each month's last day."),
         ] = "week",
-        view: ViewArgument = "personal",
     ) -> outputs.NetWorthHistory:
-        """Net worth in euros over time: the app's net worth chart. It counts the accounts in
-        the view's net worth, each at its latest booked balance moved by the booked
+        """Net worth in euros over time: the app's net worth chart. It counts the accounts
+        in the user's net worth, each at its latest booked balance moved by the booked
         transactions in between, converted at each day's exchange rate. An investment account
         counts at its cash plus its holdings at each day's prices, rebuilt from its trades;
         unpriced counts the holding-days left out for want of a price. The series starts on
@@ -440,7 +429,7 @@ class Tools:
 
         async def read(db: Connection) -> tuple[outputs.NetWorthHistory, int]:
             today = date.today()
-            inputs = (await views.balance_inputs(db)).only(await views.net_worth_accounts(db, view))
+            inputs = (await views.balance_inputs(db)).only(await views.net_worth_accounts(db))
             start = series_start(inputs, today, date_from)
             prices = await views.price_table(db, inputs.instrument_ids, start, today)
             rates = await views.rate_table(db, inputs.currencies | prices.currencies, start, today)
@@ -451,7 +440,6 @@ class Tools:
                 if point.on == today or _ends_period(point.on, every)
             ]
             result = outputs.NetWorthHistory(
-                view=view,
                 every=every,
                 total=worth.total,
                 points=points,
@@ -461,7 +449,7 @@ class Tools:
             )
             return result, len(points)
 
-        arguments = {"date_from": date_from, "every": every, "view": view}
+        arguments = {"date_from": date_from, "every": every}
         return await self._call("net_worth_history", arguments, read)
 
     async def investments(
@@ -537,20 +525,23 @@ class Tools:
         self,
         date_from: date | None = None,
         date_to: date | None = None,
-        view: ViewArgument = "personal",
+        include_pots: Annotated[
+            bool, Field(description="Also what was spent from the shared pots themselves.")
+        ] = False,
         limit: Limit = 50,
     ) -> outputs.UncategorizedOverview:
         """Spending without a category, grouped by merchant where the transactions have one,
         else by their description without digits, the most spent first, with up to three
-        example descriptions each. Its total is the spending summary's uncategorized. A group
+        example descriptions each. Without the pots, its total is the spending
+        summary's uncategorized. A group
         goes to suggest_categories by its merchant_id, or by its name as description."""
         conditions: list[LiteralString] = ["t.status = 'booked'"]
         params: list[Any] = []
-        if view == "personal":
+        if not include_pots:
             # As monthly_sums counts it: a move to or from a shared pot takes the pot's
             # category, so it's uncategorized only if the pot has none.
             conditions.append(
-                "t.in_mine AND ((NOT t.pot_move AND t.category_id IS NULL AND t.kind = 'expense')"
+                "t.counted AND ((NOT t.pot_move AND t.category_id IS NULL AND t.kind = 'expense')"
                 " OR (t.pot_move AND pot.pot_category_id IS NULL AND t.amount <= 0))"
             )
         else:
@@ -594,7 +585,6 @@ class Tools:
                 )
             groups.sort(key=lambda g: (-g.spent, -g.transactions, g.name))
             result = outputs.UncategorizedOverview(
-                view=view,
                 groups=groups[:limit],
                 group_count=len(groups),
                 transactions=len(rows),
@@ -603,7 +593,7 @@ class Tools:
             )
             return result, len(result.groups)
 
-        arguments = {"date_from": date_from, "date_to": date_to, "view": view, "limit": limit}
+        arguments = {"date_from": date_from, "date_to": date_to, "limit": limit}
         return await self._call("uncategorized_overview", arguments, read)
 
     async def suggest_categories(

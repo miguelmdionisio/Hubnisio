@@ -4,7 +4,7 @@ return, against a real Postgres with invented values."""
 from datetime import timedelta
 
 import pytest
-from households import Home, api
+from people import Home, api
 from sqlalchemy import update
 from test_recovery import seed as seed_recovery
 from test_training import seed as seed_training

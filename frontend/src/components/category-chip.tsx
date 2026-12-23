@@ -72,7 +72,7 @@ const HUES: Hue[] = ['indigo', 'green', 'orange', 'sky', 'pink', 'purple', 'red'
 
 /**
  * The seeded categories (backend `finance/defaults.py`) by name: an icon and a hue. A category
- * the household made itself takes its group's, then a hue picked from its name.
+ * the user made takes its group's, then a hue picked from its name.
  */
 const SEEDED: Record<string, [LucideIcon, Hue]> = {
   Housing: [House, 'indigo'],

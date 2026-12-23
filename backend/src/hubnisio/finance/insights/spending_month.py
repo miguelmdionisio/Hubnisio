@@ -1,7 +1,7 @@
 """One month's spending day by day, by category and by merchant: the Spending page's data.
 
 Same rules as `monthly_sums` (spending.py): booked non-transfer transactions in euros on their
-day, a category's sum net of refunds, a shared pot by view. A row counts if its category is an
+day, a category's sum net of refunds, a shared pot left out. A row counts if its category is an
 expense category, or it has none and is an expense (`total_spending`).
 """
 
@@ -24,11 +24,10 @@ from hubnisio.finance.insights.spending import (
     cents,
     daily_rows,
     first_booked_day,
-    household_categories,
     month_start,
+    user_categories,
 )
 from hubnisio.finance.models import CategoryKind, Counterparty, TransactionKind
-from hubnisio.finance.scoping import View
 
 SHARE_STEP = Decimal("0.0001")
 
@@ -201,7 +200,6 @@ async def load_month_spending(
     principal: Principal,
     month: date,
     *,
-    view: View,
     today: date,
     account_id: uuid.UUID | None = None,
     narrowed: MonthFilter = NO_FILTER,
@@ -212,23 +210,22 @@ async def load_month_spending(
         principal,
         add_months(month, -1),
         add_months(month, 1),
-        view=view,
         account_id=account_id,
     )
     names = {
         id_: name
         for id_, name in await session.execute(
             select(Counterparty.id, Counterparty.name).where(
-                Counterparty.household_id == principal.household_id
+                Counterparty.user_id == principal.user_id
             )
         )
     }
     return month_spending(
         rows,
-        await household_categories(session, principal),
+        await user_categories(session, principal),
         names,
         month,
         today=today,
-        first_data=await first_booked_day(session, principal, view=view, account_id=account_id),
+        first_data=await first_booked_day(session, principal, account_id=account_id),
         narrowed=narrowed,
     )

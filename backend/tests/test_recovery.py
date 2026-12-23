@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from households import Home, api
+from people import Home, api
 from sqlalchemy import insert
 
 from hubnisio.core.db import get_sessionmaker

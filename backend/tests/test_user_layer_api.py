@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 import pytest
-from households import Home, add, api, make_home, refresh
+from people import Home, add, api, make_home, refresh
 
 from hubnisio.core.db import get_sessionmaker
 from hubnisio.finance.models import (
@@ -106,7 +106,7 @@ async def test_filters(home: Home) -> None:
         async with get_sessionmaker()() as session, session.begin():
             session.add(
                 CategoryAssignment(
-                    household_id=home.owner.household_id,
+                    user_id=home.owner.user_id,
                     transaction_id=salary,
                     category_id=home.categories["Salary"],
                     source=Source.AI,
@@ -124,7 +124,7 @@ async def test_approving_ai_suggestions_makes_them_the_users(home: Home) -> None
     async with get_sessionmaker()() as session, session.begin():
         session.add_all(
             CategoryAssignment(
-                household_id=home.owner.household_id,
+                user_id=home.owner.user_id,
                 transaction_id=transaction,
                 category_id=groceries,
                 source=source,
@@ -182,7 +182,7 @@ async def test_transfers_by_hand_and_unlinking(home: Home) -> None:
     assert unlinked.status_code == 204
     assert after[str(out)]["kind"] == "expense"
     async with get_sessionmaker()() as session:
-        assert await session.get(TransferDismissal, (out, into)) is not None
+        assert await session.get(TransferDismissal, (home.owner.user_id, out, into)) is not None
 
 
 async def test_marking_a_paired_transaction_as_an_expense_unlinks_it(home: Home) -> None:
@@ -210,9 +210,9 @@ async def test_private_accounts_stay_private(home: Home) -> None:
         merchants = (await client.get("/api/finance/counterparties")).json()
 
     assert {item["id"] for item in visible} == {str(into)}
-    assert visible[0]["transfer"]["other_account_name"] == "Another household account"
+    assert visible[0]["transfer"] is None  # it isn't between two of theirs
     assert refused.status_code == 404
-    assert next(item for item in merchants if item["name"] == "Joalharia")["transactions"] == 0
+    assert "Joalharia" not in [item["name"] for item in merchants]
     assert str(out) not in {item["id"] for item in visible}
 
 
@@ -261,7 +261,7 @@ async def test_rules_categorize_at_once_and_preview(home: Home) -> None:
         "name": "Rent",
         "conditions": [condition],
         "actions": [
-            {"type": "set_category", "category_id": str(home.categories["Rent & mortgage"])}
+            {"type": "set_category", "category_id": str(home.member_categories["Rent & mortgage"])}
         ],
     }
     async with api(home.member) as client:
@@ -289,7 +289,7 @@ async def test_rules_categorize_at_once_and_preview(home: Home) -> None:
     assert after[0]["category"] is None
 
 
-async def test_rules_only_point_at_the_households_own_things(home: Home) -> None:
+async def test_rules_only_point_at_the_users_own_things(home: Home) -> None:
     async with api(home.owner) as client:
         response = await client.post(
             "/api/finance/rules",
@@ -314,7 +314,7 @@ async def test_rules_only_point_at_the_households_own_things(home: Home) -> None
 
 async def test_creating_a_counterparty(home: Home) -> None:
     await add(home, "-5", 1, counterparty="ŻABKA Z1234")
-    groceries = str(home.categories["Groceries"])
+    groceries = str(home.member_categories["Groceries"])
     async with api(home.member) as client:
         created = await client.post(
             "/api/finance/counterparties",
@@ -338,7 +338,7 @@ async def test_creating_a_counterparty(home: Home) -> None:
     assert blank.status_code == 422
 
 
-async def test_a_new_counterparty_belongs_to_the_household(home: Home) -> None:
+async def test_a_new_counterparty_belongs_to_the_user(home: Home) -> None:
     elsewhere = await make_home()
     async with api(home.owner) as client:
         archived = home.categories["Groceries"]

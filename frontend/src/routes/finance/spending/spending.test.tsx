@@ -49,7 +49,6 @@ test('shows the month total, its average and the ranked categories', async () =>
 
   const call = calls.find((c) => c.path === '/api/finance/insights/spending/month');
   expect(call?.search.get('month')).toBe('2026-09-01');
-  expect(call?.search.get('view')).toBe('personal');
 });
 
 test('groups by merchant and switches to the running total', async () => {
@@ -94,13 +93,13 @@ test('picking a day shows its payments until the whole month is back', async () 
   expect(await screen.findByRole('link', { name: /Groceries/ })).toBeTruthy();
 });
 
-test('the account filter leaves the shared pot out of Mine', async () => {
+test('the account filter offers the shared pot too, for its own spending', async () => {
   const calls = mockSpending();
   renderAt('/finance/spending?month=2026-09');
 
   fireEvent.click(await screen.findByRole('button', { name: 'Account' }));
   expect(await screen.findByRole('button', { name: 'Revolut Main' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Joint pot' })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Joint pot' })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Revolut Main' }));
   await waitFor(() =>

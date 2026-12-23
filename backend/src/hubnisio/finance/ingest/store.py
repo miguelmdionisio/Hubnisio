@@ -65,7 +65,6 @@ class StoreResult:
 async def store_transactions(
     session: AsyncSession,
     *,
-    household_id: uuid.UUID,
     account_id: uuid.UUID,
     seen: Sequence[SeenRecord],
 ) -> StoreResult:
@@ -75,7 +74,7 @@ async def store_transactions(
     pending = [item for item in identified if item.seen.record.status is TransactionStatus.PENDING]
 
     def rows(items: list[Identified]) -> list[dict[str, Any]]:
-        return [_row(item, household_id, account_id) for item in items]
+        return [_row(item, account_id) for item in items]
 
     written = await _upsert(
         session,
@@ -186,7 +185,6 @@ async def _carry_over(
 async def store_balances(
     session: AsyncSession,
     *,
-    household_id: uuid.UUID,
     account_id: uuid.UUID,
     sync_run_id: uuid.UUID | None,
     records: Sequence[BalanceRecord],
@@ -199,7 +197,6 @@ async def store_balances(
         [
             {
                 "id": uuid.uuid7(),
-                "household_id": household_id,
                 "account_id": account_id,
                 "sync_run_id": sync_run_id,
                 "balance_type": record.balance_type,
@@ -214,11 +211,10 @@ async def store_balances(
     )
 
 
-def _row(item: Identified, household_id: uuid.UUID, account_id: uuid.UUID) -> dict[str, Any]:
+def _row(item: Identified, account_id: uuid.UUID) -> dict[str, Any]:
     record = item.seen.record
     return {
         "id": uuid.uuid7(),
-        "household_id": household_id,
         "account_id": account_id,
         "status": record.status,
         "entry_reference": item.entry_reference,

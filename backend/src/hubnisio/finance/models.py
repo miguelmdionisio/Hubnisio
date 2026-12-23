@@ -34,7 +34,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-# Finance foreign keys point at core tables (households, users). SQLAlchemy resolves them only
+# Finance foreign keys point at core tables (users). SQLAlchemy resolves them only
 # if core's models are loaded too, which a process using only finance code (the worker) wouldn't.
 from hubnisio.core import models as core_models  # noqa: F401
 from hubnisio.core.db import Base
@@ -66,11 +66,6 @@ class ConnectionStatus(enum.StrEnum):
     FAILED = "failed"  # authorization didn't complete
 
 
-class AccountVisibility(enum.StrEnum):
-    SHARED = "shared"  # every household member
-    PRIVATE = "private"  # the account's owners only
-
-
 class TransactionStatus(enum.StrEnum):
     BOOKED = "booked"
     PENDING = "pending"
@@ -93,7 +88,7 @@ class TransactionKind(enum.StrEnum):
 
     EXPENSE = "expense"
     INCOME = "income"
-    TRANSFER = "transfer"  # between the household's own accounts: not income or spending
+    TRANSFER = "transfer"  # between the user's own accounts: not income or spending
 
 
 class Source(enum.StrEnum):
@@ -162,9 +157,6 @@ class Connection(Base):
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
     provider: Mapped[ProviderName] = mapped_column(_enum(ProviderName, "provider"))
     institution_name: Mapped[str] = mapped_column(String(100))
@@ -182,32 +174,19 @@ class Connection(Base):
 
 
 class Account(Base):
-    """A real bank or broker account, stored once per household however many connections
-    reach it."""
+    """A real bank or broker account, stored once however many of its owners' connections
+    reach it. Who sees it, and each owner's settings for it, are in `account_owners`."""
 
     __tablename__ = "accounts"
     __table_args__ = (
-        Index(
-            "uq_accounts_household_id_identification_hash",
-            "household_id",
-            "identification_hash",
-            unique=True,
-            postgresql_where=text("identification_hash IS NOT NULL"),
-        ),
-        Index(
-            "uq_accounts_household_id_iban",
-            "household_id",
-            "iban",
-            unique=True,
-            postgresql_where=text("iban IS NOT NULL"),
-        ),
+        # Not unique: two people who don't share a joint account each have their own copy.
+        # Linking matches within the owner's accounts, one link at a time (finance/linking.py).
+        Index("ix_accounts_identification_hash", "identification_hash"),
+        Index("ix_accounts_iban", "iban"),
         {"schema": SCHEMA},
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     # Enable Banking's identification_hash: stable across sessions, unlike account UIDs.
     # Trading 212's is `trading212:<account id>`.
     identification_hash: Mapped[str | None] = mapped_column(Text)
@@ -218,25 +197,14 @@ class Account(Base):
     currency: Mapped[str] = mapped_column(String(3))
     cash_account_type: Mapped[str | None] = mapped_column(String(4))  # CACC, CARD, SVGS, ...
     display_name: Mapped[str | None] = mapped_column(String(100))
-    visibility: Mapped[AccountVisibility] = mapped_column(
-        _enum(AccountVisibility, "account_visibility"), server_default=AccountVisibility.SHARED
-    )
-    include_in_net_worth: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
-    # Retired by an owner: out of lists, net worth and the sync; its history still counts.
-    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # A shared pot (ADR-0005): out of the Mine view, where money moved into it is spending,
-    # in this expense category (uncategorized without one).
-    is_pot: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
-    pot_category_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("finance.categories.id", ondelete="SET NULL")
-    )
     # A broker account (ADR-0008): its balance is its value, cash plus holdings at market value.
     is_investment: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class AccountOwner(Base):
-    """Who owns an account; a joint account has two owners (ADR-0005)."""
+    """Who owns an account, and so sees it, with that owner's own settings for it (ADR-0011).
+    A joint account has two owners."""
 
     __tablename__ = "account_owners"
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
@@ -245,7 +213,16 @@ class AccountOwner(Base):
         ForeignKey("finance.accounts.id", ondelete="CASCADE"), primary_key=True
     )
     user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.users.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("core.users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    include_in_net_worth: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    # Retired by this owner: out of their lists, net worth and sync; its history still counts.
+    hidden_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A shared pot: this owner counts what they move into it as spending, in this expense
+    # category (uncategorized without one), and not its own balance and spending.
+    is_pot: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    pot_category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("finance.categories.id", ondelete="SET NULL")
     )
 
 
@@ -276,9 +253,6 @@ class SyncRun(Base):
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     # Connections are never deleted while their data exists: closing one marks it revoked.
     connection_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("finance.connections.id"))
     account_id: Mapped[uuid.UUID] = mapped_column(
@@ -306,9 +280,6 @@ class ProviderPayload(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     connection_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("finance.connections.id"))
     account_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.accounts.id", ondelete="CASCADE")
@@ -348,9 +319,6 @@ class Transaction(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.accounts.id", ondelete="CASCADE")
     )
@@ -398,9 +366,6 @@ class BalanceSnapshot(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.accounts.id", ondelete="CASCADE")
     )
@@ -416,7 +381,7 @@ class BalanceSnapshot(Base):
 
 
 class FxRate(Base):
-    """Public reference data, so global (no household): how many units of a currency one euro
+    """Public reference data, so global (no owner): how many units of a currency one euro
     bought on a day. A euro amount is the amount divided by the rate (finance/fx/convert.py)."""
 
     __tablename__ = "fx_rates"
@@ -491,9 +456,6 @@ class Fill(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.accounts.id", ondelete="CASCADE")
     )
@@ -538,9 +500,6 @@ class PortfolioSnapshot(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.accounts.id", ondelete="CASCADE")
     )
@@ -567,9 +526,6 @@ class HoldingSnapshot(Base):
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
     account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.accounts.id", ondelete="CASCADE")
     )
@@ -599,18 +555,12 @@ class Category(Base):
 
     __tablename__ = "categories"
     __table_args__ = (
-        Index("ix_categories_household_id_parent_id", "household_id", "parent_id"),
+        Index("ix_categories_user_id_parent_id", "user_id", "parent_id"),
         {"schema": SCHEMA},
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
-    # Null: the household's. Room for personal categories later (ADR-0005).
-    user_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("core.users.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.categories.id", ondelete="CASCADE")
     )
@@ -628,8 +578,8 @@ class Counterparty(Base):
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE"), index=True
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(100))
     default_category_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -644,8 +594,8 @@ class CounterpartyAlias(Base):
     __tablename__ = "counterparty_aliases"
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE"), primary_key=True
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), primary_key=True
     )
     alias_key: Mapped[str] = mapped_column(Text, primary_key=True)
     counterparty_id: Mapped[uuid.UUID] = mapped_column(
@@ -654,7 +604,8 @@ class CounterpartyAlias(Base):
 
 
 class TransactionAnnotation(Base):
-    """Everything about one transaction that isn't a bank fact or its category."""
+    """Everything one user decided about a transaction that isn't its category. Each owner of
+    a joint account has their own."""
 
     __tablename__ = "transaction_annotations"
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
@@ -662,8 +613,8 @@ class TransactionAnnotation(Base):
     transaction_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.transactions.id", ondelete="CASCADE"), primary_key=True
     )
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), primary_key=True
     )
     counterparty_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.counterparties.id", ondelete="SET NULL"), index=True
@@ -692,8 +643,8 @@ class Rule(Base):
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE"), index=True
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str] = mapped_column(String(100))
     position: Mapped[int] = mapped_column(Integer)
@@ -707,16 +658,14 @@ class Rule(Base):
 
 
 class CategoryAssignment(Base):
-    """A transaction's category. One row per transaction for now; the table allows several,
-    so splits can come later without a schema change (ADR-0007)."""
+    """A user's category for a transaction. One row per transaction and user for now; the table
+    allows several, so splits can come later without a schema change (ADR-0007)."""
 
     __tablename__ = "category_assignments"
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
     transaction_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.transactions.id", ondelete="CASCADE"), index=True
     )
@@ -732,20 +681,23 @@ class CategoryAssignment(Base):
 
 
 class Transfer(Base):
-    """Money moving between two of the household's accounts: not income, not spending."""
+    """Money moving between two of a user's accounts: not income, not spending."""
 
     __tablename__ = "transfers"
-    __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
+    __table_args__ = (
+        # Per user: each owner of a joint account pairs its side with their own account.
+        UniqueConstraint("user_id", "outgoing_id", name="uq_transfers_user_id_outgoing_id"),
+        UniqueConstraint("user_id", "incoming_id", name="uq_transfers_user_id_incoming_id"),
+        {"schema": SCHEMA},
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
-    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
     outgoing_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("finance.transactions.id", ondelete="CASCADE"), unique=True
+        ForeignKey("finance.transactions.id", ondelete="CASCADE"), index=True
     )
     incoming_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("finance.transactions.id", ondelete="CASCADE"), unique=True
+        ForeignKey("finance.transactions.id", ondelete="CASCADE"), index=True
     )
     source: Mapped[Source] = mapped_column(_enum(Source, "source"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -757,14 +709,14 @@ class TransferDismissal(Base):
     __tablename__ = "transfer_dismissals"
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), primary_key=True
+    )
     outgoing_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.transactions.id", ondelete="CASCADE"), primary_key=True
     )
     incoming_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.transactions.id", ondelete="CASCADE"), primary_key=True
-    )
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -776,10 +728,10 @@ class Budget(Base):
 
     __tablename__ = "budgets"
     __table_args__ = (
-        # One overall budget per household; a plain unique treats the nulls as distinct.
+        # One overall budget per user; a plain unique treats the nulls as distinct.
         Index(
-            "uq_budgets_household_id_overall",
-            "household_id",
+            "uq_budgets_user_id_overall",
+            "user_id",
             unique=True,
             postgresql_where=text("category_id IS NULL"),
         ),
@@ -787,8 +739,8 @@ class Budget(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE"), index=True
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), index=True
     )
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.categories.id", ondelete="CASCADE"), unique=True
@@ -827,10 +779,10 @@ class RecurringSeries(Base):
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    household_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("core.households.id", ondelete="CASCADE"), index=True
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), index=True
     )
-    # One account's payments, so the series has that account's visibility.
+    # One account's payments, as this user sees them.
     account_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("finance.accounts.id", ondelete="CASCADE"), index=True
     )

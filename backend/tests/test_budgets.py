@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 
 from hubnisio.finance.budgets import BudgetSpec, budget_months, compute_budgets
 from hubnisio.finance.insights.spending import CategoryInfo, MonthlySums
@@ -155,12 +155,11 @@ async def test_budgets_api(home: Home) -> None:
         listed = (await client.get("/api/finance/budgets", params={"month": "2026-10-01"})).json()
         assert [b["name"] for b in listed["budgets"]] == ["Food"]
 
-    # The same budgets for another member, without the owner's private account.
+    # The joint account's other owner has budgets of their own: none yet.
     async with api(home.member) as client:
-        params = {"month": "2026-10-01", "view": "household"}
+        params = {"month": "2026-10-01"}
         listed = (await client.get("/api/finance/budgets", params=params)).json()
-        [food] = listed["budgets"]
-        assert food["children"][0]["spent"] == "80.00"
+        assert (listed["budgets"], listed["overall"]) == ([], None)
 
 
 def test_the_overall_budget_counts_all_spending_from_plain_sums() -> None:
@@ -285,11 +284,14 @@ async def test_overall_budget_api(home: Home) -> None:
             "600.00",
         )
 
-    # Another member doesn't have the owner's private account in the total.
+    # The other user sets their own, without the owner's private account in what's
+    # spent; what the owner marked a transfer is spending until they say otherwise.
     async with api(home.member) as client:
-        params = {"month": "2026-10-01", "view": "household"}
+        body = {"amount": "300", "from_month": "2026-10-01"}
+        assert (await client.put("/api/finance/budgets/overall", json=body)).status_code == 200
+        params = {"month": "2026-10-01"}
         listed = (await client.get("/api/finance/budgets", params=params)).json()
-        assert listed["overall"]["spent"] == "157.00"
+        assert (listed["overall"]["spent"], listed["overall"]["limit"]) == ("182.00", "300.00")
 
     async with api(home.owner) as client:
         assert (await client.delete("/api/finance/budgets/overall")).status_code == 204

@@ -15,7 +15,7 @@ from typing import Any
 import httpx
 import pytest
 from analytics_data import email_of
-from households import Home, add, api, make_home
+from people import Home, add, api, make_home
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import func, select, update
 
@@ -28,7 +28,6 @@ from hubnisio.finance.ingest.renormalize import renormalize_account
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
-    AccountVisibility,
     Connection,
     ConnectionStatus,
     Fill,
@@ -43,6 +42,7 @@ from hubnisio.finance.models import (
     Transaction,
 )
 from hubnisio.finance.providers.trading212.client import Trading212Client
+from hubnisio.finance.scoping import visible_account_ids
 from hubnisio.jobs import app as job_app
 
 pytestmark = pytest.mark.anyio
@@ -259,7 +259,6 @@ async def connection_of(principal: Principal) -> Connection:
         connection = await session.scalar(
             select(Connection).where(
                 Connection.user_id == principal.user_id,
-                Connection.household_id == principal.household_id,
                 Connection.provider == ProviderName.TRADING212,
             )
         )
@@ -271,7 +270,7 @@ async def account_of(principal: Principal) -> Account:
     async with get_sessionmaker()() as session:
         account = await session.scalar(
             select(Account).where(
-                Account.household_id == principal.household_id,
+                Account.id.in_(visible_account_ids(principal)),
                 Account.identification_hash == "trading212:4242",
             )
         )
@@ -305,7 +304,9 @@ async def test_link_then_sync_brings_in_value_cash_and_dividends(setup: Setup) -
     assert connection.valid_until is None
     account = await account_of(home.owner)
     assert account.is_investment
-    assert not account.include_in_net_worth  # until slice T3 builds its value over time
+    async with get_sessionmaker()() as session:
+        own = await session.get_one(AccountOwner, (account.id, home.owner.user_id))
+    assert not own.include_in_net_worth  # until slice T3 builds its value over time
     assert (account.institution_name, account.currency) == ("Trading 212", "EUR")
     (job,) = setup.jobs.jobs.values()
     assert job["task_name"] == "finance:sync_connection"
@@ -449,17 +450,13 @@ async def test_a_rate_limit_that_lasts_fails_the_sync_for_a_retry(setup: Setup) 
     assert run.error_code == "RATE_LIMITED"
 
 
-async def test_linking_touches_only_the_members_own_household(setup: Setup) -> None:
+async def test_linking_touches_only_the_users_own_accounts(setup: Setup) -> None:
     other = await make_home()
     assert await setup.link(setup.home.owner) == 0
-    assert await setup.link(other.owner) == 0  # the same Trading 212 account, another household
+    assert await setup.link(other.owner) == 0  # the same Trading 212 account, another user
 
     mine, theirs = await account_of(setup.home.owner), await account_of(other.owner)
     assert mine.id != theirs.id
-    assert (mine.household_id, theirs.household_id) == (
-        setup.home.owner.household_id,
-        other.owner.household_id,
-    )
     async with get_sessionmaker()() as session:
         owners = set(
             await session.scalars(
@@ -492,7 +489,7 @@ async def test_t212_link_refuses_what_it_cant_check(
     async with get_sessionmaker()() as session:
         linked = await session.scalar(
             select(Connection.id).where(
-                Connection.household_id == owner.household_id,
+                Connection.user_id == owner.user_id,
                 Connection.provider == ProviderName.TRADING212,
             )
         )
@@ -608,20 +605,11 @@ async def test_a_sync_brings_in_fills_and_holdings_for_the_investments_page(setu
     assert set(shown["dividends"][:-1]) == {"0.00"}
 
 
-async def test_another_members_private_investment_account_never_shows(setup: Setup) -> None:
+async def test_another_users_investment_account_never_shows(setup: Setup) -> None:
     home = setup.home
     setup.t212.positions = [held("XWLD_EQ", 1, 110, 100)]
     assert await setup.link(home.owner) == 0
     await setup.sync((await connection_of(home.owner)).id, sync.SyncTrigger.INITIAL)
-    account = await account_of(home.owner)
-
-    assert len((await investments_of(home.member))["accounts"]) == 1  # shared, by default
-    async with get_sessionmaker()() as session, session.begin():
-        await session.execute(
-            update(Account)
-            .where(Account.id == account.id)
-            .values(visibility=AccountVisibility.PRIVATE)
-        )
 
     assert (await investments_of(home.member))["accounts"] == []
     (mine,) = (await investments_of(home.owner))["accounts"]
@@ -843,14 +831,7 @@ async def test_returns_break_down_the_result_of_what_the_sync_brought_in(setup: 
         )
     assert backwards.status_code == 422
 
-    # Another member's private account never shows.
-    assert len((await returns_of(home.member))["accounts"]) == 1
-    async with get_sessionmaker()() as session, session.begin():
-        await session.execute(
-            update(Account)
-            .where(Account.id == account.id)
-            .values(visibility=AccountVisibility.PRIVATE)
-        )
+    # Another user's account never shows.
     assert (await returns_of(home.member))["accounts"] == []
 
 

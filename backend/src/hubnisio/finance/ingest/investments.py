@@ -102,7 +102,6 @@ async def store_instruments(
 async def store_fills(
     session: AsyncSession,
     *,
-    household_id: uuid.UUID,
     account_id: uuid.UUID,
     seen: Sequence[SeenFill],
     instruments: dict[str, uuid.UUID],
@@ -112,7 +111,7 @@ async def store_fills(
     for item in seen:  # a fill on two pages (the history moved while paging): the later one
         latest[item.record.fill_id] = item
     rows = [
-        _fill_row(item, household_id, account_id, instruments[item.record.instrument.ticker])
+        _fill_row(item, account_id, instruments[item.record.instrument.ticker])
         for _, item in sorted(latest.items())
     ]
     added = 0
@@ -132,7 +131,6 @@ async def store_fills(
 async def store_portfolio(
     session: AsyncSession,
     *,
-    household_id: uuid.UUID,
     account_id: uuid.UUID,
     sync_run_id: uuid.UUID | None,
     totals: PortfolioRecord,
@@ -143,7 +141,6 @@ async def store_portfolio(
     await session.execute(
         insert(PortfolioSnapshot).values(
             id=snapshot_id,
-            household_id=household_id,
             account_id=account_id,
             sync_run_id=sync_run_id,
             currency=totals.currency,
@@ -165,7 +162,6 @@ async def store_portfolio(
         [
             {
                 "id": uuid.uuid7(),
-                "household_id": household_id,
                 "account_id": account_id,
                 "portfolio_snapshot_id": snapshot_id,
                 "instrument_id": instruments[record.instrument.ticker],
@@ -196,13 +192,10 @@ def _merge(current: InstrumentRecord, later: InstrumentRecord) -> InstrumentReco
     )
 
 
-def _fill_row(
-    item: SeenFill, household_id: uuid.UUID, account_id: uuid.UUID, instrument_id: uuid.UUID
-) -> dict[str, Any]:
+def _fill_row(item: SeenFill, account_id: uuid.UUID, instrument_id: uuid.UUID) -> dict[str, Any]:
     record = item.record
     return {
         "id": uuid.uuid7(),
-        "household_id": household_id,
         "account_id": account_id,
         "instrument_id": instrument_id,
         "fill_id": record.fill_id,

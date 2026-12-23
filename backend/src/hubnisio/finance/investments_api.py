@@ -1,7 +1,7 @@
 """Investment accounts (ADR-0008): their value, holdings, dividends and interest by month, and
 their returns over a period.
 
-Only the accounts the principal may see are listed (finance/scoping.py), whichever view.
+Only the accounts the principal may see are listed (finance/scoping.py).
 """
 
 from datetime import date

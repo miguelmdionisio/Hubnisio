@@ -9,7 +9,6 @@ from pydantic import BaseModel, Field
 
 from hubnisio.finance.categorize.rules import Action, Condition
 from hubnisio.finance.models import (
-    AccountVisibility,
     Cadence,
     CategoryKind,
     ConnectionStatus,
@@ -78,12 +77,10 @@ class AccountOut(BaseModel):
     iban_masked: str | None
     currency: str
     cash_account_type: str | None
-    visibility: AccountVisibility
     include_in_net_worth: bool
-    is_owner: bool
     hidden_at: datetime | None
-    is_pot: bool  # a shared pot: out of the Mine view (ADR-0005)
-    pot_category_id: uuid.UUID | None  # where contributions to the pot count in Mine
+    is_pot: bool  # a shared pot: out of the user's totals (ADR-0011)
+    pot_category_id: uuid.UUID | None  # where contributions to the pot count
     # A broker account: its balance is its value, type TVAL (ADR-0008).
     is_investment: bool
     transaction_count: int
@@ -92,7 +89,6 @@ class AccountOut(BaseModel):
 
 class AccountUpdate(BaseModel):
     display_name: str | None = Field(default=None, max_length=100)
-    visibility: AccountVisibility | None = None
     include_in_net_worth: bool | None = None
     hidden: bool | None = None
     is_pot: bool | None = None

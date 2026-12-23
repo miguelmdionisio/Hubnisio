@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 
 from hubnisio.finance.insights.spending import add_months
 from hubnisio.finance.models import Cadence, RecurringStatus, TransactionKind
@@ -159,7 +159,7 @@ async def test_review_survives_detection(home: Home) -> None:
         await client.patch(f"/api/finance/recurring/{spotify}", json={"cancelled": True})
         assert (await client.get("/api/finance/recurring/upcoming")).json() == []
 
-    # Another member never sees a series on the owner's private account.
+    # The joint account's other owner reviews their own; the owner's name for one isn't theirs.
     async with api(home.member) as client:
         names = {s["name"] for s in (await client.get("/api/finance/recurring")).json()}
-        assert names == {"NETFLIX.COM", "Music"}
+        assert names == {"NETFLIX.COM", "SPOTIFY"}

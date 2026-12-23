@@ -36,8 +36,6 @@ test('four figures link to their pages', async () => {
   expect(new Set(calls.map((c) => c.path))).toEqual(
     new Set(['/api/health/today', '/api/health/connection']),
   );
-  // No Mine / Household switch on Health.
-  expect(screen.queryByRole('group', { name: 'View' })).toBeNull();
 });
 
 test('every chart has its values for a screen reader', async () => {

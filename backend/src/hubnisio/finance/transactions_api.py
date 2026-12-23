@@ -35,7 +35,12 @@ from hubnisio.finance.models import (
     TransferDismissal,
 )
 from hubnisio.finance.naming import account_name
-from hubnisio.finance.scoping import visible_account_ids
+from hubnisio.finance.scoping import (
+    own_annotation,
+    own_assignment,
+    own_transfer,
+    visible_account_ids,
+)
 
 router = APIRouter(prefix="/finance", tags=["finance"])
 
@@ -121,9 +126,8 @@ async def list_transactions(
         )
     ).all()
     page = rows[:limit]
-    visible = await _visible(session, principal)
     return schemas.TransactionPage(
-        items=[_out(row, visible) for row in page],
+        items=[_out(row) for row in page],
         next_cursor=_encode_cursor(page[-1].Transaction) if len(rows) > limit else None,
     )
 
@@ -139,23 +143,26 @@ async def update_transaction(
     the field back to them."""
     transaction = await _visible_transaction(session, principal, transaction_id)
     fields = body.model_fields_set
-    annotation = await session.get(TransactionAnnotation, transaction.id)
+    annotation = await session.get(TransactionAnnotation, (transaction.id, principal.user_id))
     if annotation is None:
         annotation = TransactionAnnotation(
-            transaction_id=transaction.id, household_id=principal.household_id, tags=[]
+            transaction_id=transaction.id, user_id=principal.user_id, tags=[]
         )
         session.add(annotation)
 
     manual_category = None
     if "category_id" in fields:
         await session.execute(
-            delete(CategoryAssignment).where(CategoryAssignment.transaction_id == transaction.id)
+            delete(CategoryAssignment).where(
+                CategoryAssignment.user_id == principal.user_id,
+                CategoryAssignment.transaction_id == transaction.id,
+            )
         )
         if body.category_id is not None:
             manual_category = await _usable_category(session, principal, body.category_id)
             session.add(
                 CategoryAssignment(
-                    household_id=principal.household_id,
+                    user_id=principal.user_id,
                     transaction_id=transaction.id,
                     category_id=manual_category.id,
                     source=Source.MANUAL,
@@ -178,7 +185,7 @@ async def update_transaction(
     if "tags" in fields:
         annotation.tags = _clean_tags(body.tags or [])
     await session.flush()
-    await categorize(session, principal.household_id, [transaction.id])
+    await categorize(session, principal.user_id, [transaction.id])
     await session.commit()
 
     offer = None
@@ -197,7 +204,7 @@ async def approve_suggestions(
     approved = await session.scalars(
         update(CategoryAssignment)
         .where(
-            CategoryAssignment.household_id == principal.household_id,
+            CategoryAssignment.user_id == principal.user_id,
             CategoryAssignment.source == Source.AI,
             CategoryAssignment.transaction_id.in_(body.transaction_ids),
             CategoryAssignment.transaction_id.in_(
@@ -234,22 +241,25 @@ async def link_transfer(
         select(func.count())
         .select_from(Transfer)
         .where(
+            Transfer.user_id == principal.user_id,
             or_(
                 Transfer.outgoing_id.in_([outgoing.id, incoming.id]),
                 Transfer.incoming_id.in_([outgoing.id, incoming.id]),
-            )
+            ),
         )
     )
     if already:
         raise HTTPException(status.HTTP_409_CONFLICT, "One of them is already in a transfer.")
     await session.execute(
         delete(TransferDismissal).where(
+            TransferDismissal.user_id == principal.user_id,
             TransferDismissal.outgoing_id == outgoing.id,
             TransferDismissal.incoming_id == incoming.id,
         )
     )
     for annotation in await session.scalars(
         select(TransactionAnnotation).where(
+            TransactionAnnotation.user_id == principal.user_id,
             TransactionAnnotation.transaction_id.in_([outgoing.id, incoming.id]),
             TransactionAnnotation.kind_source.in_([Source.MANUAL, Source.AUTO]),
         )
@@ -257,14 +267,14 @@ async def link_transfer(
         annotation.kind_override, annotation.kind_source = None, None
     session.add(
         Transfer(
-            household_id=principal.household_id,
+            user_id=principal.user_id,
             outgoing_id=outgoing.id,
             incoming_id=incoming.id,
             source=Source.MANUAL,
         )
     )
     await session.flush()
-    await categorize(session, principal.household_id, [outgoing.id, incoming.id])
+    await categorize(session, principal.user_id, [outgoing.id, incoming.id])
     await session.commit()
     return await _load(session, principal, [outgoing.id, incoming.id])
 
@@ -279,21 +289,11 @@ async def unlink_transfer(
 ) -> Response:
     """Undo a pair. Matching won't link these two again."""
     transfer = await session.get(Transfer, transfer_id)
-    visible = await _visible(session, principal)
-    if transfer is None or transfer.household_id != principal.household_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such transfer.")
-    accounts = set(
-        await session.scalars(
-            select(Transaction.account_id).where(
-                Transaction.id.in_([transfer.outgoing_id, transfer.incoming_id])
-            )
-        )
-    )
-    if not accounts & visible:
+    if transfer is None or transfer.user_id != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such transfer.")
     await _unlink(session, principal, transfer.outgoing_id)
     await session.flush()
-    await categorize(session, principal.household_id, [transfer.outgoing_id, transfer.incoming_id])
+    await categorize(session, principal.user_id, [transfer.outgoing_id, transfer.incoming_id])
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -311,8 +311,8 @@ async def load_transactions(
     return await _load(session, principal, ids)
 
 
-def transaction_out(row: Any, visible: set[uuid.UUID]) -> schemas.TransactionOut:
-    return _out(row, visible)
+def transaction_out(row: Any) -> schemas.TransactionOut:
+    return _out(row)
 
 
 async def visible_accounts(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
@@ -340,22 +340,19 @@ def _query(principal: Principal) -> TransactionRows:
             _Other.id.label("other_id"),
             _OtherAccount,
         )
-        .outerjoin(TransactionAnnotation, TransactionAnnotation.transaction_id == Transaction.id)
-        .outerjoin(CategoryAssignment, CategoryAssignment.transaction_id == Transaction.id)
+        .outerjoin(TransactionAnnotation, own_annotation(principal.user_id))
+        .outerjoin(CategoryAssignment, own_assignment(principal.user_id))
         .outerjoin(Category, Category.id == CategoryAssignment.category_id)
         .outerjoin(_Parent, _Parent.id == Category.parent_id)
         .outerjoin(Counterparty, Counterparty.id == TransactionAnnotation.counterparty_id)
-        .outerjoin(
-            Transfer,
-            or_(Transfer.outgoing_id == Transaction.id, Transfer.incoming_id == Transaction.id),
-        )
+        .outerjoin(Transfer, own_transfer(principal.user_id))
         .outerjoin(_Other, _Other.id == other_id)
         .outerjoin(_OtherAccount, _OtherAccount.id == _Other.account_id)
         .where(Transaction.account_id.in_(visible_account_ids(principal)))
     )
 
 
-def _out(row: Any, visible: set[uuid.UUID]) -> schemas.TransactionOut:
+def _out(row: Any) -> schemas.TransactionOut:
     transaction: Transaction = row.Transaction
     annotation: TransactionAnnotation | None = row.TransactionAnnotation
     assignment: CategoryAssignment | None = row.CategoryAssignment
@@ -422,12 +419,7 @@ def _out(row: Any, visible: set[uuid.UUID]) -> schemas.TransactionOut:
                 id=transfer.id,
                 other_transaction_id=row.other_id,
                 other_account_id=other_account.id,
-                # Another member's private account stays unnamed.
-                other_account_name=(
-                    account_name(other_account)
-                    if other_account.id in visible
-                    else "Another household account"
-                ),
+                other_account_name=account_name(other_account),
                 source=transfer.source,
             )
             if transfer is not None and other_account is not None
@@ -444,8 +436,7 @@ async def _load(
 ) -> list[schemas.TransactionOut]:
     rows = (await session.execute(_query(principal).where(Transaction.id.in_(ids)))).all()
     by_id = {row.Transaction.id: row for row in rows}
-    visible = await _visible(session, principal)
-    return [_out(by_id[id_], visible) for id_ in ids if id_ in by_id]
+    return [_out(by_id[id_]) for id_ in ids if id_ in by_id]
 
 
 async def _visible(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
@@ -472,7 +463,7 @@ async def _usable_category(
     category = await session.get(Category, category_id)
     if (
         category is None
-        or category.household_id != principal.household_id
+        or category.user_id != principal.user_id
         or category.archived_at is not None
     ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such category.")
@@ -483,7 +474,7 @@ async def _own_counterparty(
     session: AsyncSession, principal: Principal, counterparty_id: uuid.UUID
 ) -> Counterparty:
     counterparty = await session.get(Counterparty, counterparty_id)
-    if counterparty is None or counterparty.household_id != principal.household_id:
+    if counterparty is None or counterparty.user_id != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such counterparty.")
     return counterparty
 
@@ -494,7 +485,8 @@ async def _unlink(session: AsyncSession, principal: Principal, transaction_id: u
     sign."""
     transfer = await session.scalar(
         select(Transfer).where(
-            or_(Transfer.outgoing_id == transaction_id, Transfer.incoming_id == transaction_id)
+            Transfer.user_id == principal.user_id,
+            or_(Transfer.outgoing_id == transaction_id, Transfer.incoming_id == transaction_id),
         )
     )
     if transfer is None:
@@ -502,18 +494,21 @@ async def _unlink(session: AsyncSession, principal: Principal, transaction_id: u
     await session.delete(transfer)
     for annotation in await session.scalars(
         select(TransactionAnnotation).where(
+            TransactionAnnotation.user_id == principal.user_id,
             TransactionAnnotation.transaction_id.in_([transfer.outgoing_id, transfer.incoming_id]),
             TransactionAnnotation.kind_source == Source.AUTO,
         )
     ):
         annotation.kind_override, annotation.kind_source = None, None
-    exists = await session.get(TransferDismissal, (transfer.outgoing_id, transfer.incoming_id))
+    exists = await session.get(
+        TransferDismissal, (principal.user_id, transfer.outgoing_id, transfer.incoming_id)
+    )
     if exists is None:
         session.add(
             TransferDismissal(
                 outgoing_id=transfer.outgoing_id,
                 incoming_id=transfer.incoming_id,
-                household_id=principal.household_id,
+                user_id=principal.user_id,
             )
         )
 
@@ -529,7 +524,10 @@ async def _offer_for_counterparty(
     counterparty = await session.scalar(
         select(Counterparty)
         .join(TransactionAnnotation, TransactionAnnotation.counterparty_id == Counterparty.id)
-        .where(TransactionAnnotation.transaction_id == transaction_id)
+        .where(
+            TransactionAnnotation.user_id == principal.user_id,
+            TransactionAnnotation.transaction_id == transaction_id,
+        )
     )
     if counterparty is None or counterparty.default_category_id == category.id:
         return None
@@ -538,6 +536,7 @@ async def _offer_for_counterparty(
         .select_from(TransactionAnnotation)
         .join(Transaction, Transaction.id == TransactionAnnotation.transaction_id)
         .where(
+            TransactionAnnotation.user_id == principal.user_id,
             TransactionAnnotation.counterparty_id == counterparty.id,
             Transaction.id != transaction_id,
             Transaction.account_id.in_(visible_account_ids(principal)),

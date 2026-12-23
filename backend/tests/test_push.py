@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 from pywebpush import WebPushException
 from sqlalchemy import func, select
 
@@ -210,7 +210,6 @@ async def test_connection_alerts_after_a_day_of_failures(home: Home) -> None:
 
         def bank(name: str, status: ConnectionStatus, last: datetime | None) -> Connection:
             connection = Connection(
-                household_id=home.owner.household_id,
                 user_id=user,
                 provider=ProviderName.ENABLE_BANKING,
                 institution_name=name,
@@ -227,7 +226,6 @@ async def test_connection_alerts_after_a_day_of_failures(home: Home) -> None:
         for connection in (failing, recent):
             session.add(
                 SyncRun(
-                    household_id=home.owner.household_id,
                     connection_id=connection.id,
                     account_id=home.shared,
                     trigger="scheduled",

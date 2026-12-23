@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { getSpendingMonthOptions, listTransactionsOptions } from '@/api/@tanstack/react-query.gen';
 import type { TransactionOut } from '@/api/types.gen';
 import { currentMonth, isMonth, monthStart } from '@/lib/months';
-import { useView } from '@/lib/view';
 import { useCategories } from '../category-picker';
 import { useAccounts } from '../use-accounts';
 
@@ -32,13 +31,10 @@ export function validateSpendingSearch(search: Record<string, unknown>): Spendin
   };
 }
 
-/** The accounts the filter offers: not investments, and a shared pot only in Household. */
+/** The accounts the filter offers: not investments. A shared pot shows its own spending. */
 export function useSpendingAccounts() {
   const accounts = useAccounts();
-  const { view } = useView();
-  const options = accounts.listed.filter(
-    (account) => !account.is_investment && (view === 'household' || !account.is_pot),
-  );
+  const options = accounts.listed.filter((account) => !account.is_investment);
   return { ...accounts, options };
 }
 
@@ -47,7 +43,6 @@ export function useSpendingMonth(
   search: SpendingSearch,
   narrowed: { category_id?: string; merchant?: string } = {},
 ) {
-  const { view } = useView();
   const { options } = useSpendingAccounts();
   const account = options.some((option) => option.id === search.account)
     ? search.account
@@ -55,7 +50,7 @@ export function useSpendingMonth(
   const month = search.month ?? currentMonth();
   return useQuery(
     getSpendingMonthOptions({
-      query: { month: monthStart(month), view, account_id: account, ...narrowed },
+      query: { month: monthStart(month), account_id: account, ...narrowed },
     }),
   );
 }
@@ -69,13 +64,13 @@ const LIMIT = 200;
 
 /**
  * The transactions behind a month's (or a day's) spending, as the totals count them: in an
- * expense category, or uncategorized expenses; in Mine, not a shared pot's own.
+ * expense category, or uncategorized expenses; not a shared pot's own, unless it's
+ * the account asked for.
  */
 export function useSpendingTransactions(
   search: SpendingSearch,
   narrowed: { category_id?: string; counterparty_id?: string } = {},
 ) {
-  const { view } = useView();
   const { options, data: accounts } = useSpendingAccounts();
   const categories = useCategories();
   const account = options.some((option) => option.id === search.account)
@@ -102,7 +97,7 @@ export function useSpendingTransactions(
   const pots = new Set((accounts ?? []).filter((a) => a.is_pot).map((a) => a.id));
   const counts = (t: TransactionOut) =>
     (t.category ? expense.has(t.category.id) : t.kind === 'expense') &&
-    (view === 'household' || account !== undefined || !pots.has(t.account_id));
+    (account !== undefined || !pots.has(t.account_id));
   return {
     ...query,
     items: query.data?.items.filter(counts),

@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import pytest
-from households import Home, add, api, refresh
+from people import Home, add, api, refresh
 from test_insights import set_rate
 
 from hubnisio.finance.insights.spending import CategoryInfo, DayRow, add_months
@@ -160,23 +160,18 @@ async def test_narrowing_by_account_category_and_merchant(home: Home) -> None:
     assert [m["name"] for m in lidl["merchants"]] == ["Lidl"]
 
 
-async def test_another_members_private_account_never_counts(home: Home) -> None:
+async def test_another_users_account_and_merchants_never_count(home: Home) -> None:
     await seed(home)
     month = {"month": SEPTEMBER.isoformat()}
     async with api(home.member) as client:
-        household = (await client.get(URL, params=month | {"view": "household"})).json()
-        mine = (await client.get(URL, params=month)).json()
+        theirs = (await client.get(URL, params=month)).json()
         peeking = (await client.get(URL, params=month | {"account_id": str(home.private)})).json()
-        peeking_house = (
-            await client.get(
-                URL, params=month | {"view": "household", "account_id": str(home.private)}
-            )
-        ).json()
 
-    assert household["total"] == "77.00"  # without the owner's private 40
-    assert [m["amount"] for m in household["merchants"]] == ["40.00", "30.00", "7.00"]
-    assert mine["total"] == "0.00"  # they own no account
-    assert peeking["total"] == peeking_house["total"] == "0.00"
+    # The joint account as it came, without the owner's private 40, their categories or the
+    # merchants they named.
+    assert theirs["total"] == "112.00"
+    assert [m["name"] for m in theirs["merchants"] if m["id"]] == []
+    assert peeking["total"] == "0.00"
 
 
 async def test_the_current_month_is_incomplete(home: Home) -> None:
