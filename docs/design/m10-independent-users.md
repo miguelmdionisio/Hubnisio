@@ -52,6 +52,7 @@ One at a time, each committed once its checks pass. U2 to U5 end with a security
 - The installed app keeps its own cookies, so a person signs in once in Safari and once in the app. The passkey is expected to reach both through iCloud Keychain.
 - **If it fails:** U4 adds a password with an authenticator-app code, and this plan is updated first. On a public address the second step isn't optional.
 - **Done when:** the user has signed in with Face ID in the installed app.
+- **Done** on 2026-12-23: enrolled in Safari, signed in with Face ID inside the installed app. Passkeys stay the only sign-in; no password.
 
 ### U2: Users instead of households
 
