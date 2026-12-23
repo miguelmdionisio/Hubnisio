@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { Check, ChevronDown, Ellipsis, Search, Shield, Users, WifiOff } from 'lucide-react';
+import { Check, ChevronDown, Search, Shield, Users, WifiOff } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getMeOptions } from '@/api/@tanstack/react-query.gen';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -9,14 +9,14 @@ import { handleSignedOut } from '@/lib/auth';
 import { useHubUnreachable } from '@/lib/reachability';
 import { ThemeProvider } from '@/lib/theme';
 import { slideFor } from '@/lib/transitions';
-import { cn } from '@/lib/utils';
-import { DOMAINS, type Domain, domainForPath, FINANCE, HEALTH, navItems } from './domains';
+import { DOMAINS, type Domain, domainForPath, FINANCE, HEALTH } from './domains';
 import { EdgeSwipeBack } from './edge-swipe-back';
 import { HealthFreshness } from './health-freshness';
 import { PullToRefresh } from './pull-to-refresh';
 import { ReauthDialog } from './reauth-dialog';
 import { SearchProvider, useOpenSearch } from './search';
 import { SyncFreshness } from './sync-freshness';
+import { TabBar } from './tab-bar';
 import { ThemeSwitch } from './theme-switch';
 
 /** Pages shown before the member is known. */
@@ -256,46 +256,6 @@ function DomainSwitcher({ domain }: { domain: Domain }) {
         ))}
       </PopoverContent>
     </Popover>
-  );
-}
-
-/** The phone's navigation: the domain's main pages, then More for the rest. */
-function TabBar({ domain }: { domain: Domain }) {
-  const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const items = navItems(domain);
-  const tabs = domain.tabs.flatMap((to) => items.filter((item) => item.to === to));
-  const inTabs = tabs.some((tab) =>
-    tab.to === domain.home ? pathname === tab.to : pathname.startsWith(tab.to),
-  );
-  const tabClass =
-    'tap-area flex flex-col items-center gap-[3px] [--tap-x:0px] [--tap-y:4px] text-[10.5px] font-medium text-faint [&>svg]:size-[22px]';
-  return (
-    <nav
-      aria-label="Tabs"
-      className="fixed inset-x-0 bottom-0 z-30 grid border-t bg-background/92 px-1.5 pt-2 pb-[calc(0.625rem+env(safe-area-inset-bottom))] backdrop-blur-md md:hidden"
-      style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}
-    >
-      {tabs.map((tab) => (
-        <Link
-          key={tab.to}
-          to={tab.to}
-          activeOptions={{ exact: tab.to === domain.home }}
-          className={tabClass}
-          activeProps={{ className: 'text-primary' }}
-        >
-          <tab.icon aria-hidden />
-          {tab.label}
-        </Link>
-      ))}
-      <Link
-        to={domain.more}
-        className={cn(tabClass, !inTabs && 'text-primary')}
-        aria-current={!inTabs ? 'page' : undefined}
-      >
-        <Ellipsis aria-hidden />
-        More
-      </Link>
-    </nav>
   );
 }
 

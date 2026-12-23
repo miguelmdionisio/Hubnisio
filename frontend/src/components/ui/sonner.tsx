@@ -15,6 +15,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       // Toasts follow the app's theme (lib/theme.tsx).
       theme={theme}
       className="toaster group"
+      // On the phone, above the floating tab bar.
+      mobileOffset={{ bottom: 'calc(5.25rem + env(safe-area-inset-bottom))' }}
       icons={{
         success: <CircleCheckIcon className="size-4" />,
         info: <InfoIcon className="size-4" />,

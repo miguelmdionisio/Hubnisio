@@ -267,12 +267,61 @@
   }
 }
 
-/* Pressed (M9 P3): on a touch screen a tap answers at once with a quick dim, before the page
- * does. Hover-capable devices keep their hover states instead. */
+/* Pressed (M9 P3): on a touch screen a control sinks a little under the finger at once, before
+ * the page answers, and eases back when let go. Compact controls (`tap-area`) sink and dim; whole
+ * rows only dim, since a wide row that shrinks looks broken. Hover-capable devices keep their
+ * hover states instead. */
 @media (hover: none) {
+  :is(button, a[href], [role="button"], [role="tab"], [role="switch"]) {
+    transition:
+      scale 0.28s cubic-bezier(0.2, 0.9, 0.3, 1),
+      opacity 0.28s,
+      color 0.15s,
+      background-color 0.15s,
+      border-color 0.15s;
+  }
   :is(button, a[href], [role="button"], [role="tab"], [role="switch"]):not(:disabled):active {
     opacity: 0.6;
-    transition: opacity 0s;
+    transition-duration: 0.07s;
+  }
+  .tap-area:not(:disabled):active {
+    opacity: 0.8;
+    scale: 0.93;
+  }
+  /* Sliding along: the highlight answers, not the tab the finger started on. */
+  [data-sliding] .tap-area:active {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* The phone's tab bar and segmented controls: the fill glides to what's chosen, and keeps close
+ * to a finger sliding along. */
+.tab-bar {
+  view-transition-name: tab-bar;
+  transition: scale 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+.tab-highlight,
+.segment-fill[data-glide="true"] {
+  transition:
+    transform 0.34s cubic-bezier(0.2, 0.9, 0.3, 1),
+    width 0.34s cubic-bezier(0.2, 0.9, 0.3, 1),
+    scale 0.2s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+[data-sliding] :is(.tab-highlight, .segment-fill) {
+  transition-duration: 0.16s;
+}
+.tab-bar[data-sliding] {
+  scale: 1.02;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-highlight,
+  .segment-fill[data-glide="true"] {
+    transition: none;
+  }
+  .tab-bar[data-sliding],
+  .tap-area:not(:disabled):active {
+    scale: 1;
   }
 }
 
@@ -298,7 +347,9 @@
 }
 
 ::view-transition-old(root),
-::view-transition-new(root) {
+::view-transition-new(root),
+::view-transition-old(tab-bar),
+::view-transition-new(tab-bar) {
   animation: none;
 }
 

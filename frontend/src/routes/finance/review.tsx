@@ -461,8 +461,8 @@ function ReviewCard({
         </button>
       )}
 
-      {/* On a phone the actions sit at the bottom of the screen, in thumb reach. */}
-      <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-2 border-t bg-background/95 p-3 backdrop-blur md:static md:mt-5 md:flex md:flex-wrap md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+      {/* On a phone the actions float just above the tab bar, in thumb reach. */}
+      <div className="fixed inset-x-2.5 bottom-[calc(max(0.75rem,env(safe-area-inset-bottom)-0.75rem)+4.5rem)] z-20 grid grid-cols-2 gap-2 rounded-[26px] bg-popover p-2 shadow-pop md:static md:mt-5 md:flex md:flex-wrap md:rounded-none md:bg-transparent md:p-0 md:shadow-none">
         {suggested && (
           <Button className="col-span-2 h-11 md:h-9" disabled={busy} onClick={onApprove}>
             <Check aria-hidden />

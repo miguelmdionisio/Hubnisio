@@ -161,7 +161,7 @@ Heart rate, HRV and cadence lines (an activity's lanes, the overnight chart) are
 - **Ink** (`ink-*`): text and figures (`foreground`).
 - **Mute** (`mute-*`): secondary text, sidebar items at rest (`muted-foreground`).
 - **Faint** (`faint-*`): group labels, chevrons, idle tabs (`faint`). Still ≥4.5:1 on its ground.
-- **Seam** (`seam-*`): the one hairline: under the desktop header, beside the sidebar, above the tab bar (`border`).
+- **Seam** (`seam-*`): the one hairline: under the desktop header, beside the sidebar (`border`).
 - **Pop** (`pop-dark`): menus and popovers in dark (`popover`).
 
 ### Semantic
@@ -196,13 +196,13 @@ Heart rate, HRV and cadence lines (an activity's lanes, the overnight chart) are
 ## Layout
 
 - **Desktop (≥768px):** a 200px sidebar, sticky full height, then the content. Each page starts with a sticky 58px header bar across the content (title left; Finance's sync freshness and the page's actions right) with a seam below and the ground at 88% behind a blur. Content gutters are 28px.
-- **Phone (<768px):** no sidebar. The page title is large (24px) at the top; actions wrap below it. Gutters are 16px. A fixed tab bar at the bottom holds the domain's main pages plus More, respecting `env(safe-area-inset-bottom)`; content keeps 96px of room below it.
+- **Phone (<768px):** no sidebar. The page title is large (24px) at the top; actions wrap below it. Gutters are 16px. A tab bar floats 10px in from the sides near the bottom, clear of the home indicator, with the domain's main pages plus More; content keeps 96px of room below it.
 - **More** lists the domains first (the phone's domain switcher: the current one ticked), then the pages the tab bar leaves out, in the sidebar's groups, plus Search and Theme, as soft panels of rows (max 576px wide).
 - Navigation is data per domain (`frontend/src/components/domains.ts`): name, mark, groups, tabs.
 
 ## Elevation & Depth
 
-Flat. Depth is tonal (ground → soft → soft-2). The only shadow is on floating things: menus, popovers and dialogs.
+Flat. Depth is tonal (ground → soft → soft-2). The only shadow is on floating things: menus, popovers, dialogs, and the phone's tab bar.
 
 ### Shadow Vocabulary
 - **Pop** (`--pop-shadow`; dark `0 16px 40px rgb(0 0 0 / 60%), 0 0 0 1px #2a2d37`, light `0 12px 32px rgb(20 30 50 / 16%), 0 0 0 1px rgb(20 30 50 / 6%)`): menus, popovers, the skip link.
@@ -218,10 +218,13 @@ Soft and round. Controls are fully rounded pills (9999px); list panels 18px; row
 
 ### Navigation
 - **Sidebar:** the domain switcher on top (a 22px round mark in the domain accent, the domain's name, a chevron; opens a menu of built domains: Finance and Health), then the pages in groups. Items are mute at rest, ink on hover; the current one has the nav-on fill, semibold ink text and an accent icon. Footer: the theme switch and Search with its `Ctrl K` hint.
-- **Tab bar:** icons over labels, faint at rest, the accent when current. More is current on any page not in the tabs.
+- **Tab bar:** a floating pill (popover tone, pop shadow) of icons over labels, muted at rest; the current one in the accent on a primary-soft highlight. The highlight glides between tabs, and follows a finger sliding along the bar, which opens the tab it's lifted on; straying 90px away opens nothing. More is current on any page not in the tabs.
+
+### Pressing
+- **On touch screens** a compact control sinks to 93% and dims under the finger at once (70ms), and eases back in 280ms with no bounce. Wide rows only dim. With reduced motion nothing sinks or glides; the dim stays.
 
 ### Segmented control
-- **Style:** a soft pill track (3px inset) of 28px buttons; the chosen one is soft-2 with semibold ink. Text segments, or 32px icon segments (moon, sun, monitor) for the theme. Each button reports `aria-pressed`.
+- **Style:** a soft pill track (3px inset) of 28px buttons; the chosen one is soft-2 with semibold ink. Text segments, or 32px icon segments (moon, sun, monitor) for the theme. Each button reports `aria-pressed`. The chosen one's fill glides, and a finger can slide it along.
 
 ### Page header
 - **Ground:** solid on the phone, where it runs up behind the clock; on desktop the ground at 88% over a blur.
