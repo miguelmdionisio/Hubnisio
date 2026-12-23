@@ -102,6 +102,22 @@ On the real server with made-up data, before anything real is on it: two indepen
 - **Report:** each finding with severity, how to reproduce it and its fix, kept out of git until fixed. Fixes get a regression test and are tested again.
 - **Done when:** no critical, high or medium finding is open, and the user has accepted any low ones in writing.
 
+**First part done (2026-12-23), on a copy.** Oracle wants notice before tests on its servers, so everything about the app itself was tested on the same production stack on the PC, with made-up people and no real data. Found, fixed and tested again, each with a regression test:
+
+| Severity | Finding | Fix |
+|---|---|---|
+| Medium | A signed-in person could give any `https://` address for their notifications, and the hub would post to it, following redirects | Only the browsers' own push services, and no redirects (`is_push_service`) |
+| Medium | An address that couldn't be reached stopped the whole run of alerts, everybody's after it included | One device's failure never stops the others |
+| Low | Disconnecting a bank didn't ask for the passkey | It does; `test_what_asks_for_the_passkey_again` lists every action that must |
+| Low | NUL characters, huge numbers and dates at the ends of the calendar gave error pages, and could break the next visitor's request | Refused with 422 (`tests/test_hostile_input.py`) |
+| Low | CI ran its actions by tag, which their owners can move | Pinned to commits |
+
+- Held: passkey replay, wrong origin and site, stolen or planted cookies, expiry, CSRF, used and guessed links, a link used eight times at once, one person's IDs asked for by another, joint accounts without agreement, the People page as somebody else, SQL injection, oversized and nested bodies, the public door (`check_public.py`), database rights from a taken-over API container, the AI login, removing a person, secrets in git history, known vulnerabilities.
+- To accept, low: 80 guesses at the same instant let 18 through instead of 10, against a 256-bit link.
+- What a taken-over API container still gets: the database's rows and the key that opens the provider keys. It needs both to work.
+- Open: `main` on GitHub isn't protected, and secret scanning is off there (the user's settings).
+- Left, on the server, after notice to Oracle: UDP and IPv6 scans, the tailnet's edges, Funnel with made-up data, the containers' limits as Linux enforces them, the metadata service, Oracle's cloud agent. S5's scan of the public IP ran before this rule was known.
+
 ### S7: The move
 
 1. Add the new callback address in Enable Banking's Control Panel (user), and check the Trading 212 key isn't limited to the home IP. Anyone else with their own Enable Banking application does the same.

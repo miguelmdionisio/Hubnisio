@@ -121,7 +121,7 @@ def _after(cursor: str) -> ColumnElement[bool]:
         micros, _, ident = cursor.partition(".")
         at = EPOCH + timedelta(microseconds=int(micros))
         number = int(ident)
-    except ValueError:
+    except ValueError, OverflowError:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Bad cursor") from None
     return or_(
         Activity.started_at < at, and_(Activity.started_at == at, Activity.activity_id < number)

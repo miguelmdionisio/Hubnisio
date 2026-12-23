@@ -10,13 +10,14 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 from fastapi import HTTPException, Request
-from fastapi.routing import iter_route_contexts
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute, iter_route_contexts
 from passkeys import Authenticator
 from sqlalchemy import delete, func, select, update
 
 from hubnisio.cli import bootstrap, enrol_link
 from hubnisio.core import sessions
-from hubnisio.core.auth import check_auth_config, get_principal
+from hubnisio.core.auth import check_auth_config, get_principal, require_recent_passkey
 from hubnisio.core.db import get_sessionmaker
 from hubnisio.core.models import (
     AuditEvent,
@@ -28,7 +29,7 @@ from hubnisio.core.models import (
     User,
 )
 from hubnisio.core.settings import Settings, get_settings
-from hubnisio.main import app
+from hubnisio.main import ROUTERS, app
 
 ORIGIN = "https://hub.test"
 PUBLIC = {
@@ -499,7 +500,7 @@ async def test_a_removed_device_gets_no_more_alerts(
 
     def subscription(name: str) -> dict[str, object]:
         return {
-            "endpoint": f"https://push.test/{name}-{uuid.uuid4()}",
+            "endpoint": f"https://web.push.apple.com/{name}-{uuid.uuid4()}",
             "keys": {"p256dh": "p", "auth": "a"},
         }
 
@@ -569,3 +570,36 @@ def test_the_dev_user_is_refused_outside_development() -> None:
         check_auth_config(config(public_origin="http://hub.example.ts.net"))
     with pytest.raises(RuntimeError, match="no path"):
         check_auth_config(config(public_origin="https://hub.test/"))
+
+
+def test_what_asks_for_the_passkey_again() -> None:
+    """A device left signed in isn't enough for these (M5 S6)."""
+
+    def asks(dependant: Dependant) -> bool:
+        return dependant.call is require_recent_passkey or any(
+            asks(inner) for inner in dependant.dependencies
+        )
+
+    found = {
+        route.operation_id
+        for router in ROUTERS
+        for route in router.routes
+        if isinstance(route, APIRoute) and asks(route.dependant)
+    }
+    assert found == {
+        "getPasskeyOptions",
+        "addPasskey",
+        "removePasskey",
+        "removeDevice",
+        "addPerson",
+        "makePersonLink",
+        "removePerson",
+        "startConnection",
+        "deleteConnection",
+        "deleteAccount",
+        "agreeJointRequest",
+        "joinAccount",
+        "saveBankApp",
+        "linkTrading212",
+        "linkGarmin",
+    }

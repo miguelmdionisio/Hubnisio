@@ -19,8 +19,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+import requests
 from cryptography.hazmat.primitives import serialization
 from py_vapid import Vapid02
 from pywebpush import WebPushException, webpush
@@ -39,6 +41,14 @@ DAY_STARTS, DAY_ENDS = 8, 22
 TTL_SECONDS = 24 * 3600
 # The push service's answers that mean the subscription is gone for good.
 GONE = {404, 410}
+# The push services of Safari, Chrome, Firefox and Edge. The browser gives the address to post
+# to, so without this a member could point the hub at any machine it can reach.
+PUSH_HOSTS = (
+    "push.apple.com",
+    "fcm.googleapis.com",
+    "push.services.mozilla.com",
+    "notify.windows.com",
+)
 
 ALERT_LABELS: dict[AlertKind, str] = {
     AlertKind.BILL_DUE: "A bill due tomorrow",
@@ -111,8 +121,25 @@ Poster = Callable[..., Any]
 _post: Poster = webpush
 
 
+def is_push_service(endpoint: str) -> bool:
+    try:
+        url = urlsplit(endpoint)
+        plain = url.port is None and url.username is None
+    except ValueError:
+        return False
+    host = url.hostname or ""
+    known = any(host == name or host.endswith("." + name) for name in PUSH_HOSTS)
+    return url.scheme == "https" and plain and known
+
+
 def _send_one(subscription: PushSubscription, payload: str, settings: Settings) -> int | None:
-    """Post one push. Returns the push service's status when it refused, None when accepted."""
+    """Post one push. Returns the push service's status when it refused (0: it couldn't be
+    sent), None when accepted. Never raises: alerts to everybody go out in one run, and one
+    member's broken subscription mustn't stop the others'."""
+    if not is_push_service(subscription.endpoint):
+        return 0
+    http = requests.Session()
+    http.max_redirects = 0  # a push service has no reason to send us elsewhere
     try:
         _post(
             subscription_info={
@@ -124,10 +151,16 @@ def _send_one(subscription: PushSubscription, payload: str, settings: Settings) 
             vapid_claims={"sub": settings.push_subject},  # pywebpush adds aud and exp to it
             ttl=TTL_SECONDS,
             timeout=15,
+            requests_session=http,
         )
     except WebPushException as error:
         status = error.response.status_code if error.response is not None else 0
         return status or 0
+    except Exception as error:
+        logger.warning("A push couldn't be sent: %s.", type(error).__name__)
+        return 0
+    finally:
+        http.close()
     return None
 
 

@@ -113,6 +113,58 @@ async def test_a_subscription_must_be_https(home: Home) -> None:
 
 
 @pytest.mark.anyio
+async def test_a_subscription_must_be_a_push_service(home: Home) -> None:
+    """The hub posts to the address it's given (M5 S6): never to a machine of its own."""
+    async with api(home.owner) as client:
+        for endpoint in (
+            "https://169.254.169.254/opc/v2/instance/",
+            "https://db:5432/",
+            "https://localhost/",
+            "https://evil.example/web.push.apple.com",
+            "https://web.push.apple.com.evil.example/",
+            "https://evilpush.apple.com/",
+            "https://web.push.apple.com:8443/",
+            "https://web.push.apple.com@evil.example/",
+            "https://[/",
+        ):
+            phone = device() | {"endpoint": endpoint}
+            reply = await client.put("/api/push/subscriptions", json=phone)
+            assert reply.status_code == 422, endpoint
+        for host in (
+            "fcm.googleapis.com",
+            "updates.push.services.mozilla.com",
+            "a.notify.windows.com",
+        ):
+            phone = device() | {"endpoint": f"https://{host}/{uuid.uuid4().hex}"}
+            assert (await client.put("/api/push/subscriptions", json=phone)).status_code == 204
+
+
+@pytest.mark.anyio
+async def test_one_persons_broken_device_doesnt_stop_the_others(
+    home: Home, service: FakePushService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    broken, fine = device(), device()
+    async with api(home.owner) as client:
+        await client.put("/api/push/subscriptions", json=broken)
+    async with api(home.member) as client:
+        await client.put("/api/push/subscriptions", json=fine)
+
+    def post(**kwargs: Any) -> None:
+        if kwargs["subscription_info"]["endpoint"] == broken["endpoint"]:
+            raise ConnectionError("no answer")
+        service(**kwargs)
+
+    monkeypatch.setattr(push, "_post", post)
+    alerts = [
+        push.Alert(who.user_id, AlertKind.BILL_DUE, f"bill:{uuid.uuid4()}", "Due", "Rent", "/")
+        for who in (home.owner, home.member)
+    ]
+    async with get_sessionmaker()() as session:
+        assert await push.deliver(session, alerts, NOON) == 1
+    assert [sent["subscription_info"]["endpoint"] for sent in service.sent] == [fine["endpoint"]]
+
+
+@pytest.mark.anyio
 async def test_alerts_go_once_by_day_and_only_when_wanted(
     home: Home, service: FakePushService
 ) -> None:

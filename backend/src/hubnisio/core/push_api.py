@@ -86,6 +86,10 @@ async def subscribe(
     body: SubscriptionIn, session: DbSession, principal: CurrentPrincipal, login: CurrentLogin
 ) -> Response:
     """Remember this device for the member's alerts (again, if its keys changed)."""
+    if not push.is_push_service(body.endpoint):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "That isn't a browser's push service."
+        )
     statement = insert(PushSubscription).values(
         user_id=principal.user_id,
         endpoint=body.endpoint,

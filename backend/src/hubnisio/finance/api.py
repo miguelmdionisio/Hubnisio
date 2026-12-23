@@ -203,6 +203,7 @@ async def list_connections(
     "/connections/{connection_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     operation_id="deleteConnection",
+    dependencies=[Depends(require_recent_passkey)],
 )
 async def delete_connection(
     connection_id: uuid.UUID,

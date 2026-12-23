@@ -1,11 +1,13 @@
 """HTTP API entrypoint: `uvicorn hubnisio.main:app`."""
 
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DataError
 
 from hubnisio.core.auth import check_auth_config, get_principal
 from hubnisio.core.auth_api import public_router as sign_in_router
@@ -63,6 +65,26 @@ async def invalid_request(_request: Request, exc: RequestValidationError) -> JSO
     return JSONResponse({"detail": detail}, status.HTTP_422_UNPROCESSABLE_CONTENT)
 
 
+@app.exception_handler(DataError)
+async def unusable_value(_request: Request, _exc: DataError) -> JSONResponse:
+    """What Postgres can't hold: a NUL character, or a number out of range. An error page would
+    also close the connection the web server shares between visitors."""
+    detail = "That has a value the hub can't use."
+    return JSONResponse({"detail": detail}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
+DATE = re.compile(r"(\d{4})-\d{2}-\d{2}")
+
+
+async def check_dates(request: Request) -> None:
+    """Pages count days and months around the dates they're asked for, which overflows at the
+    ends of the calendar."""
+    for value in request.query_params.values():
+        found = DATE.fullmatch(value)
+        if found and not 1900 <= int(found[1]) <= 2200:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "That date is out of range.")
+
+
 # Reachable without signing in: the health check, sign-in and enrolment. Nothing else.
 PUBLIC_ROUTERS = (core_router, sign_in_router)
 # Every other router, by domain: each needs a signed-in member, whatever its endpoints ask for.
@@ -94,4 +116,6 @@ ROUTERS = (
 for router in PUBLIC_ROUTERS:
     app.include_router(router, prefix="/api")
 for router in ROUTERS:
-    app.include_router(router, prefix="/api", dependencies=[Depends(get_principal)])
+    app.include_router(
+        router, prefix="/api", dependencies=[Depends(get_principal), Depends(check_dates)]
+    )
