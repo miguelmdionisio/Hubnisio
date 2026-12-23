@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core.auth import Principal, get_principal
@@ -26,6 +26,7 @@ from hubnisio.finance.models import (
     ConnectionStatus,
     ProviderName,
     ProviderPayload,
+    SyncRun,
     Transaction,
     TransactionStatus,
 )
@@ -159,3 +160,17 @@ async def api(principal: Principal) -> AsyncIterator[httpx.AsyncClient]:
             yield client
     finally:
         app.dependency_overrides.pop(get_principal, None)
+
+
+async def forget_nobodys_connections() -> None:
+    """Delete what a removed person's connections left, with the accounts fetched through them:
+    migration 0027 can't be undone while there are any, and the migration tests undo it."""
+    async with get_sessionmaker()() as session, session.begin():
+        nobodys = select(Connection.id).where(Connection.user_id.is_(None))
+        payloads = select(ProviderPayload.account_id).where(
+            ProviderPayload.connection_id.in_(nobodys), ProviderPayload.account_id.is_not(None)
+        )
+        await session.execute(delete(Account).where(Account.id.in_(payloads)))
+        for model in (ProviderPayload, SyncRun):
+            await session.execute(delete(model).where(model.connection_id.in_(nobodys)))
+        await session.execute(delete(Connection).where(Connection.user_id.is_(None)))

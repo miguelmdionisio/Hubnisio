@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from people import forget_nobodys_connections
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import func, select
 from starlette.requests import Request
@@ -1029,3 +1030,4 @@ async def test_removing_a_person_leaves_a_joint_account_whole(
     async with get_sessionmaker()() as session, session.begin():
         result = await renormalize_account(session, uuid.UUID(joint.account))
     assert (result.transactions, result.removed) == (4, 0)
+    await forget_nobodys_connections()

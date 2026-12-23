@@ -11,7 +11,7 @@ import pytest
 from analytics_data import email_of, forget, populate
 from health_data import seed_health
 from passkeys import Authenticator
-from people import Home, api
+from people import Home, api, forget_nobodys_connections
 from psycopg import sql
 from sqlalchemy import select, update
 from sqlalchemy.engine import make_url
@@ -238,4 +238,5 @@ async def test_removing_a_person_deletes_theirs_and_nothing_else(
             assert await session.get(User, gone) is None
     finally:
         await forget(home)
+        await forget_nobodys_connections()
         get_settings.cache_clear()
