@@ -104,8 +104,11 @@ export function InvestmentsPage() {
               <CardHeader>
                 <CardTitle>No investment accounts</CardTitle>
                 <CardDescription>
-                  A Trading 212 account appears here once it's linked with{' '}
-                  <code>cli t212-link</code> (README, "Linking Trading 212").
+                  A Trading 212 account appears here once it's linked, on{' '}
+                  <Link to="/finance/connections" className="underline underline-offset-4">
+                    Bank connections
+                  </Link>
+                  .
                 </CardDescription>
               </CardHeader>
             </Card>

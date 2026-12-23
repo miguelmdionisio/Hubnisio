@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddPasskeyData, AddPasskeyErrors, AddPasskeyResponses, AddPersonData, AddPersonErrors, AddPersonResponses, AgreeJointRequestData, AgreeJointRequestErrors, AgreeJointRequestResponses, ApproveSuggestionsData, ApproveSuggestionsErrors, ApproveSuggestionsResponses, CompleteConnectionData, CompleteConnectionErrors, CompleteConnectionResponses, CreateCategoryData, CreateCategoryErrors, CreateCategoryResponses, CreateCounterpartyData, CreateCounterpartyErrors, CreateCounterpartyResponses, CreateRuleData, CreateRuleErrors, CreateRuleResponses, DeclineJointRequestData, DeclineJointRequestErrors, DeclineJointRequestResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, DeleteBudgetData, DeleteBudgetErrors, DeleteBudgetResponses, DeleteCategoryData, DeleteCategoryErrors, DeleteCategoryResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteOverallBudgetData, DeleteOverallBudgetResponses, DeleteRuleData, DeleteRuleErrors, DeleteRuleResponses, DownloadActivityFileData, DownloadActivityFileErrors, DownloadActivityFileResponses, GetAccountContributionsData, GetAccountContributionsErrors, GetAccountContributionsResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBodyData, GetBodyErrors, GetBodyResponses, GetCashFlowData, GetCashFlowErrors, GetCashFlowResponses, GetEnrolOptionsData, GetEnrolOptionsErrors, GetEnrolOptionsResponses, GetHealthConnectionData, GetHealthConnectionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetInvestmentReturnsData, GetInvestmentReturnsErrors, GetInvestmentReturnsResponses, GetInvestmentsData, GetInvestmentsErrors, GetInvestmentsResponses, GetLoginOptionsData, GetLoginOptionsResponses, GetMeData, GetMeResponses, GetNetWorthData, GetNetWorthErrors, GetNetWorthResponses, GetPasskeyOptionsData, GetPasskeyOptionsResponses, GetPerformanceData, GetPerformanceErrors, GetPerformanceResponses, GetPushSettingsData, GetPushSettingsResponses, GetReauthOptionsData, GetReauthOptionsResponses, GetRecoveryData, GetRecoveryErrors, GetRecoveryResponses, GetSleepNightData, GetSleepNightErrors, GetSleepNightResponses, GetSleepTrendsData, GetSleepTrendsErrors, GetSleepTrendsResponses, GetSpendingData, GetSpendingErrors, GetSpendingMonthData, GetSpendingMonthErrors, GetSpendingMonthResponses, GetSpendingResponses, GetTodayData, GetTodayResponses, GetTrainingData, GetTrainingErrors, GetTrainingResponses, JoinAccountData, JoinAccountErrors, JoinAccountResponses, LinkTransferData, LinkTransferErrors, LinkTransferResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivitiesData, ListActivitiesErrors, ListActivitiesResponses, ListBanksData, ListBanksErrors, ListBanksResponses, ListBudgetsData, ListBudgetsErrors, ListBudgetsResponses, ListCategoriesData, ListCategoriesResponses, ListConnectionsData, ListConnectionsResponses, ListCounterpartiesData, ListCounterpartiesErrors, ListCounterpartiesResponses, ListDevicesData, ListDevicesResponses, ListJointRequestsData, ListJointRequestsResponses, ListPasskeysData, ListPasskeysResponses, ListPeopleData, ListPeopleResponses, ListRecurringData, ListRecurringErrors, ListRecurringResponses, ListRulesData, ListRulesResponses, ListTransactionsData, ListTransactionsErrors, ListTransactionsResponses, ListUpcomingPaymentsData, ListUpcomingPaymentsErrors, ListUpcomingPaymentsResponses, LogoutData, LogoutResponses, MakePersonLinkData, MakePersonLinkErrors, MakePersonLinkResponses, MergeCounterpartyData, MergeCounterpartyErrors, MergeCounterpartyResponses, PreviewRuleData, PreviewRuleErrors, PreviewRuleResponses, RemoveDeviceData, RemoveDeviceErrors, RemoveDeviceResponses, RemovePasskeyData, RemovePasskeyErrors, RemovePasskeyResponses, RemovePersonData, RemovePersonErrors, RemovePersonResponses, ReorderRulesData, ReorderRulesErrors, ReorderRulesResponses, RunRulesData, RunRulesResponses, SendTestPushData, SendTestPushResponses, SetAlertData, SetAlertErrors, SetAlertResponses, SetBudgetData, SetBudgetErrors, SetBudgetResponses, SetOverallBudgetData, SetOverallBudgetErrors, SetOverallBudgetResponses, StartConnectionData, StartConnectionErrors, StartConnectionResponses, SubscribePushData, SubscribePushErrors, SubscribePushResponses, SyncConnectionData, SyncConnectionErrors, SyncConnectionResponses, SyncHealthData, SyncHealthResponses, UnlinkTransferData, UnlinkTransferErrors, UnlinkTransferResponses, UnsubscribePushData, UnsubscribePushErrors, UnsubscribePushResponses, UpdateAccountData, UpdateAccountErrors, UpdateAccountResponses, UpdateCategoryData, UpdateCategoryErrors, UpdateCategoryResponses, UpdateCounterpartyData, UpdateCounterpartyErrors, UpdateCounterpartyResponses, UpdateRecurringData, UpdateRecurringErrors, UpdateRecurringResponses, UpdateRuleData, UpdateRuleErrors, UpdateRuleResponses, UpdateTransactionData, UpdateTransactionErrors, UpdateTransactionResponses, VerifyEnrolData, VerifyEnrolErrors, VerifyEnrolResponses, VerifyLoginData, VerifyLoginErrors, VerifyLoginResponses, VerifyReauthData, VerifyReauthErrors, VerifyReauthResponses } from './types.gen';
+import type { AddPasskeyData, AddPasskeyErrors, AddPasskeyResponses, AddPersonData, AddPersonErrors, AddPersonResponses, AgreeJointRequestData, AgreeJointRequestErrors, AgreeJointRequestResponses, ApproveSuggestionsData, ApproveSuggestionsErrors, ApproveSuggestionsResponses, CompleteConnectionData, CompleteConnectionErrors, CompleteConnectionResponses, CreateCategoryData, CreateCategoryErrors, CreateCategoryResponses, CreateCounterpartyData, CreateCounterpartyErrors, CreateCounterpartyResponses, CreateRuleData, CreateRuleErrors, CreateRuleResponses, DeclineJointRequestData, DeclineJointRequestErrors, DeclineJointRequestResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, DeleteBudgetData, DeleteBudgetErrors, DeleteBudgetResponses, DeleteCategoryData, DeleteCategoryErrors, DeleteCategoryResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteOverallBudgetData, DeleteOverallBudgetResponses, DeleteRuleData, DeleteRuleErrors, DeleteRuleResponses, DownloadActivityFileData, DownloadActivityFileErrors, DownloadActivityFileResponses, GetAccountContributionsData, GetAccountContributionsErrors, GetAccountContributionsResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBankAppData, GetBankAppResponses, GetBodyData, GetBodyErrors, GetBodyResponses, GetCashFlowData, GetCashFlowErrors, GetCashFlowResponses, GetEnrolOptionsData, GetEnrolOptionsErrors, GetEnrolOptionsResponses, GetHealthConnectionData, GetHealthConnectionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetInvestmentReturnsData, GetInvestmentReturnsErrors, GetInvestmentReturnsResponses, GetInvestmentsData, GetInvestmentsErrors, GetInvestmentsResponses, GetLoginOptionsData, GetLoginOptionsResponses, GetMeData, GetMeResponses, GetNetWorthData, GetNetWorthErrors, GetNetWorthResponses, GetPasskeyOptionsData, GetPasskeyOptionsResponses, GetPerformanceData, GetPerformanceErrors, GetPerformanceResponses, GetPushSettingsData, GetPushSettingsResponses, GetReauthOptionsData, GetReauthOptionsResponses, GetRecoveryData, GetRecoveryErrors, GetRecoveryResponses, GetSleepNightData, GetSleepNightErrors, GetSleepNightResponses, GetSleepTrendsData, GetSleepTrendsErrors, GetSleepTrendsResponses, GetSpendingData, GetSpendingErrors, GetSpendingMonthData, GetSpendingMonthErrors, GetSpendingMonthResponses, GetSpendingResponses, GetTodayData, GetTodayResponses, GetTrainingData, GetTrainingErrors, GetTrainingResponses, JoinAccountData, JoinAccountErrors, JoinAccountResponses, LinkGarminData, LinkGarminErrors, LinkGarminResponses, LinkTrading212Data, LinkTrading212Errors, LinkTrading212Responses, LinkTransferData, LinkTransferErrors, LinkTransferResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivitiesData, ListActivitiesErrors, ListActivitiesResponses, ListBanksData, ListBanksErrors, ListBanksResponses, ListBudgetsData, ListBudgetsErrors, ListBudgetsResponses, ListCategoriesData, ListCategoriesResponses, ListConnectionsData, ListConnectionsResponses, ListCounterpartiesData, ListCounterpartiesErrors, ListCounterpartiesResponses, ListDevicesData, ListDevicesResponses, ListJointRequestsData, ListJointRequestsResponses, ListPasskeysData, ListPasskeysResponses, ListPeopleData, ListPeopleResponses, ListRecurringData, ListRecurringErrors, ListRecurringResponses, ListRulesData, ListRulesResponses, ListTransactionsData, ListTransactionsErrors, ListTransactionsResponses, ListUpcomingPaymentsData, ListUpcomingPaymentsErrors, ListUpcomingPaymentsResponses, LogoutData, LogoutResponses, MakePersonLinkData, MakePersonLinkErrors, MakePersonLinkResponses, MergeCounterpartyData, MergeCounterpartyErrors, MergeCounterpartyResponses, PreviewRuleData, PreviewRuleErrors, PreviewRuleResponses, RemoveDeviceData, RemoveDeviceErrors, RemoveDeviceResponses, RemovePasskeyData, RemovePasskeyErrors, RemovePasskeyResponses, RemovePersonData, RemovePersonErrors, RemovePersonResponses, ReorderRulesData, ReorderRulesErrors, ReorderRulesResponses, RunRulesData, RunRulesResponses, SaveBankAppData, SaveBankAppErrors, SaveBankAppResponses, SendTestPushData, SendTestPushResponses, SetAlertData, SetAlertErrors, SetAlertResponses, SetBudgetData, SetBudgetErrors, SetBudgetResponses, SetOverallBudgetData, SetOverallBudgetErrors, SetOverallBudgetResponses, StartConnectionData, StartConnectionErrors, StartConnectionResponses, SubscribePushData, SubscribePushErrors, SubscribePushResponses, SyncConnectionData, SyncConnectionErrors, SyncConnectionResponses, SyncHealthData, SyncHealthResponses, UnlinkTransferData, UnlinkTransferErrors, UnlinkTransferResponses, UnsubscribePushData, UnsubscribePushErrors, UnsubscribePushResponses, UpdateAccountData, UpdateAccountErrors, UpdateAccountResponses, UpdateCategoryData, UpdateCategoryErrors, UpdateCategoryResponses, UpdateCounterpartyData, UpdateCounterpartyErrors, UpdateCounterpartyResponses, UpdateRecurringData, UpdateRecurringErrors, UpdateRecurringResponses, UpdateRuleData, UpdateRuleErrors, UpdateRuleResponses, UpdateTransactionData, UpdateTransactionErrors, UpdateTransactionResponses, VerifyEnrolData, VerifyEnrolErrors, VerifyEnrolResponses, VerifyLoginData, VerifyLoginErrors, VerifyLoginResponses, VerifyReauthData, VerifyReauthErrors, VerifyReauthResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -267,8 +267,8 @@ export const completeConnection = <ThrowOnError extends boolean = false>(options
 /**
  * Delete Connection
  *
- * Close the bank session (and consent, where the bank supports it). The accounts and
- * their history stay.
+ * Close the bank session (and consent, where the bank supports it), or forget the
+ * broker's key. The accounts and their history stay.
  */
 export const deleteConnection = <ThrowOnError extends boolean = false>(options: Options<DeleteConnectionData, ThrowOnError>): RequestResult<DeleteConnectionResponses, DeleteConnectionErrors, ThrowOnError> => (options.client ?? client).delete<DeleteConnectionResponses, DeleteConnectionErrors, ThrowOnError>({ url: '/api/finance/connections/{connection_id}', ...options });
 
@@ -355,6 +355,37 @@ export const joinAccount = <ThrowOnError extends boolean = false>(options: Optio
  * What each owner put into one of your accounts in `month`'s month.
  */
 export const getAccountContributions = <ThrowOnError extends boolean = false>(options: Options<GetAccountContributionsData, ThrowOnError>): RequestResult<GetAccountContributionsResponses, GetAccountContributionsErrors, ThrowOnError> => (options.client ?? client).get<GetAccountContributionsResponses, GetAccountContributionsErrors, ThrowOnError>({ url: '/api/finance/accounts/{account_id}/contributions', ...options });
+
+/**
+ * Get Bank App
+ */
+export const getBankApp = <ThrowOnError extends boolean = false>(options?: Options<GetBankAppData, ThrowOnError>): RequestResult<GetBankAppResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetBankAppResponses, unknown, ThrowOnError>({ url: '/api/finance/bank-app', ...options });
+
+/**
+ * Save Bank App
+ */
+export const saveBankApp = <ThrowOnError extends boolean = false>(options: Options<SaveBankAppData, ThrowOnError>): RequestResult<SaveBankAppResponses, SaveBankAppErrors, ThrowOnError> => (options.client ?? client).put<SaveBankAppResponses, SaveBankAppErrors, ThrowOnError>({
+    url: '/api/finance/bank-app',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Link Trading212
+ *
+ * Link the account the key reads, or give its connection a new key, and sync it.
+ */
+export const linkTrading212 = <ThrowOnError extends boolean = false>(options: Options<LinkTrading212Data, ThrowOnError>): RequestResult<LinkTrading212Responses, LinkTrading212Errors, ThrowOnError> => (options.client ?? client).post<LinkTrading212Responses, LinkTrading212Errors, ThrowOnError>({
+    url: '/api/finance/trading212',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * List Transactions
@@ -714,6 +745,20 @@ export const listUpcomingPayments = <ThrowOnError extends boolean = false>(optio
  * Get Connection
  */
 export const getHealthConnection = <ThrowOnError extends boolean = false>(options?: Options<GetHealthConnectionData, ThrowOnError>): RequestResult<GetHealthConnectionResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetHealthConnectionResponses, unknown, ThrowOnError>({ url: '/api/health/connection', ...options });
+
+/**
+ * Link Garmin
+ *
+ * Link Garmin, or give the connection a new key, and sync it.
+ */
+export const linkGarmin = <ThrowOnError extends boolean = false>(options: Options<LinkGarminData, ThrowOnError>): RequestResult<LinkGarminResponses, LinkGarminErrors, ThrowOnError> => (options.client ?? client).put<LinkGarminResponses, LinkGarminErrors, ThrowOnError>({
+    url: '/api/health/connection',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
 
 /**
  * Sync Now

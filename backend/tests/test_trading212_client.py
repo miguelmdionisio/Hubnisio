@@ -72,7 +72,7 @@ def page(items: list[dict[str, Any]], following: str | None) -> httpx.Response:
     return ok({"items": items, "nextPagePath": following})
 
 
-def client(api: FakeApi, clock: Clock | None = None, key: ApiKey | Path = KEY) -> Trading212Client:
+def client(api: FakeApi, clock: Clock | None = None, key: ApiKey = KEY) -> Trading212Client:
     clock = clock or Clock()
     return Trading212Client(key, transport=httpx.MockTransport(api), clock=clock, sleep=clock.sleep)
 
@@ -295,23 +295,6 @@ async def test_errors_by_status(status: int, error: type[Trading212Error], code:
             await t212.get_summary()
     assert raised.value.code == code
     assert str(raised.value) == f"Trading 212 error {code}"
-
-
-async def test_a_key_file_is_read_at_the_first_request(tmp_path: Path) -> None:
-    path = tmp_path / "invest"
-    path.write_text("# Invest\nkey = key-123\n\nsecret=secret-456\n", encoding="utf-8")
-    api = FakeApi(ok(SUMMARY))
-    async with client(api, key=path) as t212:
-        await t212.get_summary()
-    expected = base64.b64encode(b"key-123:secret-456").decode()
-    assert api.requests[0].headers["authorization"] == f"Basic {expected}"
-
-
-async def test_a_missing_key_file_fails_the_request(tmp_path: Path) -> None:
-    with pytest.raises(KeyFileError) as raised:
-        async with client(FakeApi(), key=tmp_path / "missing") as t212:
-            await t212.get_summary()
-    assert raised.value.code == "KEY_FILE"
 
 
 @pytest.mark.parametrize(

@@ -52,7 +52,7 @@ class Clock:
 TEST_KEY = ApiKey(KEY)
 
 
-def client_for(api: FakeGarmin, clock: Clock, key: ApiKey | Path = TEST_KEY) -> GarminClient:
+def client_for(api: FakeGarmin, clock: Clock, key: ApiKey = TEST_KEY) -> GarminClient:
     return GarminClient(key, transport=httpx.MockTransport(api), clock=clock, sleep=clock.sleep)
 
 

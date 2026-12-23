@@ -3,7 +3,6 @@
 import argparse
 import asyncio
 import os
-import re
 import secrets
 import sys
 import uuid
@@ -12,18 +11,15 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import LiteralString
 
-import httpx
 import psycopg
 from cryptography.exceptions import InvalidTag
 from psycopg import sql
 from psycopg.rows import TupleRow
-from pydantic import ValidationError
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core import push
-from hubnisio.core.auth import Principal
 from hubnisio.core.crypto import get_secret_box
 from hubnisio.core.db import get_engine, get_sessionmaker
 from hubnisio.core.enrolment import make_link
@@ -32,35 +28,26 @@ from hubnisio.core.models import (
     User,
 )
 from hubnisio.core.settings import get_settings
-from hubnisio.finance import linking, tasks
+from hubnisio.finance import keys as bank_keys
+from hubnisio.finance import linking
 from hubnisio.finance.categorize.run import run_all
 from hubnisio.finance.fx.sources import FxClient
 from hubnisio.finance.fx.store import earliest_transaction_day, rate_summary, refresh_rates
 from hubnisio.finance.ingest.renormalize import renormalize_account
-from hubnisio.finance.linking import link_trading212
-from hubnisio.finance.models import Account, Connection, RecurringSeries
+from hubnisio.finance.models import Account, BankApp, Connection, RecurringSeries
 from hubnisio.finance.prices.sources import PriceClient
 from hubnisio.finance.prices.store import price_summary, refresh_prices, set_symbol
-from hubnisio.finance.providers.trading212.client import Trading212Client
-from hubnisio.finance.providers.trading212.errors import (
-    KeyFileError,
-    KeyRejected,
-    MissingPermission,
-    Trading212Error,
-)
+from hubnisio.finance.providers.trading212.client import read_key_file as read_trading212_key
+from hubnisio.finance.providers.trading212.errors import KeyFileError
 from hubnisio.finance.recurring.run import detect_recurring
-from hubnisio.finance.sync import SyncTrigger
 from hubnisio.health import sync as health_sync
-from hubnisio.health import tasks as health_tasks
 from hubnisio.health.ingest import fact_counts, renormalize_member
 from hubnisio.health.models import Connection as HealthConnection
 from hubnisio.health.models import ConnectionStatus as HealthStatus
-from hubnisio.health.models import ProviderName as HealthProvider
 from hubnisio.health.providers.garmin import errors as garmin
 from hubnisio.health.providers.garmin.client import GarminClient
-from hubnisio.health.providers.garmin.normalize import normalize as garmin_normalize
+from hubnisio.health.providers.garmin.client import read_key_file as read_garmin_key
 from hubnisio.health.scoping import of_member
-from hubnisio.jobs import app as job_app
 from hubnisio.people import add_person
 
 
@@ -217,123 +204,60 @@ async def prices_symbol(ticker: str, symbol: str | None) -> int:
 
 
 # A file in the keys folder: no path, no hidden files.
-KEY_FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
-
-
-async def t212_link(
-    email: str,
-    key_file: str,
-    *,
-    client_factory: Callable[[Path], Trading212Client] = Trading212Client,
-) -> int:
-    """Link the Trading 212 account a key file reads for a member (ADR-0008), then queue its
-    first sync. Prints no key, value or account number."""
-    email = email.strip().lower()
-    if not KEY_FILE_NAME.fullmatch(key_file):
-        print("--key-file takes a file's name in the keys folder, e.g. invest.", file=sys.stderr)
-        return 1
-    path = get_settings().trading212_keys_dir / key_file
-    user_id = await _member_id(email)
-    if user_id is None:
-        print(f"No user has the email {email}.", file=sys.stderr)
-        return 1
-    principal = Principal(user_id=user_id, is_admin=False)
-
-    try:
-        async with client_factory(path) as client:
-            summary = await client.get_summary()
-    except KeyFileError as exc:
-        print(f"{exc.message} See the README for the format.", file=sys.stderr)
-        return 1
-    except KeyRejected:
-        print(
-            "Trading 212 rejected the key. Check it, and the IP addresses it's limited to.",
-            file=sys.stderr,
-        )
-        return 1
-    except MissingPermission:
-        print("The key lacks the Account data permission.", file=sys.stderr)
-        return 1
-    except (Trading212Error, httpx.HTTPError, ValidationError) as exc:
-        print(f"Couldn't read the account summary: {exc}.", file=sys.stderr)
-        return 1
-
-    async with get_sessionmaker()() as session, session.begin():
-        connection, account = await link_trading212(
-            session, principal, key_file=key_file, summary=summary
-        )
-    async with job_app.open_async():
-        await tasks.defer_sync(connection.id, trigger=SyncTrigger.INITIAL)
-    print(
-        f"Linked Trading 212 for {email}: account {account.id}. Its first sync is queued; "
-        "the worker fetches the whole history."
-    )
-    return 0
-
-
 async def _member_id(email: str) -> uuid.UUID | None:
     async with get_sessionmaker()() as session:
         return await session.scalar(select(User.id).where(User.email == email))
 
 
-async def garmin_link(
-    email: str,
-    key_file: str,
-    key_expires: date,
-    *,
-    client_factory: Callable[[Path], GarminClient] = GarminClient,
-) -> int:
-    """Link a member's Garmin account from a personal API key file (ADR-0009), then queue its
-    first sync. Garmin doesn't say when a key lapses, so the member gives the date. Prints no
-    key or value."""
-    email = email.strip().lower()
-    if not KEY_FILE_NAME.fullmatch(key_file):
-        print("--key-file takes a file's name in the keys folder, e.g. garmin.", file=sys.stderr)
-        return 1
-    if key_expires <= date.today():
-        print("--key-expires must be a day after today.", file=sys.stderr)
-        return 1
-    user_id = await _member_id(email)
+async def keys_import(email: str) -> int:
+    """Move one person's key files into the database (ADR-0011): the Enable Banking application
+    of HUBNISIO_ENABLE_BANKING_APP_ID, and their connections' own keys. The files stay
+    until somebody deletes them. Prints no key. Safe to run again."""
+    settings = get_settings()
+    user_id = await _member_id(email.strip().lower())
     if user_id is None:
         print(f"No user has the email {email}.", file=sys.stderr)
         return 1
-    path = get_settings().garmin_keys_dir / key_file
+    box = get_secret_box()
+    moved: list[str] = []
     try:
-        async with client_factory(path) as client:
-            profile = await client.get_profile()
-    except garmin.KeyFileError as exc:
-        print(f"{exc.message} See the README for the format.", file=sys.stderr)
-        return 1
-    except garmin.KeyRejected:
-        print("Garmin rejected the key. Check it, or make a new one.", file=sys.stderr)
-        return 1
-    except (garmin.GarminError, httpx.HTTPError) as exc:
-        print(f"Couldn't read the Garmin profile: {exc}.", file=sys.stderr)
-        return 1
-    time_zone = garmin_normalize("profile", profile.raw, None).time_zone
-
-    async with get_sessionmaker()() as session, session.begin():
-        connection = await session.scalar(
-            select(HealthConnection).where(
-                of_member(HealthConnection, user_id),
-                HealthConnection.provider == HealthProvider.GARMIN,
+        async with get_sessionmaker()() as session, session.begin():
+            if settings.enable_banking_app_id and await session.get(BankApp, user_id) is None:
+                pem = settings.enable_banking_key_file.read_text(encoding="utf-8")
+                await bank_keys.bank_app_client(settings.enable_banking_app_id, pem).aclose()
+                await bank_keys.save_bank_app(
+                    session, box, user_id, settings.enable_banking_app_id, pem
+                )
+                moved.append("Enable Banking")
+            brokers = await session.scalars(
+                select(Connection).where(
+                    Connection.user_id == user_id,
+                    Connection.key_file.is_not(None),
+                    Connection.key_encrypted.is_(None),
+                )
             )
-        )
-        if connection is None:
-            connection = HealthConnection(user_id=user_id, provider=HealthProvider.GARMIN)
-            session.add(connection)
-        connection.key_file = key_file
-        connection.key_expires_on = key_expires
-        connection.status = HealthStatus.ACTIVE
-        connection.time_zone = time_zone or connection.time_zone
-        await session.flush()
-        connection_id = connection.id
-    async with job_app.open_async():
-        await health_tasks.defer_sync(connection_id, trigger=health_sync.SyncTrigger.INITIAL)
-    print(
-        f"Linked Garmin for {email}, its key valid until {key_expires}. Its first sync is "
-        f"queued; the worker reads everything since {health_sync.BACKFILL_START}."
-    )
+            for broker in brokers:
+                key = read_trading212_key(settings.trading212_keys_dir / (broker.key_file or ""))
+                broker.key_encrypted = bank_keys.seal_api_key(box, broker.id, key)
+                moved.append("Trading 212")
+            watches = await session.scalars(
+                select(HealthConnection).where(
+                    of_member(HealthConnection, user_id),
+                    HealthConnection.key_file.is_not(None),
+                    HealthConnection.key_encrypted.is_(None),
+                )
+            )
+            for watch in watches:
+                found = read_garmin_key(settings.garmin_keys_dir / (watch.key_file or ""))
+                watch.key_encrypted = box.encrypt(found.key, health_sync.key_context(watch.id))
+                moved.append("Garmin")
+    except (KeyFileError, garmin.KeyFileError) as exc:
+        print(f"Nothing moved. {exc.message}", file=sys.stderr)
+        return 1
+    except (OSError, bank_keys.BadKey) as exc:
+        print(f"Nothing moved. Enable Banking key: {exc}", file=sys.stderr)
+        return 1
+    print(f"Moved into the database: {', '.join(moved) or 'nothing new'}.")
     return 0
 
 
@@ -508,20 +432,26 @@ async def check_secrets() -> int:
     backup, the keys from the password manager, and they have to match."""
     box = get_secret_box()
     async with get_sessionmaker()() as session:
-        connections = (
-            await session.scalars(
-                select(Connection).where(Connection.session_id_encrypted.is_not(None))
+        connections = await session.execute(
+            select(Connection.id, Connection.session_id_encrypted).where(
+                Connection.session_id_encrypted.is_not(None)
             )
-        ).all()
+        )
+        found = [(value or "", linking.session_id_context(id_)) for id_, value in connections]
+        found += await bank_keys.sealed(session)
+        watches = await session.execute(
+            select(HealthConnection.id, HealthConnection.key_encrypted).where(
+                HealthConnection.key_encrypted.is_not(None)
+            )
+        )
+        found += [(value or "", health_sync.key_context(id_)) for id_, value in watches]
     failed = 0
-    for connection in connections:
+    for value, context in found:
         try:
-            box.decrypt(
-                connection.session_id_encrypted or "", linking.session_id_context(connection.id)
-            )
+            box.decrypt(value, context)
         except InvalidTag, ValueError:
             failed += 1
-    print(f"Provider secrets: {len(connections) - failed} of {len(connections)} decrypt.")
+    print(f"Provider secrets: {len(found) - failed} of {len(found)} decrypt.")
     return 1 if failed else 0
 
 
@@ -681,12 +611,10 @@ async def _run(args: argparse.Namespace) -> int:
                 return await app_login()
             case "ai-login":
                 return await ai_login(args.email, revoke=args.revoke)
-            case "t212-link":
-                return await t212_link(args.email, args.key_file)
+            case "keys-import":
+                return await keys_import(args.email)
             case "renormalize":
                 return await renormalize(args.account)
-            case "garmin-link":
-                return await garmin_link(args.email, args.key_file, args.key_expires)
             case "garmin-sync":
                 return await garmin_sync(args.email)
             case "garmin-backfill":
@@ -747,32 +675,11 @@ def main(argv: list[str] | None = None) -> int:
         "--revoke", action="store_true", help="drop the login and its connection string"
     )
 
-    t212_parser = commands.add_parser(
-        "t212-link",
-        help="link a member's Trading 212 account from an API key file, and sync it",
+    keys_parser = commands.add_parser(
+        "keys-import",
+        help="move a person's bank, Trading 212 and Garmin key files into the database",
     )
-    t212_parser.add_argument("--email", required=True)
-    t212_parser.add_argument(
-        "--key-file",
-        required=True,
-        help="the key file's name in the Trading 212 keys folder (secrets/trading212)",
-    )
-
-    garmin_link_parser = commands.add_parser(
-        "garmin-link",
-        help="link a member's Garmin account from a personal API key file, and sync it",
-    )
-    garmin_link_parser.add_argument("--email", required=True)
-    garmin_link_parser.add_argument(
-        "--key-file", required=True, help="the key file's name in the Garmin keys folder"
-    )
-    garmin_link_parser.add_argument(
-        "--key-expires",
-        required=True,
-        type=date.fromisoformat,
-        metavar="YYYY-MM-DD",
-        help="the day the key lapses, as Garmin showed it when making the key",
-    )
+    keys_parser.add_argument("--email", required=True, help="whose key files they are")
 
     garmin_sync_parser = commands.add_parser(
         "garmin-sync", help="sync Garmin now, from where the last sync stopped"

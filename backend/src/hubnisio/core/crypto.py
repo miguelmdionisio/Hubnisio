@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Self
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import HTTPException, status
 
 from hubnisio.core.settings import get_settings
 
@@ -75,3 +76,13 @@ class SecretBox:
 @lru_cache
 def get_secret_box() -> SecretBox:
     return SecretBox.from_file(get_settings().encryption_keys_file)
+
+
+def get_box() -> SecretBox:
+    """FastAPI dependency: the box, or 503."""
+    try:
+        return get_secret_box()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "The hub's encryption keys aren't configured."
+        ) from exc

@@ -25,10 +25,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.settings import get_settings
 from hubnisio.finance.categorize.run import after_sync
 from hubnisio.finance.ingest.apply import APPLY_FAILED, NORMALIZERS, apply_payloads
 from hubnisio.finance.joint import syncs_elsewhere
+from hubnisio.finance.keys import open_client
 from hubnisio.finance.models import (
     AccountOwner,
     Connection,
@@ -44,7 +44,6 @@ from hubnisio.finance.models import (
 )
 from hubnisio.finance.prices.store import account_instruments, store_broker_prices
 from hubnisio.finance.providers.base import Fetched, Provider
-from hubnisio.finance.providers.enable_banking.client import EnableBankingClient
 from hubnisio.finance.providers.enable_banking.errors import (
     EnableBankingError,
     PaginationError,
@@ -53,7 +52,6 @@ from hubnisio.finance.providers.enable_banking.errors import (
     WrongPeriod,
 )
 from hubnisio.finance.providers.trading212 import errors as t212
-from hubnisio.finance.providers.trading212.client import Trading212Client
 
 logger = logging.getLogger(__name__)
 
@@ -83,17 +81,6 @@ class SyncOutcome:
     failed: int = 0
     rate_limited: bool = False
     session_ended: bool = False
-
-
-def default_client(connection: Connection) -> Provider:
-    settings = get_settings()
-    match connection.provider:
-        case ProviderName.ENABLE_BANKING:
-            return EnableBankingClient.from_settings(settings)
-        case ProviderName.TRADING212:
-            if not connection.key_file:
-                raise RuntimeError(f"Connection {connection.id} names no key file.")
-            return Trading212Client(settings.trading212_keys_dir / connection.key_file)
 
 
 async def active_connection_ids() -> list[uuid.UUID]:
@@ -131,7 +118,7 @@ async def sync_connection(
     *,
     trigger: SyncTrigger,
     psu_headers: Mapping[str, str] | None = None,
-    client_factory: Callable[[Connection], Provider] = default_client,
+    client_factory: Callable[[Connection], Provider] | None = None,
 ) -> SyncOutcome:
     sessionmaker = get_sessionmaker()
     started_at = datetime.now(UTC)
@@ -165,9 +152,14 @@ async def sync_connection(
                 .order_by(ProviderAccount.account_id)
             )
         ).all()
+        opened = (
+            client_factory(connection)
+            if client_factory is not None
+            else await open_client(session, connection)
+        )
 
     outcome = SyncOutcome(provider)
-    async with client_factory(connection) as client:
+    async with opened as client:
         for uid, account_id, elsewhere in links:
             if elsewhere:
                 continue

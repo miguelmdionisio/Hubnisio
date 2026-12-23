@@ -249,7 +249,11 @@ def hub(private_key: rsa.RSAPrivateKey) -> Iterator[Hub]:
         async with hub.client() as client:
             yield client
 
+    async def opened() -> EnableBankingClient:
+        return hub.client()
+
     app.dependency_overrides[finance_api.get_enable_banking] = banking
+    app.dependency_overrides[finance_api.bank_opener] = lambda: opened
     app.dependency_overrides[finance_api.get_box] = lambda: BOX
     finance_api._bank_cache.clear()  # pyright: ignore[reportPrivateUsage]
     with job_app.replace_connector(jobs):
@@ -995,10 +999,10 @@ async def test_removing_a_person_leaves_a_joint_account_whole(
     await share(hub, people)
     hub.bank.requests.clear()
 
-    def client(_settings: object) -> EnableBankingClient:
+    async def client(_session: object, _user_id: object) -> EnableBankingClient:
         return hub.client()
 
-    monkeypatch.setattr(leaving.EnableBankingClient, "from_settings", client)
+    monkeypatch.setattr(leaving, "bank_client", client)
     monkeypatch.setattr(leaving, "get_secret_box", lambda: BOX)
     async with hub.api(people.owner) as api:
         removed = await api.delete(f"/api/people/{people.member.user_id}")

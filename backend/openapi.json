@@ -913,7 +913,7 @@
           "finance"
         ],
         "summary": "Delete Connection",
-        "description": "Close the bank session (and consent, where the bank supports it). The accounts and\ntheir history stay.",
+        "description": "Close the bank session (and consent, where the bank supports it), or forget the\nbroker's key. The accounts and their history stay.",
         "operationId": "deleteConnection",
         "parameters": [
           {
@@ -1338,6 +1338,94 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/bank-app": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Get Bank App",
+        "operationId": "getBankApp",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankAppOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Save Bank App",
+        "operationId": "saveBankApp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankAppIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/trading212": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Link Trading212",
+        "description": "Link the account the key reads, or give its connection a new key, and sync it.",
+        "operationId": "linkTrading212",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Trading212In"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -3149,6 +3237,39 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HealthConnection"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Link Garmin",
+        "description": "Link Garmin, or give the connection a new key, and sync it.",
+        "operationId": "linkGarmin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GarminIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -5472,6 +5593,62 @@
         ],
         "title": "Bank"
       },
+      "BankAppIn": {
+        "properties": {
+          "app_id": {
+            "type": "string",
+            "title": "App Id"
+          },
+          "private_key": {
+            "type": "string",
+            "title": "Private Key"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_id",
+          "private_key"
+        ],
+        "title": "BankAppIn"
+      },
+      "BankAppOut": {
+        "properties": {
+          "app_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Id"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          },
+          "redirect_url": {
+            "type": "string",
+            "title": "Redirect Url"
+          }
+        },
+        "type": "object",
+        "required": [
+          "app_id",
+          "saved_at",
+          "redirect_url"
+        ],
+        "title": "BankAppOut"
+      },
       "BatteryOut": {
         "properties": {
           "points": {
@@ -6441,17 +6618,6 @@
             ],
             "title": "Days Left"
           },
-          "key_file": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Key File"
-          },
           "last_synced_at": {
             "anyOf": [
               {
@@ -6497,7 +6663,6 @@
           "status",
           "valid_until",
           "days_left",
-          "key_file",
           "last_synced_at",
           "syncing",
           "last_error",
@@ -7064,6 +7229,25 @@
           "fitness"
         ],
         "title": "FormFigure"
+      },
+      "GarminIn": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "key_expires_on": {
+            "type": "string",
+            "format": "date",
+            "title": "Key Expires On"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "key_expires_on"
+        ],
+        "title": "GarminIn"
       },
       "HTTPValidationError": {
         "properties": {
@@ -11713,6 +11897,24 @@
           "signals"
         ],
         "title": "Today"
+      },
+      "Trading212In": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "secret": {
+            "type": "string",
+            "title": "Secret"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "secret"
+        ],
+        "title": "Trading212In"
       },
       "Training": {
         "properties": {

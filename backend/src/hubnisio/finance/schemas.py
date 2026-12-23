@@ -53,7 +53,6 @@ class ConnectionOut(BaseModel):
     status: ConnectionStatus
     valid_until: datetime | None  # null when access doesn't expire (Trading 212's key)
     days_left: int | None  # days until the consent expires; warn from 14
-    key_file: str | None  # Trading 212: the name of the API key's file
     last_synced_at: datetime | None
     syncing: bool
     last_error: str | None  # error code of the latest finished sync, if it failed

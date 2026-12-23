@@ -6,7 +6,7 @@ Every query that returns account data is scoped through `finance.scoping` (ADR-0
 import ipaddress
 import time
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
@@ -18,13 +18,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from hubnisio.core.auth import Principal, require_recent_passkey
-from hubnisio.core.crypto import SecretBox, get_secret_box
+from hubnisio.core.crypto import SecretBox, get_box
 from hubnisio.core.models import User
 from hubnisio.core.settings import get_settings
 from hubnisio.finance import joint, linking, schemas, tasks
 from hubnisio.finance.balances import latest_balances
 from hubnisio.finance.deps import CurrentPrincipal, DbSession
 from hubnisio.finance.insights.spending import add_months, month_start
+from hubnisio.finance.keys import NoBankApp, bank_client
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
@@ -64,27 +65,28 @@ STALE_RUN = timedelta(minutes=30)
 _bank_cache: dict[str, tuple[float, list[schemas.Bank]]] = {}
 
 
-async def get_enable_banking() -> AsyncIterator[EnableBankingClient]:
+async def get_enable_banking(
+    session: DbSession, principal: CurrentPrincipal
+) -> AsyncIterator[EnableBankingClient]:
     try:
-        client = EnableBankingClient.from_settings(get_settings())
-    except (RuntimeError, OSError) as exc:
+        client = await bank_client(session, principal.user_id)
+    except NoBankApp as exc:
         raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, f"Enable Banking isn't configured: {exc}"
+            status.HTTP_409_CONFLICT, "Save your Enable Banking key first."
         ) from exc
     async with client:
         yield client
 
 
-def get_box() -> SecretBox:
-    try:
-        return get_secret_box()
-    except (OSError, ValueError) as exc:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, f"Encryption keys aren't configured: {exc}"
-        ) from exc
+def bank_opener(
+    session: DbSession, principal: CurrentPrincipal
+) -> Callable[[], Awaitable[EnableBankingClient]]:
+    """For what may not need a bank at all, such as disconnecting a broker."""
+    return lambda: bank_client(session, principal.user_id)
 
 
 Banking = Annotated[EnableBankingClient, Depends(get_enable_banking)]
+OpenBank = Annotated[Callable[[], Awaitable[EnableBankingClient]], Depends(bank_opener)]
 Box = Annotated[SecretBox, Depends(get_box)]
 
 
@@ -196,24 +198,27 @@ async def delete_connection(
     connection_id: uuid.UUID,
     session: DbSession,
     principal: CurrentPrincipal,
-    client: Banking,
+    open_bank: OpenBank,
     box: Box,
 ) -> Response:
-    """Close the bank session (and consent, where the bank supports it). The accounts and
-    their history stay."""
+    """Close the bank session (and consent, where the bank supports it), or forget the
+    broker's key. The accounts and their history stay."""
     connection = await _own_connection(session, principal, connection_id)
     if connection.status is ConnectionStatus.ACTIVE and connection.session_id_encrypted:
         session_id = box.decrypt(
             connection.session_id_encrypted, linking.session_id_context(connection.id)
         )
         try:
-            await client.delete_session(session_id)
-        except SessionEnded:
+            async with await open_bank() as client:
+                await client.delete_session(session_id)
+        except NoBankApp, SessionEnded:
             pass
         except EnableBankingError as exc:
             raise _bad_gateway(exc) from exc
     connection.status = ConnectionStatus.REVOKED
     connection.session_id_encrypted = None
+    connection.key_encrypted = None
+    connection.key_file = None
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -698,7 +703,6 @@ async def _connections_out(
             days_left=(
                 max((connection.valid_until - now).days, 0) if connection.valid_until else None
             ),
-            key_file=connection.key_file,
             last_synced_at=connection.last_synced_at,
             syncing=connection.id in syncing,
             last_error=last_error.get(connection.id),

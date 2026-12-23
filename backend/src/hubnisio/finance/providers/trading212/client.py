@@ -1,7 +1,7 @@
 """Trading 212 Public API client (https://docs.trading212.com/api), read-only.
 
-Every call carries the API key and secret as HTTP Basic auth. The key lives in a file
-(`read_key_file`), never in the database, and never in a stored payload or a log.
+Every call carries the API key and secret as HTTP Basic auth. Neither is ever in a
+stored payload or a log.
 
 Rate limits are per account and per endpoint, and every response says where it stands in
 `x-ratelimit-*` headers (`reset` is a Unix time). When an endpoint's allowance is used up, the
@@ -98,14 +98,13 @@ def read_key_file(path: Path) -> ApiKey:
 class Trading212Client:
     def __init__(
         self,
-        key: ApiKey | Path,
+        key: ApiKey,
         *,
         http: httpx.AsyncClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
-        """`key` is the key itself, or its file, read at the first request."""
         self._key = key
         self._owns_http = http is None
         self._http = http or httpx.AsyncClient(base_url=API_URL, timeout=30, transport=transport)
@@ -224,8 +223,6 @@ class Trading212Client:
     # Plumbing
 
     def _auth(self) -> httpx.BasicAuth:
-        if isinstance(self._key, Path):
-            self._key = read_key_file(self._key)
         return httpx.BasicAuth(self._key.key, self._key.secret)
 
     async def _get(self, path: str, params: Mapping[str, str] | None = None) -> dict[str, Any]:

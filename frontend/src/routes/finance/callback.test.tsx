@@ -16,7 +16,6 @@ const linked: ConnectionOut = {
   status: 'active',
   valid_until: '2027-04-20T12:00:00Z',
   days_left: 179,
-  key_file: null,
   last_synced_at: null,
   syncing: true,
   last_error: null,

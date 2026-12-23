@@ -3,16 +3,13 @@ import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
-from pathlib import Path
 from typing import Any
 
 import httpx
 import jwt
 import pytest
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import rsa
 
-from hubnisio.core.settings import Settings
 from hubnisio.finance.providers.base import Provider
 from hubnisio.finance.providers.enable_banking.client import (
     EnableBankingClient,
@@ -328,48 +325,6 @@ async def test_psu_headers_are_sent_only_when_given(private_key: rsa.RSAPrivateK
     assert not any(name.lower().startswith("psu-") for name in fake.requests[0].headers)
     assert fake.requests[1].headers["Psu-Ip-Address"] == "203.0.113.5"
     assert "203.0.113.5" not in json.dumps(fetched.request)
-
-
-def test_from_settings_loads_the_key(tmp_path: Path, private_key: rsa.RSAPrivateKey) -> None:
-    key_file = tmp_path / "enable-banking.pem"
-    key_file.write_bytes(
-        private_key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    settings = Settings(
-        database_url="postgresql://unused",
-        enable_banking_app_id=APP_ID,
-        enable_banking_key_file=key_file,
-    )
-
-    assert isinstance(EnableBankingClient.from_settings(settings), EnableBankingClient)
-
-
-def test_from_settings_rejects_missing_app_id_and_non_rsa_keys(tmp_path: Path) -> None:
-    key_file = tmp_path / "ec.pem"
-    key_file.write_bytes(
-        ec.generate_private_key(ec.SECP256R1()).private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-
-    with pytest.raises(RuntimeError, match="APP_ID is not set"):
-        EnableBankingClient.from_settings(
-            Settings(database_url="postgresql://unused", enable_banking_app_id="")
-        )
-    with pytest.raises(RuntimeError, match="not an RSA private key"):
-        EnableBankingClient.from_settings(
-            Settings(
-                database_url="postgresql://unused",
-                enable_banking_app_id=APP_ID,
-                enable_banking_key_file=key_file,
-            )
-        )
 
 
 def test_client_is_a_provider() -> None:

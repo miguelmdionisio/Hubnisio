@@ -15,9 +15,7 @@ from urllib.parse import quote
 import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
-from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
-from hubnisio.core.settings import Settings
 from hubnisio.finance.providers.base import Fetched
 from hubnisio.finance.providers.enable_banking.errors import (
     EnableBankingError,
@@ -77,15 +75,6 @@ class EnableBankingClient:
         self._clock = clock
         self._token: str | None = None
         self._token_expires_at = 0.0
-
-    @classmethod
-    def from_settings(cls, settings: Settings) -> Self:
-        if not settings.enable_banking_app_id:
-            raise RuntimeError("HUBNISIO_ENABLE_BANKING_APP_ID is not set.")
-        key = load_pem_private_key(settings.enable_banking_key_file.read_bytes(), password=None)
-        if not isinstance(key, RSAPrivateKey):
-            raise RuntimeError(f"{settings.enable_banking_key_file} is not an RSA private key.")
-        return cls(settings.enable_banking_app_id, key)
 
     async def __aenter__(self) -> Self:
         return self

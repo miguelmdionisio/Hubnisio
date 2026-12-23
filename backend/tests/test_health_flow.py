@@ -4,7 +4,6 @@ failures, renormalize, the API, and that a member sees only their own health dat
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from pathlib import Path
 from typing import Any
 
 import fit_data as fit
@@ -16,11 +15,11 @@ from people import Home, api
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import delete, func, select, update
 
-from hubnisio.cli import garmin_link, garmin_renormalize, garmin_sync
+from hubnisio.cli import garmin_renormalize, garmin_sync
 from hubnisio.core.auth import Principal
+from hubnisio.core.crypto import SecretBox, get_box
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.settings import get_settings
-from hubnisio.health import sync, tasks
+from hubnisio.health import linking, sync, tasks
 from hubnisio.health.ingest import fact_counts
 from hubnisio.health.insights import load, running
 from hubnisio.health.models import (
@@ -40,14 +39,18 @@ from hubnisio.health.models import (
     SyncStatus,
 )
 from hubnisio.health.providers.garmin import client as garmin_client
-from hubnisio.health.providers.garmin.client import GarminClient
+from hubnisio.health.providers.garmin.client import ApiKey, GarminClient
 from hubnisio.health.scoping import mine, own_connection
 from hubnisio.jobs import app as job_app
+from hubnisio.main import app
 
 pytestmark = pytest.mark.anyio
 
 TODAY = sync.today_in(g.TIME_ZONE)
 START = TODAY - timedelta(days=3)  # the backfill's first day in these tests: four days
+
+
+BOX = SecretBox({1: bytes(32)})
 
 
 async def _no_sleep(_seconds: float) -> None:
@@ -60,40 +63,41 @@ class Setup:
     garmin: g.FakeGarmin
     jobs: InMemoryConnector
 
-    def client(self, path: Path) -> GarminClient:
-        return GarminClient(path, transport=httpx.MockTransport(self.garmin), sleep=_no_sleep)
+    def client(self, key: ApiKey) -> GarminClient:
+        return GarminClient(key, transport=httpx.MockTransport(self.garmin), sleep=_no_sleep)
 
-    def connection_client(self, connection: Connection) -> GarminClient:
-        return self.client(get_settings().garmin_keys_dir / connection.key_file)
-
-    async def link(self, principal: Principal, expires: date | None = None) -> int:
+    async def link(
+        self, principal: Principal, expires: date | None = None, key: str = g.KEY
+    ) -> httpx.Response:
         expires = expires or TODAY + timedelta(days=200)
-        return await garmin_link(
-            await email_of(principal), "garmin", expires, client_factory=self.client
-        )
+        async with api(principal) as client:
+            body = {"key": key, "key_expires_on": expires.isoformat()}
+            return await client.put("/api/health/connection", json=body)
 
     async def sync(
         self, trigger: sync.SyncTrigger = sync.SyncTrigger.SCHEDULED, **kwargs: Any
     ) -> sync.SyncOutcome:
         connection = await connection_of(self.home.owner)
-        return await sync.sync_connection(
-            connection.id, trigger=trigger, client_factory=self.connection_client, **kwargs
-        )
+        return await sync.sync_connection(connection.id, trigger=trigger, **kwargs)
 
 
 @pytest.fixture
-def setup(home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
-    (tmp_path / "garmin").write_text(f"key={g.KEY}\n", encoding="utf-8")
-    monkeypatch.setenv("HUBNISIO_GARMIN_KEYS_DIR", str(tmp_path))
+def setup(home: Home, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
     monkeypatch.setattr(sync, "BACKFILL_START", START)
-    get_settings.cache_clear()
     garmin = g.FakeGarmin(
         weigh_ins=[TODAY - timedelta(days=1)], weight_goal_kg=68.0, activities=activities()
     )
     jobs = InMemoryConnector()
     with job_app.replace_connector(jobs):
-        yield Setup(home, garmin, jobs)
-    get_settings.cache_clear()
+        setup = Setup(home, garmin, jobs)
+        # The sync opens the stored key itself.
+        monkeypatch.setattr(sync, "get_secret_box", lambda: BOX)
+        monkeypatch.setattr(sync, "GarminClient", setup.client)
+        app.dependency_overrides[linking.garmin_factory] = lambda: setup.client
+        app.dependency_overrides[get_box] = lambda: BOX
+        yield setup
+        app.dependency_overrides.pop(linking.garmin_factory)
+        app.dependency_overrides.pop(get_box)
 
 
 async def connection_of(principal: Principal) -> Connection:
@@ -120,7 +124,7 @@ async def cursors_of(principal: Principal) -> dict[str, date]:
 
 
 async def linked(setup: Setup) -> Setup:
-    assert await setup.link(setup.home.owner) == 0
+    assert (await setup.link(setup.home.owner)).status_code == 204
     setup.jobs.jobs.clear()  # the worker took the initial sync
     return setup
 
@@ -174,11 +178,11 @@ FULL = {
 
 
 async def test_link_queues_the_first_sync(setup: Setup) -> None:
-    assert await setup.link(setup.home.owner) == 0
+    assert (await setup.link(setup.home.owner)).status_code == 204
 
     connection = await connection_of(setup.home.owner)
     assert connection.status is ConnectionStatus.ACTIVE
-    assert connection.key_file == "garmin"
+    assert g.KEY not in (connection.key_encrypted or g.KEY)
     assert connection.key_expires_on == TODAY + timedelta(days=200)
     assert connection.time_zone == g.TIME_ZONE
     (job,) = setup.jobs.jobs.values()
@@ -195,26 +199,23 @@ async def test_link_queues_the_first_sync(setup: Setup) -> None:
             .where(Connection.id == connection.id)
             .values(status=ConnectionStatus.EXPIRED)
         )
-    assert await setup.link(setup.home.owner, TODAY + timedelta(days=300)) == 0
+    assert (await setup.link(setup.home.owner, TODAY + timedelta(days=300))).status_code == 204
     again = await connection_of(setup.home.owner)
     assert again.id == connection.id
     assert again.status is ConnectionStatus.ACTIVE
     assert again.key_expires_on == TODAY + timedelta(days=300)
 
 
-async def test_link_refuses_bad_arguments(setup: Setup, capsys: pytest.CaptureFixture[str]) -> None:
-    email = await email_of(setup.home.owner)
-    assert await garmin_link(email, "../x", TODAY + timedelta(days=30)) == 1
-    assert "file's name" in capsys.readouterr().err
-    assert await garmin_link(email, "garmin", TODAY - timedelta(days=1)) == 1
-    assert "after today" in capsys.readouterr().err
-    assert await garmin_link("nobody@example.com", "garmin", TODAY + timedelta(days=9)) == 1
-    assert "No user has" in capsys.readouterr().err
-    assert await garmin_link(email, "missing", TODAY + timedelta(days=9)) == 1
-    assert "Can't read the key file" in capsys.readouterr().err
-    setup.garmin.key = "another-key"
-    assert await setup.link(setup.home.owner) == 1
-    assert "rejected the key" in capsys.readouterr().err
+async def test_a_key_that_doesnt_work_is_not_saved(setup: Setup) -> None:
+    owner = setup.home.owner
+    for expires, key in ((None, "two words"), (None, ""), (TODAY - timedelta(days=1), g.KEY)):
+        assert (await setup.link(owner, expires, key)).status_code == 400
+    assert setup.garmin.requests == []
+    refused = await setup.link(owner, key="another-key")
+    assert (refused.status_code, "rejected the key" in refused.text) == (400, True)
+    assert "another-key" not in refused.text
+    async with get_sessionmaker()() as session:
+        assert await own_connection(session, owner) is None
     assert setup.jobs.jobs == {}
 
 
@@ -284,7 +285,6 @@ async def test_a_rate_limit_ends_the_run_and_the_next_one_resumes(
 ) -> None:
     await linked(setup)
     setup.garmin.fail["spo2"] = 429
-    monkeypatch.setattr(sync, "default_client", setup.connection_client)
     connection = await connection_of(setup.home.owner)
 
     await tasks.sync_connection(str(connection.id), "initial")
@@ -375,16 +375,11 @@ async def test_cli_sync_and_backfill_print_counts(
     await linked(setup)
     email = await email_of(setup.home.owner)
 
-    assert await garmin_sync(email, client_factory=setup.connection_client) == 0
+    assert await garmin_sync(email) == 0
     assert "synced" in capsys.readouterr().out
     setup.garmin.requests.clear()
     since = TODAY - timedelta(days=1)
-    assert (
-        await garmin_sync(
-            email, since=since, kinds=["sleep"], client_factory=setup.connection_client
-        )
-        == 0
-    )
+    assert await garmin_sync(email, since=since, kinds=["sleep"]) == 0
     paths = {request.url.path.rsplit("/", 1)[-1] for request in setup.garmin.requests}
     assert paths == {"token", "settings", "v2", "dailySleepSummariesByDate"}
     assert "sleeps: 4" in capsys.readouterr().out
@@ -429,7 +424,7 @@ async def test_the_connection_as_the_member_who_linked_it(setup: Setup) -> None:
 
 
 async def test_a_key_lapsing_within_two_weeks_is_flagged(setup: Setup) -> None:
-    assert await setup.link(setup.home.owner, TODAY + timedelta(days=14)) == 0
+    assert (await setup.link(setup.home.owner, TODAY + timedelta(days=14))).status_code == 204
     async with api(setup.home.owner) as client:
         assert (await client.get("/api/health/connection")).json()["key_expires_soon"] is True
 
@@ -477,7 +472,7 @@ async def test_another_user_sees_nothing(setup: Setup) -> None:
 async def test_the_member_links_their_own_watch_apart(setup: Setup) -> None:
     await linked(setup)
     await setup.sync(sync.SyncTrigger.INITIAL)
-    assert await setup.link(setup.home.member) == 0
+    assert (await setup.link(setup.home.member)).status_code == 204
     member_connection = await connection_of(setup.home.member)
     owner_connection = await connection_of(setup.home.owner)
     assert member_connection.id != owner_connection.id

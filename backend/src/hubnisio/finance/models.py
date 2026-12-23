@@ -167,7 +167,7 @@ class PriceSource(enum.StrEnum):
 
 class Connection(Base):
     """One provider consent, owned by the user who gave it (PSD2 consent is personal). For
-    Trading 212, the member's API key, which lives in a file (ADR-0008)."""
+    Trading 212, the member's API key."""
 
     __tablename__ = "connections"
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
@@ -186,10 +186,27 @@ class Connection(Base):
     # SHA-256 of the `state` sent to the bank; lets the callback (even reloaded) find this row.
     auth_state_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    # Trading 212: the name of the key's file in the keys folder. Never the key itself.
+    # Trading 212: the API key and secret, encrypted (finance/keys.py).
+    key_encrypted: Mapped[str | None] = mapped_column(Text)
+    # The key's file before `cli keys-import` moved it in.
     key_file: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BankApp(Base):
+    """A person's own application at Enable Banking, which signs their requests (ADR-0011)."""
+
+    __tablename__ = "bank_apps"
+    __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE"), primary_key=True
+    )
+    app_id: Mapped[str] = mapped_column(String(64))
+    # The private key (PEM), encrypted and bound to the person and the application.
+    key_encrypted: Mapped[str] = mapped_column(Text)
+    saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Account(Base):

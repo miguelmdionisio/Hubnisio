@@ -827,6 +827,38 @@ export type Bank = {
 };
 
 /**
+ * BankAppIn
+ */
+export type BankAppIn = {
+    /**
+     * App Id
+     */
+    app_id: string;
+    /**
+     * Private Key
+     */
+    private_key: string;
+};
+
+/**
+ * BankAppOut
+ */
+export type BankAppOut = {
+    /**
+     * App Id
+     */
+    app_id: string | null;
+    /**
+     * Saved At
+     */
+    saved_at: string | null;
+    /**
+     * Redirect Url
+     */
+    redirect_url: string;
+};
+
+/**
  * BatteryOut
  */
 export type BatteryOut = {
@@ -1343,10 +1375,6 @@ export type ConnectionOut = {
      */
     days_left: number | null;
     /**
-     * Key File
-     */
-    key_file: string | null;
-    /**
      * Last Synced At
      */
     last_synced_at: string | null;
@@ -1673,6 +1701,20 @@ export type FormFigure = {
      * Fitness
      */
     fitness: number | null;
+};
+
+/**
+ * GarminIn
+ */
+export type GarminIn = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Key Expires On
+     */
+    key_expires_on: string;
 };
 
 /**
@@ -4067,6 +4109,20 @@ export type Today = {
 };
 
 /**
+ * Trading212In
+ */
+export type Trading212In = {
+    /**
+     * Key
+     */
+    key: string;
+    /**
+     * Secret
+     */
+    secret: string;
+};
+
+/**
  * Training
  */
 export type Training = {
@@ -5786,6 +5842,72 @@ export type GetAccountContributionsResponses = {
 
 export type GetAccountContributionsResponse = GetAccountContributionsResponses[keyof GetAccountContributionsResponses];
 
+export type GetBankAppData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/finance/bank-app';
+};
+
+export type GetBankAppResponses = {
+    /**
+     * Successful Response
+     */
+    200: BankAppOut;
+};
+
+export type GetBankAppResponse = GetBankAppResponses[keyof GetBankAppResponses];
+
+export type SaveBankAppData = {
+    body: BankAppIn;
+    path?: never;
+    query?: never;
+    url: '/api/finance/bank-app';
+};
+
+export type SaveBankAppErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SaveBankAppError = SaveBankAppErrors[keyof SaveBankAppErrors];
+
+export type SaveBankAppResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type SaveBankAppResponse = SaveBankAppResponses[keyof SaveBankAppResponses];
+
+export type LinkTrading212Data = {
+    body: Trading212In;
+    path?: never;
+    query?: never;
+    url: '/api/finance/trading212';
+};
+
+export type LinkTrading212Errors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type LinkTrading212Error = LinkTrading212Errors[keyof LinkTrading212Errors];
+
+export type LinkTrading212Responses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type LinkTrading212Response = LinkTrading212Responses[keyof LinkTrading212Responses];
+
 export type ListTransactionsData = {
     body?: never;
     path?: never;
@@ -6811,6 +6933,31 @@ export type GetHealthConnectionResponses = {
 };
 
 export type GetHealthConnectionResponse = GetHealthConnectionResponses[keyof GetHealthConnectionResponses];
+
+export type LinkGarminData = {
+    body: GarminIn;
+    path?: never;
+    query?: never;
+    url: '/api/health/connection';
+};
+
+export type LinkGarminErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type LinkGarminError = LinkGarminErrors[keyof LinkGarminErrors];
+
+export type LinkGarminResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type LinkGarminResponse = LinkGarminResponses[keyof LinkGarminResponses];
 
 export type SyncHealthData = {
     body?: never;

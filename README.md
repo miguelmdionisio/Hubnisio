@@ -20,10 +20,10 @@ Needs Docker Desktop, plus uv for the one-time key generation.
 
 First time only:
 
-1. `cp .env.example .env`, then set a real `POSTGRES_PASSWORD` and `HUBNISIO_APP_DB_PASSWORD` (the role the API and worker log in as), your email as `HUBNISIO_DEV_USER_EMAIL`, and the Enable Banking application ID. The ID is the name of the `.pem` file the Control Panel gave you when you registered the application, without `.pem`.
-2. Put that private key file at `secrets/enable-banking.pem`.
+1. `cp .env.example .env`, then set a real `POSTGRES_PASSWORD` and `HUBNISIO_APP_DB_PASSWORD` (the role the API and worker log in as) and your email as `HUBNISIO_DEV_USER_EMAIL`.
+2. Make an empty file at `secrets/enable-banking.pem`: Compose still expects one there. The real key is saved in the app (Bank connections → Enable Banking key), encrypted in the database; its application ID is the name of the `.pem` file the Control Panel gave you.
 3. In the Enable Banking Control Panel, allow `https://localhost:5173/finance/connections/callback` as the application's redirect URL, and link your own accounts there. In restricted mode that list is only a whitelist: it doesn't give the hub access. The hub still asks each bank for your consent (Bank connections → Link a bank), and Enable Banking returns only the accounts on the list.
-4. Generate the key that encrypts provider secrets. Keep a copy of both files in your password manager; backups are useless without them.
+4. Generate the key that encrypts provider secrets. Keep a copy in your password manager; backups are useless without it.
    ```bash
    cd backend && uv run python scripts/generate_encryption_key.py ../secrets/encryption-keys
    ```
@@ -81,7 +81,7 @@ The containers run as non-root with read-only filesystems, no capabilities and m
 
 The production stack's `backup` service takes a `pg_dump` every night at 02:00 UTC (or when the machine is next on), and [restic](https://restic.net) encrypts it before it leaves. The hub alerts your devices when the last good backup is over 48 hours old. It keeps 7 daily, 4 weekly and 12 monthly backups.
 
-Keep these in a password manager; without them a backup is useless or incomplete: the restic password, `secrets/encryption-keys`, `secrets/enable-banking.pem`, `.env.prod`, and the two storage keys below. Trading 212 and Garmin keys can be made again, and `ai-login` and passkeys are redone or restored.
+Keep these in a password manager; without them a backup is useless or incomplete: the restic password, `secrets/encryption-keys` (it opens the bank, Trading 212 and Garmin keys in the database), `.env.prod`, and the two storage keys below. Trading 212 and Garmin keys can be made again, and `ai-login` and passkeys are redone or restored.
 
 ### Set up (Backblaze B2, free up to 10 GB, no card)
 
@@ -215,21 +215,12 @@ To turn it off, set `HUBNISIO_AI_ENABLED=false` and run `docker compose up -d` a
 
 ## Linking Trading 212
 
-The hub reads a Trading 212 Invest account through Trading 212's own API, with a read-only key ([ADR-0008](docs/adr/0008-investments.md)). The key stays in a file: the database records only the file's name.
+The hub reads a Trading 212 Invest account through Trading 212's own API, with a read-only key ([ADR-0008](docs/adr/0008-investments.md)). The key is kept encrypted in the database and never shown again.
 
 1. In the Trading 212 app, go to Settings → API (Beta) and generate a key on the live account. Tick only **Account data**, **History**, **Portfolio** and **Metadata**: no orders and no pies, so the key can't trade. Metadata gives the holdings' types (ETF, stock); without it the hub syncs anyway and leaves them blank. If your public IP address doesn't change, limit the key to it. Copy the key and the secret; the secret is shown only once.
-2. Save both in a file in `secrets/trading212/`, named after the account, for example `secrets/trading212/invest`. It holds two lines; blank lines and lines starting with `#` are ignored:
-   ```
-   key=<API key>
-   secret=<API secret>
-   ```
-   Compose mounts that folder read-only into the api and worker containers. After adding it for the first time, run `docker compose up -d` so they get the mount.
-3. Link it to your user. The command checks the key against the account summary, creates the connection and the account, and queues the first sync, which fetches the whole history:
-   ```bash
-   docker compose exec api python -m hubnisio.cli t212-link --email you@example.com --key-file invest
-   ```
+2. On Bank connections, choose **Link Trading 212** and paste both. The hub checks the key against the account summary before saving it, then fetches the whole history.
 
-The account then shows on the Accounts page with its value (cash plus holdings at market value), and on Bank connections with "Sync now"; the scheduled syncs include it. The Investments page shows its cash, cost and result, each holding, and the dividends and interest it paid per month. It starts outside net worth: switch on "Include in net worth" on the Accounts page to count it, at its cash plus its holdings at each day's price, rebuilt from its trades. The Investments page checks that rebuild against Trading 212's own value, and shows the returns over a period: the result broken down into price movements, dividends, interest and fees, the time- and money-weighted returns, and the value against net deposits. Deposits and withdrawals pair with the bank's side as transfers, and dividends, interest and fees get their categories from rules. If Trading 212 later rejects the key (deleted, or your IP address changed), the connection shows "Needs linking again": fix the key or save a new one, then run the same command again. The account keeps its history. Each member links their own key.
+The account then shows on the Accounts page with its value (cash plus holdings at market value), and on Bank connections with "Sync now"; the scheduled syncs include it. The Investments page shows its cash, cost and result, each holding, and the dividends and interest it paid per month. It starts outside net worth: switch on "Include in net worth" on the Accounts page to count it, at its cash plus its holdings at each day's price, rebuilt from its trades. The Investments page checks that rebuild against Trading 212's own value, and shows the returns over a period: the result broken down into price movements, dividends, interest and fees, the time- and money-weighted returns, and the value against net deposits. Deposits and withdrawals pair with the bank's side as transfers, and dividends, interest and fees get their categories from rules. If Trading 212 later rejects the key (deleted, or your IP address changed), the connection shows "Needs linking again": choose **New key** there and paste a new one. The account keeps its history. Each member links their own key.
 
 Daily prices come from Yahoo Finance, fetched by the worker every afternoon. To fetch every day missing since each holding was bought (after linking, say), and the exchange rates of the instruments' currencies:
 
@@ -242,20 +233,12 @@ If an instrument has no symbol found ("no symbol found" in the output), look it 
 
 ## Linking Garmin
 
-Health reads a member's Garmin data through Garmin's Connect Personal API, with a personal key ([ADR-0009](docs/adr/0009-health-garmin.md)). Only that member ever sees it. The key stays in a file: the database records only the file's name and the day the key lapses.
+Health reads a member's Garmin data through Garmin's Connect Personal API, with a personal key ([ADR-0009](docs/adr/0009-health-garmin.md)). Only that member ever sees it. The key is kept encrypted in the database and never shown again.
 
 1. On connect.garmin.com, make a personal API key and note the date it expires (a year at most).
-2. Save it in a file in `secrets/garmin/`, for example `secrets/garmin/garmin`, as one line; blank lines and lines starting with `#` are ignored:
-   ```
-   key=<personal API key>
-   ```
-   Compose mounts that folder read-only into the api and worker containers. After adding it for the first time, run `docker compose up -d` so they get the mount.
-3. Link it to your user, with the key's expiry date. The command exchanges the key, reads your time zone, and queues the first sync, which reads everything since February 2025 (it takes a while: Garmin is asked politely, a day at a time for the night's detail):
-   ```bash
-   docker compose exec api python -m hubnisio.cli garmin-link --email you@example.com --key-file garmin --key-expires 2027-11-01
-   ```
+2. On Health's Garmin page, choose **Link Garmin**, paste the key and give that date. The hub tries the key, reads your time zone, and queues the first sync, which reads everything since February 2025 (it takes a while: Garmin is asked politely, a day at a time for the night's detail).
 
-The worker syncs every morning; `garmin-sync` syncs now, `garmin-backfill --since YYYY-MM-DD` reads days again, and `garmin-renormalize` rebuilds the health tables from the stored replies. Each prints counts only. When the key lapses or Garmin rejects it, make a new key and run `garmin-link` again.
+The worker syncs every morning; `garmin-sync` syncs now, `garmin-backfill --since YYYY-MM-DD` reads days again, and `garmin-renormalize` rebuilds the health tables from the stored replies. Each prints counts only. When the key lapses or Garmin rejects it, make a new one and choose **New key** on that page.
 
 ## Work on it without Docker
 

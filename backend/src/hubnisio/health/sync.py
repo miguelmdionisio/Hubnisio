@@ -32,8 +32,8 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hubnisio.core.crypto import get_secret_box
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.settings import get_settings
 from hubnisio.health.ingest import FileStatus, apply, ingest_activity_file
 from hubnisio.health.models import (
     Activity,
@@ -48,6 +48,7 @@ from hubnisio.health.models import (
 from hubnisio.health.providers.garmin.client import (
     ACTIVITY_PAGE,
     ENDPOINTS,
+    ApiKey,
     Fetched,
     GarminClient,
     windows,
@@ -95,7 +96,15 @@ class SyncOutcome:
 
 
 def default_client(connection: Connection) -> GarminClient:
-    return GarminClient(get_settings().garmin_keys_dir / connection.key_file)
+    if connection.key_encrypted is None:
+        raise RuntimeError(f"Health connection {connection.id} has no key.")
+    key = get_secret_box().decrypt(connection.key_encrypted, key_context(connection.id))
+    return GarminClient(ApiKey(key))
+
+
+def key_context(connection_id: uuid.UUID) -> str:
+    """Associated data that binds an encrypted key to its connection row."""
+    return f"health.connections.key:{connection_id}"
 
 
 async def active_connection_ids() -> list[uuid.UUID]:

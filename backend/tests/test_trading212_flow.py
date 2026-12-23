@@ -9,21 +9,18 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from analytics_data import email_of
 from people import Home, add, api, make_home
 from procrastinate.testing import InMemoryConnector
 from sqlalchemy import func, select, update
 
-from hubnisio.cli import t212_link
 from hubnisio.core.auth import Principal
+from hubnisio.core.crypto import SecretBox, get_box
 from hubnisio.core.db import get_sessionmaker
-from hubnisio.core.settings import get_settings
-from hubnisio.finance import sync, tasks
+from hubnisio.finance import keys, keys_api, sync, tasks
 from hubnisio.finance.ingest.renormalize import renormalize_account
 from hubnisio.finance.models import (
     Account,
@@ -41,9 +38,10 @@ from hubnisio.finance.models import (
     SyncRun,
     Transaction,
 )
-from hubnisio.finance.providers.trading212.client import Trading212Client
+from hubnisio.finance.providers.trading212.client import ApiKey, Trading212Client
 from hubnisio.finance.scoping import visible_account_ids
 from hubnisio.jobs import app as job_app
+from hubnisio.main import app
 
 pytestmark = pytest.mark.anyio
 
@@ -216,6 +214,9 @@ class FakeTrading212:
         return [request for request in self.requests if request.url.path.endswith(endpoint)]
 
 
+BOX = SecretBox({1: bytes(32)})
+
+
 async def _no_sleep(_seconds: float) -> None:
     return None
 
@@ -225,33 +226,39 @@ class Setup:
     home: Home
     t212: FakeTrading212
     jobs: InMemoryConnector
-    keys: Path
 
-    def client(self, path: Path) -> Trading212Client:
-        return Trading212Client(path, transport=httpx.MockTransport(self.t212), sleep=_no_sleep)
+    def client(self, key: ApiKey) -> Trading212Client:
+        return Trading212Client(key, transport=httpx.MockTransport(self.t212), sleep=_no_sleep)
 
-    async def link(self, principal: Principal, key_file: str = "invest") -> int:
-        return await t212_link(await email_of(principal), key_file, client_factory=self.client)
+    async def link(
+        self,
+        principal: Principal,
+        key: str = "key-1",
+        secret: str = "secret-1",  # noqa: S107
+    ) -> httpx.Response:
+        async with api(principal) as client:
+            body = {"key": key, "secret": secret}
+            return await client.post("/api/finance/trading212", json=body)
 
     async def sync(
         self, connection_id: uuid.UUID, trigger: sync.SyncTrigger = sync.SyncTrigger.SCHEDULED
     ) -> sync.SyncOutcome:
-        return await sync.sync_connection(
-            connection_id,
-            trigger=trigger,
-            client_factory=lambda connection: self.client(self.keys / (connection.key_file or "")),
-        )
+        return await sync.sync_connection(connection_id, trigger=trigger)
 
 
 @pytest.fixture
-def setup(home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
-    (tmp_path / "invest").write_text("key=key-1\nsecret=secret-1\n", encoding="utf-8")
-    monkeypatch.setenv("HUBNISIO_TRADING212_KEYS_DIR", str(tmp_path))
-    get_settings.cache_clear()
+def setup(home: Home, monkeypatch: pytest.MonkeyPatch) -> Iterator[Setup]:
     jobs = InMemoryConnector()
+    setup = Setup(home, FakeTrading212(), jobs)
+    # The sync opens the stored key itself.
+    monkeypatch.setattr(keys, "get_secret_box", lambda: BOX)
+    monkeypatch.setattr(keys, "Trading212Client", setup.client)
+    app.dependency_overrides[keys_api.broker_factory] = lambda: setup.client
+    app.dependency_overrides[get_box] = lambda: BOX
     with job_app.replace_connector(jobs):
-        yield Setup(home, FakeTrading212(), jobs, tmp_path)
-    get_settings.cache_clear()
+        yield setup
+    app.dependency_overrides.pop(keys_api.broker_factory)
+    app.dependency_overrides.pop(get_box)
 
 
 async def connection_of(principal: Principal) -> Connection:
@@ -293,13 +300,14 @@ async def test_link_then_sync_brings_in_value_cash_and_dividends(setup: Setup) -
     recent = await add(home, "-500", 0, on=TODAY - timedelta(days=4), counterparty="Trading 212")
     old = await add(home, "-1000", 0, on=TODAY - timedelta(days=80), counterparty="Trading 212")
 
-    assert await setup.link(home.owner) == 0
+    assert (await setup.link(home.owner)).status_code == 204
 
     (request,) = setup.t212.requests
     expected = base64.b64encode(b"key-1:secret-1").decode()
     assert request.headers["authorization"] == f"Basic {expected}"
     connection = await connection_of(home.owner)
-    assert (connection.status, connection.key_file) == (ConnectionStatus.ACTIVE, "invest")
+    assert connection.status is ConnectionStatus.ACTIVE
+    assert "key-1" not in (connection.key_encrypted or "key-1")
     assert (connection.institution_name, connection.institution_country) == ("Trading 212", None)
     assert connection.valid_until is None
     account = await account_of(home.owner)
@@ -384,7 +392,7 @@ async def test_link_then_sync_brings_in_value_cash_and_dividends(setup: Setup) -
 
     (listed_connection,) = [item for item in connections if item["id"] == str(connection.id)]
     assert listed_connection["provider"] == "trading212"
-    assert listed_connection["key_file"] == "invest"
+    assert not [name for name in listed_connection if "key" in name]
     assert listed_connection["days_left"] is None
     assert listed_connection["institution_country"] is None
     assert listed_connection["last_error"] is None
@@ -399,7 +407,7 @@ async def test_a_later_sync_pages_back_only_two_weeks(setup: Setup) -> None:
         movement("DEPOSIT", days, days, f"t{days}") for days in (1, 3, 20, 30, 40, 50)
     ]
     setup.t212.dividends = [dividend(1, days, f"d{days}") for days in (10, 100, 200)]
-    assert await setup.link(setup.home.owner) == 0
+    assert (await setup.link(setup.home.owner)).status_code == 204
     connection = await connection_of(setup.home.owner)
 
     await setup.sync(connection.id, sync.SyncTrigger.INITIAL)
@@ -413,7 +421,7 @@ async def test_a_later_sync_pages_back_only_two_weeks(setup: Setup) -> None:
 
 async def test_a_rejected_key_expires_the_connection_until_linked_again(setup: Setup) -> None:
     home = setup.home
-    assert await setup.link(home.owner) == 0
+    assert (await setup.link(home.owner)).status_code == 204
     connection = await connection_of(home.owner)
     setup.t212.errors[SUMMARY_PATH] = httpx.Response(401)
 
@@ -430,13 +438,13 @@ async def test_a_rejected_key_expires_the_connection_until_linked_again(setup: S
     assert (listed["status"], listed["last_error"]) == ("expired", "KEY_REJECTED")
     assert retry.status_code == 409
 
-    assert await setup.link(home.owner) == 0
+    assert (await setup.link(home.owner)).status_code == 204
     relinked = await connection_of(home.owner)  # one connection: the same one, active again
     assert (relinked.id, relinked.status) == (connection.id, ConnectionStatus.ACTIVE)
 
 
 async def test_a_rate_limit_that_lasts_fails_the_sync_for_a_retry(setup: Setup) -> None:
-    assert await setup.link(setup.home.owner) == 0
+    assert (await setup.link(setup.home.owner)).status_code == 204
     connection = await connection_of(setup.home.owner)
     setup.t212.limited.add("/api/v0/equity/history/transactions")
 
@@ -452,8 +460,8 @@ async def test_a_rate_limit_that_lasts_fails_the_sync_for_a_retry(setup: Setup) 
 
 async def test_linking_touches_only_the_users_own_accounts(setup: Setup) -> None:
     other = await make_home()
-    assert await setup.link(setup.home.owner) == 0
-    assert await setup.link(other.owner) == 0  # the same Trading 212 account, another user
+    assert (await setup.link(setup.home.owner)).status_code == 204
+    assert (await setup.link(other.owner)).status_code == 204
 
     mine, theirs = await account_of(setup.home.owner), await account_of(other.owner)
     assert mine.id != theirs.id
@@ -469,22 +477,24 @@ async def test_linking_touches_only_the_users_own_accounts(setup: Setup) -> None
     assert str(mine.id) not in [item["id"] for item in accounts]
 
 
-async def test_t212_link_refuses_what_it_cant_check(
-    setup: Setup, capsys: pytest.CaptureFixture[str]
-) -> None:
+async def test_a_key_that_doesnt_work_is_not_saved(setup: Setup) -> None:
     owner = setup.home.owner
-    assert await setup.link(owner, "../invest") == 1
-    assert "a file's name" in capsys.readouterr().err
-    assert await t212_link("nobody@example.com", "invest", client_factory=setup.client) == 1
-    assert await setup.link(owner, "missing") == 1
-    assert "Can't read the key file" in capsys.readouterr().err
 
-    setup.t212.errors[SUMMARY_PATH] = httpx.Response(401)
-    assert await setup.link(owner) == 1
-    assert "rejected the key" in capsys.readouterr().err
-    setup.t212.errors[SUMMARY_PATH] = httpx.Response(403)
-    assert await setup.link(owner) == 1
-    assert "Account data permission" in capsys.readouterr().err
+    async def refusal(**given: str) -> tuple[int, str]:
+        response = await setup.link(owner, **given)
+        return response.status_code, response.json()["detail"]
+
+    for given in ({"key": ""}, {"secret": "two words"}, {"key": "a\r\nX-Other: b"}):
+        assert (await refusal(**given))[0] == 400
+    assert setup.t212.requests == []
+    for status, code, words in (
+        (401, 400, "rejected the key"),
+        (403, 400, "Account data permission"),
+        (500, 502, "Try again"),
+    ):
+        setup.t212.errors[SUMMARY_PATH] = httpx.Response(status)
+        got, detail = await refusal()
+        assert (got, words in detail) == (code, True)
 
     async with get_sessionmaker()() as session:
         linked = await session.scalar(
@@ -528,7 +538,7 @@ async def test_a_sync_brings_in_fills_and_holdings_for_the_investments_page(setu
         movement("DEPOSIT", 1100, 80, "t1"),
     ]
     t212.dividends = [dividend(3.21, (TODAY - this_month).days, "d1")]
-    assert await setup.link(home.owner) == 0
+    assert (await setup.link(home.owner)).status_code == 204
     connection = await connection_of(home.owner)
     account = await account_of(home.owner)
 
@@ -608,7 +618,7 @@ async def test_a_sync_brings_in_fills_and_holdings_for_the_investments_page(setu
 async def test_another_users_investment_account_never_shows(setup: Setup) -> None:
     home = setup.home
     setup.t212.positions = [held("XWLD_EQ", 1, 110, 100)]
-    assert await setup.link(home.owner) == 0
+    assert (await setup.link(home.owner)).status_code == 204
     await setup.sync((await connection_of(home.owner)).id, sync.SyncTrigger.INITIAL)
 
     assert (await investments_of(home.member))["accounts"] == []
@@ -618,7 +628,7 @@ async def test_another_users_investment_account_never_shows(setup: Setup) -> Non
 
 async def test_orders_page_back_two_weeks_from_the_latest_fill(setup: Setup) -> None:
     setup.t212.transactions = [movement("DEPOSIT", 500, 1, "t1")]
-    assert await setup.link(setup.home.owner) == 0
+    assert (await setup.link(setup.home.owner)).status_code == 204
     connection = await connection_of(setup.home.owner)
     await setup.sync(connection.id, sync.SyncTrigger.INITIAL)
     assert len(setup.t212.calls("orders")) == 1
@@ -647,7 +657,7 @@ async def test_the_latest_sync_is_the_anchor_and_renormalize_rebuilds_it(setup: 
     home, t212 = setup.home, setup.t212
     t212.positions = [held("XWLD_EQ", 2, 220, 200)]
     t212.orders = [filled(1, "XWLD_EQ", 10, 2)]
-    assert await setup.link(home.owner) == 0
+    assert (await setup.link(home.owner)).status_code == 204
     connection = await connection_of(home.owner)
     account = await account_of(home.owner)
     await setup.sync(connection.id, sync.SyncTrigger.INITIAL)
@@ -684,7 +694,7 @@ async def test_the_latest_sync_is_the_anchor_and_renormalize_rebuilds_it(setup: 
 
 
 async def test_an_account_not_synced_since_holdings_came_shows_no_figures(setup: Setup) -> None:
-    assert await setup.link(setup.home.owner) == 0  # linked, but its first sync hasn't run
+    assert (await setup.link(setup.home.owner)).status_code == 204
 
     (shown,) = (await investments_of(setup.home.owner, months=3))["accounts"]
 
@@ -713,7 +723,7 @@ async def test_the_value_rebuilt_from_trades_is_checked_and_counts_in_net_worth(
     t212.transactions = [movement("DEPOSIT", 1000, 50, "t1")]
     t212.cash, t212.total_value = 300, 1070
     t212.instruments = [{"ticker": "XEUR_EQ", "currencyCode": "EUR", "type": "ETF"}]
-    assert await setup.link(home.owner) == 0
+    assert (await setup.link(home.owner)).status_code == 204
     connection = await connection_of(home.owner)
     account = await account_of(home.owner)
 
@@ -789,7 +799,7 @@ async def test_returns_break_down_the_result_of_what_the_sync_brought_in(setup: 
     t212.dividends = [dividend(0.5, 3, "d1")]
     t212.cash, t212.total_value = 201.50, 971.50
     t212.instruments = [{"ticker": "XEUR_EQ", "currencyCode": "EUR", "type": "ETF"}]
-    assert await setup.link(home.owner) == 0
+    assert (await setup.link(home.owner)).status_code == 204
     await setup.sync((await connection_of(home.owner)).id, sync.SyncTrigger.INITIAL)
     account = await account_of(home.owner)
 
@@ -836,7 +846,7 @@ async def test_returns_break_down_the_result_of_what_the_sync_brought_in(setup: 
 
 
 async def test_catch_up_syncs_a_connection_nothing_tried_for_20_hours(setup: Setup) -> None:
-    assert await setup.link(setup.home.owner) == 0
+    assert (await setup.link(setup.home.owner)).status_code == 204
     connection = await connection_of(setup.home.owner)
     await setup.sync(connection.id, sync.SyncTrigger.INITIAL)
     assert connection.id not in await sync.stale_connection_ids(tasks.CATCH_UP_AFTER)

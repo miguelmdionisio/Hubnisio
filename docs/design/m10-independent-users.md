@@ -104,6 +104,11 @@ One at a time, each committed once its checks pass. U2 to U5 end with a security
 - A command moves today's key files into the database. The files are deleted only when the user says so.
 - Every key is tested against the provider before it is saved. Saving or replacing one asks for the passkey again.
 - **Done when:** today's three connections sync with keys from the database.
+- **Built** on 2026-12-23 (migration 0028), with these details:
+  - An Enable Banking key belongs to a person (`finance.bank_apps`), a Trading 212 or Garmin key to its connection. Each is encrypted with its row's identity, so one copied onto another row, person or column doesn't open.
+  - Saving another Enable Banking application marks that person's banks as needing to be linked again: a consent belongs to the application that asked for it.
+  - The API's replies to invalid requests no longer repeat what was sent, which could hold a key.
+  - `cli keys-import --email` moves the key files in and leaves them. `t212-link` and `garmin-link` are gone. The files' settings, mounts and `key_file` columns go in U8, once the files are deleted.
 
 ### U6: Guided setup
 

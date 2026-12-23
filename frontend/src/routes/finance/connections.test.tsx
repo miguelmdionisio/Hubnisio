@@ -69,14 +69,13 @@ test('an empty list invites linking a bank', async () => {
   expect(await screen.findByText('No banks linked yet')).toBeDefined();
 });
 
-test('a Trading 212 connection syncs, and asks for t212-link when its key is rejected', async () => {
+test('a Trading 212 connection syncs, and asks for a new one when its key is rejected', async () => {
   const t212 = {
     provider: 'trading212' as const,
     institution_name: 'Trading 212',
     institution_country: null,
     valid_until: null,
     days_left: null,
-    key_file: 'invest',
     account_ids: ['a9'],
   };
   mockApi({
@@ -92,9 +91,8 @@ test('a Trading 212 connection syncs, and asks for t212-link when its key is rej
     (title) => title.closest('[data-slot="card"]') as HTMLElement,
   );
   const [active, expired] = cards as [HTMLElement, HTMLElement];
-  expect(within(active).getByText('1 account · API key file invest')).toBeDefined();
+  expect(within(active).getByText('1 account')).toBeDefined();
   expect(within(active).getByRole('button', { name: /sync now/i })).toBeDefined();
-  expect(within(expired).getByText(/Fix it or save a new one/)).toBeDefined();
-  expect(within(expired).getByText(/run.*again to keep syncing/)).toBeDefined();
+  expect(within(expired).getByText(/Save a new one to keep syncing/)).toBeDefined();
   expect(within(expired).queryByRole('button', { name: 'Link again' })).toBeNull();
 });

@@ -18,7 +18,8 @@ from hubnisio.core.db import get_engine, get_sessionmaker
 from hubnisio.core.models import AlertKind, Backup
 from hubnisio.core.settings import get_settings
 from hubnisio.finance import linking
-from hubnisio.finance.models import Connection
+from hubnisio.finance.models import BankApp, Connection
+from hubnisio.health.models import Connection as HealthConnection
 
 CACHES = (get_settings, get_engine, get_sessionmaker)
 
@@ -93,7 +94,11 @@ async def test_check_secrets_finds_one_that_does_not_decrypt(
     box = SecretBox({1: bytes(32)})
     async with get_sessionmaker()() as session, session.begin():
         # Other tests' connections hold made-up values; count this one alone.
-        await session.execute(update(Connection).values(session_id_encrypted=None))
+        await session.execute(
+            update(Connection).values(session_id_encrypted=None, key_encrypted=None)
+        )
+        await session.execute(update(HealthConnection).values(key_encrypted=None))
+        await session.execute(delete(BankApp))
         connection = await session.scalar(
             select(Connection).where(Connection.user_id == home.owner.user_id)
         )

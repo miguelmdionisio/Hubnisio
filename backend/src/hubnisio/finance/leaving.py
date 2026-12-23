@@ -8,7 +8,7 @@ from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core.crypto import get_secret_box
-from hubnisio.core.settings import get_settings
+from hubnisio.finance.keys import bank_client
 from hubnisio.finance.linking import session_id_context
 from hubnisio.finance.models import (
     Account,
@@ -20,7 +20,6 @@ from hubnisio.finance.models import (
     ProviderPayload,
     SyncRun,
 )
-from hubnisio.finance.providers.enable_banking.client import EnableBankingClient
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +40,7 @@ async def close_bank_access(session: AsyncSession, user_id: uuid.UUID) -> None:
             session_id = get_secret_box().decrypt(
                 connection.session_id_encrypted or "", session_id_context(connection.id)
             )
-            async with EnableBankingClient.from_settings(get_settings()) as client:
+            async with await bank_client(session, user_id) as client:
                 await client.delete_session(session_id)
         except Exception as exc:
             logger.warning(
@@ -96,6 +95,7 @@ async def forget_person(session: AsyncSession, user_id: uuid.UUID) -> None:
             auth_state_hash=None,
             valid_until=None,
             key_file=None,
+            key_encrypted=None,
         )
         .execution_options(synchronize_session=False)
     )

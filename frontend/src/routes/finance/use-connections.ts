@@ -65,8 +65,6 @@ export function describeSyncError(code: string, provider: ProviderName = 'enable
       return 'the API key lacks a permission (it needs account data, history and portfolio)';
     case 'RATE_LIMITED':
       return "Trading 212's rate limit was reached; it retries in a few minutes";
-    case 'KEY_FILE':
-      return "the hub couldn't read the API key's file";
     case 'WRONG_ACCOUNT':
       return 'the API key is for another Trading 212 account';
     case 'NETWORK':

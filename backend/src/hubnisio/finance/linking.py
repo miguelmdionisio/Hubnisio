@@ -10,8 +10,7 @@ A bank:
    account is never matched, even with the same IBAN: the user gets a copy of their own, and
    both are asked whether to share it (finance/joint.py).
 
-Trading 212: `link_trading212`, once `cli t212-link` has checked the member's key against the
-account summary.
+Trading 212: `link_trading212`, once the person's key has read the account summary.
 """
 
 import hashlib
@@ -27,6 +26,7 @@ from hubnisio.core.auth import Principal
 from hubnisio.core.crypto import SecretBox
 from hubnisio.core.models import User
 from hubnisio.finance.joint import request_shares
+from hubnisio.finance.keys import seal_api_key
 from hubnisio.finance.models import (
     Account,
     AccountOwner,
@@ -40,6 +40,7 @@ from hubnisio.finance.providers.base import Fetched
 from hubnisio.finance.providers.enable_banking.client import EnableBankingClient
 from hubnisio.finance.providers.enable_banking.errors import AlreadyAuthorized
 from hubnisio.finance.providers.enable_banking.schemas import SessionAccount
+from hubnisio.finance.providers.trading212.client import ApiKey
 from hubnisio.finance.providers.trading212.schemas import AccountSummary
 from hubnisio.finance.scoping import visible_account_ids
 
@@ -285,9 +286,10 @@ def bank_label(product: str | None, details: str | None, holder: str | None) -> 
 
 async def link_trading212(
     session: AsyncSession,
+    box: SecretBox,
     principal: Principal,
     *,
-    key_file: str,
+    key: ApiKey,
     summary: Fetched[AccountSummary],
 ) -> tuple[Connection, Account]:
     """Link the Trading 212 account a user's key reads, as theirs. The
@@ -295,7 +297,7 @@ async def link_trading212(
 
     The account is matched on `trading212:<account id>`, so linking again (a new key, or after
     the key was rejected) keeps its history. So does the member's connection to it: it gets the
-    new key file and is active again. A new account is an investment account, left out of net
+    new key and is active again. A new account is an investment account, left out of net
     worth until its value over time is built (ADR-0008, slice T3)."""
     uid = str(summary.data.id)
     identity = f"trading212:{uid}"
@@ -338,7 +340,6 @@ async def link_trading212(
             provider=ProviderName.TRADING212,
             institution_name=TRADING212,
             status=ConnectionStatus.ACTIVE,
-            key_file=key_file,
         )
         session.add(connection)
         await session.flush()
@@ -347,9 +348,9 @@ async def link_trading212(
                 connection_id=connection.id, provider_account_uid=uid, account_id=account.id
             )
         )
-    else:
-        connection.key_file = key_file
-        connection.status = ConnectionStatus.ACTIVE
+    connection.status = ConnectionStatus.ACTIVE
+    connection.key_encrypted = seal_api_key(box, connection.id, key)
+    connection.key_file = None
     session.add(
         ProviderPayload(
             connection_id=connection.id,

@@ -40,6 +40,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/errors';
 import { formatRelative } from '@/lib/format';
+import { BankKeyDialog, BankKeyRow, BrokerKeyDialog, useBankApp } from './keys';
 import { describeSyncError, useConnections, useStartConnection } from './use-connections';
 
 // Consent has to be renewed at the bank; warn this many days ahead.
@@ -52,13 +53,23 @@ const COUNTRIES = [
 export function ConnectionsPage() {
   const [pollUntil, setPollUntil] = useState(0);
   const [linking, setLinking] = useState(false);
+  const [keyFor, setKeyFor] = useState<'bank' | 'broker' | null>(null);
+  const [linkAfter, setLinkAfter] = useState(false);
+  const bankApp = useBankApp();
   const connections = useConnections(pollUntil);
+  // Asking a bank takes the person's own key, so that comes first.
+  const linkBank = () => {
+    const ready = bankApp.data?.app_id !== null;
+    setLinkAfter(!ready);
+    if (ready) setLinking(true);
+    else setKeyFor('bank');
+  };
 
   return (
     <>
       <PageHeader
         title="Bank connections"
-        actions={<Button onClick={() => setLinking(true)}>Link a bank</Button>}
+        actions={<Button onClick={linkBank}>Link a bank</Button>}
       />
       {connections.isPending && <Skeleton className="h-36 w-full max-w-xl" />}
       {connections.isError && (
@@ -77,7 +88,7 @@ export function ConnectionsPage() {
             </CardDescription>
           </CardHeader>
           <CardFooter>
-            <Button onClick={() => setLinking(true)}>Link a bank</Button>
+            <Button onClick={linkBank}>Link a bank</Button>
           </CardFooter>
         </Card>
       )}
@@ -87,9 +98,32 @@ export function ConnectionsPage() {
             key={connection.id}
             connection={connection}
             onSyncQueued={() => setPollUntil(Date.now() + 60_000)}
+            onNewKey={() => setKeyFor('broker')}
           />
         ))}
       </div>
+      <BankKeyRow
+        onChange={() => {
+          setLinkAfter(false);
+          setKeyFor('bank');
+        }}
+      />
+      {connections.data && !connections.data.some((one) => one.provider === 'trading212') && (
+        <Button className="mt-2" variant="secondary" onClick={() => setKeyFor('broker')}>
+          <TrendingUp aria-hidden />
+          Link Trading 212
+        </Button>
+      )}
+      <BankKeyDialog
+        open={keyFor === 'bank'}
+        onClose={() => setKeyFor(null)}
+        onSaved={() => setLinking(linkAfter)}
+      />
+      <BrokerKeyDialog
+        open={keyFor === 'broker'}
+        onClose={() => setKeyFor(null)}
+        onSaved={() => setPollUntil(Date.now() + 60_000)}
+      />
       <LinkBankDialog open={linking} onOpenChange={setLinking} />
     </>
   );
@@ -98,9 +132,11 @@ export function ConnectionsPage() {
 function ConnectionCard({
   connection,
   onSyncQueued,
+  onNewKey,
 }: {
   connection: ConnectionOut;
   onSyncQueued: () => void;
+  onNewKey: () => void;
 }) {
   const queryClient = useQueryClient();
   const [confirming, setConfirming] = useState(false);
@@ -114,7 +150,6 @@ function ConnectionCard({
     },
   });
 
-  // Trading 212 is linked with a key file and `cli t212-link`, not through the browser.
   const broker = connection.provider === 'trading212';
   const country = connection.institution_country;
   const expired = connection.status === 'expired';
@@ -132,7 +167,6 @@ function ConnectionCard({
         </CardTitle>
         <CardDescription>
           {accounts} {accounts === 1 ? 'account' : 'accounts'}
-          {connection.key_file && ` · API key file ${connection.key_file}`}
           {connection.days_left !== null &&
             !expired &&
             ` · consent valid for ${connection.days_left} more days`}
@@ -163,10 +197,7 @@ function ConnectionCard({
         )}
         {expired &&
           (broker ? (
-            <p>
-              Trading 212 rejected the API key. Fix it or save a new one, then run{' '}
-              <code>t212-link</code> again to keep syncing.
-            </p>
+            <p>Trading 212 rejected the API key. Save a new one to keep syncing.</p>
           ) : (
             <p>The bank ended this consent. Link again to keep syncing.</p>
           ))}
@@ -191,6 +222,11 @@ function ConnectionCard({
             }
           >
             Link again
+          </Button>
+        )}
+        {broker && (
+          <Button variant={expired ? 'default' : 'outline'} onClick={onNewKey}>
+            New key
           </Button>
         )}
         {!expired && (

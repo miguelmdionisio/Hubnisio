@@ -99,7 +99,6 @@ function connection({
     status: 'active',
     valid_until: '2027-04-20T12:00:00Z',
     days_left: 170,
-    key_file: null,
     last_synced_at: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
     syncing: false,
     last_error: null,

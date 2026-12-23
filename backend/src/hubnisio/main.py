@@ -3,7 +3,9 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
 from hubnisio.core.auth import check_auth_config, get_principal
 from hubnisio.core.auth_api import public_router as sign_in_router
@@ -16,12 +18,14 @@ from hubnisio.finance.api import router as finance_router
 from hubnisio.finance.budgets_api import router as budgets_router
 from hubnisio.finance.insights_api import router as insights_router
 from hubnisio.finance.investments_api import router as investments_router
+from hubnisio.finance.keys_api import router as keys_router
 from hubnisio.finance.organize_api import router as organize_router
 from hubnisio.finance.recurring_api import router as recurring_router
 from hubnisio.finance.transactions_api import router as transactions_router
 from hubnisio.health.activities_api import router as activities_router
 from hubnisio.health.api import router as health_router
 from hubnisio.health.body_api import router as body_router
+from hubnisio.health.linking import router as garmin_router
 from hubnisio.health.performance_api import router as performance_router
 from hubnisio.health.recovery_api import router as recovery_router
 from hubnisio.health.sleep_api import router as sleep_router
@@ -51,6 +55,14 @@ app = FastAPI(
 )
 app.add_middleware(OriginCheck)
 
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+    """FastAPI's own reply, without echoing what was sent: it can hold a key."""
+    detail = [{name: error[name] for name in ("type", "loc", "msg")} for error in exc.errors()]
+    return JSONResponse({"detail": detail}, status.HTTP_422_UNPROCESSABLE_CONTENT)
+
+
 # Reachable without signing in: the health check, sign-in and enrolment. Nothing else.
 PUBLIC_ROUTERS = (core_router, sign_in_router)
 # Every other router, by domain: each needs a signed-in member, whatever its endpoints ask for.
@@ -61,6 +73,7 @@ ROUTERS = (
     people_router,
     # Finance
     finance_router,
+    keys_router,
     transactions_router,
     organize_router,
     insights_router,
@@ -69,6 +82,7 @@ ROUTERS = (
     recurring_router,
     # Health
     health_router,
+    garmin_router,
     activities_router,
     body_router,
     recovery_router,

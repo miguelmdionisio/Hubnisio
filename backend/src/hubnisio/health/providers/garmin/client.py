@@ -1,10 +1,10 @@
 """Garmin Connect Personal API client (ADR-0009), read-only.
 
-The member's personal key lives in a file (`read_key_file`), never in the database, a stored
-payload or a log. It is exchanged for a token: `POST` the key as `Authorization: ApiKey <key>`
-and the reply's body is the token itself, as plain text (a JWT valid about 24 hours). Data calls
-send it as `Authorization: Bearer <token>`. There is no refresh token: the client exchanges the
-key again when the token's `exp` is near, or once when a call is answered 401.
+The member's personal key is never in a stored payload or a log. It is exchanged for a token:
+`POST` the key as `Authorization: ApiKey <key>` and the reply's body is the token itself, as plain
+text (a JWT valid about 24 hours). Data calls send it as `Authorization: Bearer <token>`. There is
+no refresh token: the client exchanges the key again when the token's `exp` is near, or once when
+a call is answered 401.
 
 Garmin publishes no rate limits, so the client is polite: one call at a time, a short pause
 between calls, and on 429 it waits (`Retry-After`, else 5 s doubling) and gives up after a few
@@ -163,7 +163,7 @@ def token_expiry(token: str) -> float | None:
 class GarminClient:
     def __init__(
         self,
-        key: ApiKey | Path,
+        key: ApiKey,
         *,
         http: httpx.AsyncClient | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -171,7 +171,6 @@ class GarminClient:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         pause: float = PAUSE,
     ) -> None:
-        """`key` is the key itself, or its file, read at the first exchange."""
         self._key = key
         self._owns_http = http is None
         self._http = http or httpx.AsyncClient(
@@ -302,8 +301,6 @@ class GarminClient:
         return await self._exchange()
 
     async def _exchange(self) -> str:
-        if isinstance(self._key, Path):
-            self._key = read_key_file(self._key)
         attempts = 0
         while True:
             response = await self._call("POST", TOKEN_PATH, auth=f"ApiKey {self._key.key}")

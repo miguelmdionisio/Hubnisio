@@ -40,6 +40,9 @@ EXEMPT = {
     "/api/health": "the liveness check",
     "/api/auth": "by session, not user: tests/test_auth.py",
     "/api/people": "for the administrator, about people, not data: tests/test_people.py",
+    "/api/finance/bank-app": "the caller's own key, never shown: tests/test_keys.py",
+    "/api/finance/trading212": "the caller's own key, never shown: tests/test_keys.py",
+    "/api/health/connection": "the caller's own: tests/test_keys.py, tests/test_health_flow.py",
     "/api/push": "by session, not user: tests/test_push.py",
     "/api/finance/banks": "asks the bank provider, not the database",
     "/api/finance/connections POST": "starts a link at the bank: tests/test_finance_flow.py",
@@ -330,7 +333,7 @@ async def test_two_people_never_meet(
     monkeypatch.setenv("HUBNISIO_AI_SECRETS_DIR", str(tmp_path))
     get_settings.cache_clear()
     # The bank is never reached: nothing here is the caller's to close.
-    for provider in (finance_api.get_enable_banking, finance_api.get_box):
+    for provider in (finance_api.get_enable_banking, finance_api.bank_opener, finance_api.get_box):
         monkeypatch.setitem(app.dependency_overrides, provider, object)
     me = await make_home()  # their own accounts and one payment, before the other arrives
     await add(me, "-12.34", 7, description="PADARIA")
