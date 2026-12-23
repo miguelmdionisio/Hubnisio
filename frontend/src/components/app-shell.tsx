@@ -330,7 +330,8 @@ export function PageHeader({
   const domain = useCurrentDomain();
   return (
     // Installed on the iPhone the status bar sits over the page: the header pads for the notch.
-    <header className="sticky top-0 z-20 -mx-4 mb-5 flex min-h-[58px] flex-wrap items-center gap-x-3 gap-y-2 bg-background/88 px-4 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 backdrop-blur-md md:-mx-7 md:border-b md:px-7">
+    // Solid on the phone: seen through a blur, what scrolls by smears behind the clock.
+    <header className="sticky top-0 z-20 -mx-4 mb-5 flex min-h-[58px] flex-wrap items-center gap-x-3 gap-y-2 bg-background px-4 pt-[calc(0.625rem+env(safe-area-inset-top))] pb-2.5 md:-mx-7 md:border-b md:bg-background/88 md:px-7 md:backdrop-blur-md">
       {leading && <div className="-mr-0.5 flex items-center gap-2">{leading}</div>}
       <h1 className="min-w-0 truncate text-2xl font-bold tracking-[-0.02em] md:text-lg md:tracking-normal">
         {title}

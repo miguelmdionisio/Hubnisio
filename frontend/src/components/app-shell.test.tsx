@@ -136,23 +136,57 @@ test("says when the hub can't be reached, and tries again", async () => {
   await waitFor(() => expect(screen.queryByText("Can't reach the hub.")).toBeNull());
 });
 
-test('pulling down at the top of a page refetches its data', async () => {
+/** The rules page at rest, its page element, and how often its data was fetched. */
+async function rulesPage() {
   const calls = mockApi({ 'GET /api/finance/rules': () => [] });
-
   renderAt('/finance/rules');
   await screen.findByRole('heading', { name: 'Rules' });
-  await waitFor(() => expect(calls.some((call) => call.path === '/api/finance/rules')).toBe(true));
-  const before = calls.filter((call) => call.path === '/api/finance/rules').length;
+  const fetched = () => calls.filter((call) => call.path === '/api/finance/rules').length;
+  await waitFor(() => expect(fetched()).toBeGreaterThan(0));
+  return { main: document.getElementById('main') as HTMLElement, fetched };
+}
 
-  const main = document.getElementById('main') as HTMLElement;
+test('pulling the page down brings it along, refetches its data and closes again', async () => {
+  const { main, fetched } = await rulesPage();
+  const before = fetched();
+
   touch(main, 'touchstart', [{ x: 100, y: 100 }]);
   touch(main, 'touchmove', [{ x: 100, y: 140 }]);
+  // It follows the finger, held back like a rubber band.
+  expect(Number.parseFloat(main.style.top)).toBeGreaterThan(10);
+  expect(Number.parseFloat(main.style.top)).toBeLessThan(40);
+  expect(screen.queryByText('Refreshing')).toBeNull();
   touch(main, 'touchmove', [{ x: 100, y: 320 }]);
+  // Far enough: it refreshes without waiting for the finger, and rests open meanwhile.
+  expect(screen.getByText('Refreshing')).toBeTruthy();
   touch(main, 'touchend', [{ x: 100, y: 320 }]);
+  expect(main.style.top).toBe('56px');
 
-  await waitFor(() =>
-    expect(calls.filter((call) => call.path === '/api/finance/rules').length).toBeGreaterThan(
-      before,
-    ),
-  );
+  await waitFor(() => expect(fetched()).toBeGreaterThan(before));
+  await waitFor(() => expect(main.style.top).toBe('0px'), { timeout: 3000 });
+  expect(screen.queryByText('Refreshing')).toBeNull();
+});
+
+test('a short pull, a sideways swipe or a wavering tap refreshes nothing', async () => {
+  const { main, fetched } = await rulesPage();
+  const before = fetched();
+
+  touch(main, 'touchstart', [{ x: 100, y: 100 }]);
+  touch(main, 'touchmove', [{ x: 100, y: 160 }]);
+  touch(main, 'touchend', [{ x: 100, y: 160 }]);
+  expect(main.style.top).toBe('0px');
+
+  main.style.top = '';
+  for (const to of [
+    { x: 300, y: 160 }, // sideways
+    { x: 101, y: 103 }, // a tap
+    { x: 100, y: 20 }, // scrolling on
+  ]) {
+    touch(main, 'touchstart', [{ x: 100, y: 100 }]);
+    touch(main, 'touchmove', [to]);
+    touch(main, 'touchend', [to]);
+    expect(main.style.top).toBe('');
+  }
+  expect(screen.queryByText('Refreshing')).toBeNull();
+  expect(fetched()).toBe(before);
 });

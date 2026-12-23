@@ -236,18 +236,34 @@
     color: var(--primary-foreground);
   }
 
-  /* Touch (M9 P3): no grey flash on tap, no double-tap zoom or tap delay, and the shell itself
-   * doesn't rubber-band (scrolling lists and sheets still do). */
+  /* Touch (M9 P3): no grey flash on tap, no double-tap zoom or tap delay. */
   html {
     -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
     overscroll-behavior-y: none;
+  }
+  /* The iPhone's own bounce at the ends of a page. Elsewhere it stays off: Android would add its
+   * reload to our pull to refresh. */
+  @supports (-webkit-touch-callout: none) {
+    html {
+      overscroll-behavior-y: auto;
+    }
   }
   /* Controls aren't text: a long press doesn't select them or open the link preview. */
   :is(button, [role="button"], [role="tab"], [role="switch"], nav a) {
     -webkit-user-select: none;
     user-select: none;
     -webkit-touch-callout: none;
+  }
+}
+
+/* The pull-to-refresh spinner, turning a spoke at a time like the system's. */
+.spinner-turning {
+  animation: spinner-turning 0.8s steps(8) infinite;
+}
+@keyframes spinner-turning {
+  to {
+    transform: rotate(360deg);
   }
 }
 

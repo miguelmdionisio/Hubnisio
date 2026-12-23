@@ -224,6 +224,7 @@ Soft and round. Controls are fully rounded pills (9999px); list panels 18px; row
 - **Style:** a soft pill track (3px inset) of 28px buttons; the chosen one is soft-2 with semibold ink. Text segments, or 32px icon segments (moon, sun, monitor) for the theme. Each button reports `aria-pressed`.
 
 ### Page header
+- **Ground:** solid on the phone, where it runs up behind the clock; on desktop the ground at 88% over a blur.
 - **Content:** title; on desktop, on Finance pages, the sync freshness ("Synced 21 minutes ago" with a good dot; a dashed ring when stale; "BPI needs a look" in bad, linking to Bank connections); the page's actions.
 - **Health's freshness:** on every Health page, at every width, from `GET /api/health/connection` (`components/health-freshness.tsx`): "Garmin synced 3 hours ago" with a good dot; a dashed ring when the last successful sync is over 26 hours old (the daily task plus two hours' slack); "Garmin syncing" while one runs; "Garmin needs a look" in bad, linking to the Garmin page, when nothing is linked, the last sync failed, or the key lapses within 14 days or has lapsed.
 
