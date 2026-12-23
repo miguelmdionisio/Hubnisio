@@ -45,7 +45,7 @@ function TransactionRow({
   onApprove,
 }: {
   transaction: TransactionOut;
-  accountName: string;
+  accountName?: string; // left out where every row is the same account's
   onOpen: () => void;
   onApprove?: () => void;
 }) {
@@ -86,7 +86,7 @@ function TransactionRow({
                 <span className="ml-1 font-semibold text-primary">AI</span>
               )}
             </span>{' '}
-            · {accountName}
+            {accountName && `· ${accountName}`}
             {transaction.status === 'pending' && ' · Pending'}
           </span>
         </span>
@@ -135,6 +135,7 @@ export function TransactionDays({
   items,
   pending,
   showDays = true,
+  showAccount = true,
   onApprove,
   empty = 'No transactions',
   children,
@@ -142,6 +143,7 @@ export function TransactionDays({
   items: TransactionOut[] | undefined;
   pending: boolean;
   showDays?: boolean;
+  showAccount?: boolean;
   onApprove?: (transaction: TransactionOut) => void;
   empty?: string;
   children?: ReactNode; // after the list: a "Load more"
@@ -195,7 +197,9 @@ export function TransactionDays({
                   >
                     <TransactionRow
                       transaction={transaction}
-                      accountName={names.get(transaction.account_id) ?? '—'}
+                      accountName={
+                        showAccount ? (names.get(transaction.account_id) ?? '—') : undefined
+                      }
                       onOpen={() => setOpenId(transaction.id)}
                       onApprove={onApprove && (() => onApprove(transaction))}
                     />

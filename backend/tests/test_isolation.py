@@ -15,6 +15,7 @@ import pytest
 from analytics_data import Login, email_of, forget, new_account, populate
 from health_data import seed_health
 from people import Home, add, api, make_home
+from procrastinate.testing import InMemoryConnector
 from psycopg import sql
 from sqlalchemy import select
 
@@ -31,6 +32,7 @@ from hubnisio.finance.models import (
     Transfer,
 )
 from hubnisio.health.models import Activity
+from hubnisio.jobs import app as job_app
 from hubnisio.main import app
 
 pytestmark = pytest.mark.anyio
@@ -101,6 +103,9 @@ REFUSED: dict[tuple[str, str], list[Write]] = {
     ("PATCH", "/api/finance/accounts/{account_id}"): [
         lambda t, me: (f"accounts/{t.account}", {"display_name": "Mine"}),
         lambda t, me: (f"accounts/{me.private}", {"pot_category_id": str(t.category)}),
+    ],
+    ("PUT", "/api/finance/accounts/order"): [
+        lambda t, me: ("accounts/order", {"account_ids": [str(me.private), str(t.account)]})
     ],
     ("DELETE", "/api/finance/accounts/{account_id}"): [
         lambda t, me: (f"accounts/{t.account}?confirm=true", None)
@@ -182,6 +187,7 @@ HARMLESS: dict[tuple[str, str], Write] = {
         "transactions/approve-suggestions",
         {"transaction_ids": [str(t.transaction)]},
     ),
+    ("POST", "/api/finance/sync"): lambda t, me: ("sync", None),
     ("POST", "/api/finance/rules/preview"): lambda t, me: ("rules/preview", RULE),
     ("POST", "/api/finance/rules/run"): lambda t, me: ("rules/run", None),
     ("PUT", "/api/finance/budgets/overall"): lambda t, me: ("budgets/overall", BUDGET),
@@ -377,10 +383,15 @@ async def test_two_people_never_meet(
                     assert response.status_code in (404, 422), context
                     # Refused for what it names, not for its shape.
                     assert isinstance(response.json()["detail"], str), context
-            for (method, _), write in HARMLESS.items():
-                url, body = write(theirs, me)
-                response = await client.request(method, f"/api/finance/{url}", json=body)
-                assert response.status_code in (200, 204, 404), (url, response.text)
+            jobs = InMemoryConnector()
+            with job_app.replace_connector(jobs):
+                for (method, _), write in HARMLESS.items():
+                    url, body = write(theirs, me)
+                    response = await client.request(method, f"/api/finance/{url}", json=body)
+                    assert response.status_code in (200, 202, 204, 404), (url, response.text)
+            # Syncing the banks queued my own, and only mine.
+            queued = [job["args"]["connection_id"] for job in jobs.jobs.values()]
+            assert queued and not ids.intersection(queued)
 
         assert rows_about(migrated_database, ids) == before
     finally:

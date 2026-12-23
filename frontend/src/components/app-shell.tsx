@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
 import { Check, ChevronDown, Search, Shield, Users, WifiOff } from 'lucide-react';
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getMeOptions } from '@/api/@tanstack/react-query.gen';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Toaster } from '@/components/ui/sonner';
@@ -9,6 +9,7 @@ import { handleSignedOut } from '@/lib/auth';
 import { useHubUnreachable } from '@/lib/reachability';
 import { ThemeProvider } from '@/lib/theme';
 import { slideFor } from '@/lib/transitions';
+import { syncBanksNow } from '@/routes/finance/use-connections';
 import { DOMAINS, type Domain, domainForPath, FINANCE, HEALTH } from './domains';
 import { EdgeSwipeBack } from './edge-swipe-back';
 import { HealthFreshness } from './health-freshness';
@@ -66,6 +67,8 @@ function Shell() {
     document.documentElement.dataset.domain = domain.id;
   }, [domain.id]);
   useDetailPageOpensAtTop();
+  const queryClient = useQueryClient();
+  const syncBeforeRefresh = useCallback(() => syncBanksNow(queryClient), [queryClient]);
   return (
     <div className="min-h-dvh bg-background text-foreground md:flex">
       <a
@@ -84,7 +87,7 @@ function Shell() {
       </main>
       <TabBar domain={domain} />
       <Unreachable />
-      <PullToRefresh />
+      <PullToRefresh before={domain === FINANCE ? syncBeforeRefresh : undefined} />
       <ReauthDialog />
       <EdgeSwipeBack />
       <Toaster />

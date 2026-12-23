@@ -21,7 +21,7 @@ from hubnisio.core.auth import Principal, require_recent_passkey
 from hubnisio.core.crypto import SecretBox, get_box
 from hubnisio.core.models import User
 from hubnisio.core.settings import get_settings
-from hubnisio.finance import joint, linking, schemas, tasks
+from hubnisio.finance import joint, linking, schemas, sync, tasks
 from hubnisio.finance.balances import latest_balances
 from hubnisio.finance.deps import CurrentPrincipal, DbSession
 from hubnisio.finance.insights.spending import add_months, month_start
@@ -256,6 +256,24 @@ async def sync_connection(
     return schemas.SyncQueued(queued=queued)
 
 
+@router.post("/sync", status_code=status.HTTP_202_ACCEPTED, operation_id="syncBanks")
+async def sync_banks(
+    request: Request, session: DbSession, principal: CurrentPrincipal
+) -> schemas.BanksSync:
+    """Sync your banks if it's worth it: called when the app opens and on pull to refresh.
+    With the user's details the bank sets no limit; without them this may only use the fetches
+    the schedule leaves over."""
+    psu_headers = _psu_headers(request)
+    due = await sync.refreshable_connection_ids(
+        session, principal.user_id, attended=psu_headers is not None
+    )
+    queued = [
+        await tasks.defer_sync(connection_id, trigger=SyncTrigger.USER, psu_headers=psu_headers)
+        for connection_id in due
+    ]
+    return schemas.BanksSync(queued=sum(queued))
+
+
 # Accounts
 
 
@@ -274,7 +292,12 @@ async def list_accounts(
             .where(Account.id.in_(scope), AccountOwner.user_id == principal.user_id)
             # Accounts linked together share `created_at`: the id keeps their order
             # stable across updates, so the rows don't swap under the user's cursor.
-            .order_by(Account.institution_name, Account.created_at, Account.id)
+            .order_by(
+                AccountOwner.position.nulls_last(),
+                Account.institution_name,
+                Account.created_at,
+                Account.id,
+            )
         )
     ]
     ids = [account.id for account, _ in accounts]
@@ -285,6 +308,26 @@ async def list_accounts(
         _account_out(account, own, balances.get(account.id), counts, shared)
         for account, own in accounts
     ]
+
+
+@router.put("/accounts/order", status_code=status.HTTP_204_NO_CONTENT, operation_id="orderAccounts")
+async def order_accounts(
+    body: schemas.AccountOrder, session: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """Your own order, the main account first. Accounts left out come after these."""
+    owned = {
+        own.account_id: own
+        for own in await session.scalars(
+            select(AccountOwner).where(AccountOwner.user_id == principal.user_id)
+        )
+    }
+    if not owned.keys() >= set(body.account_ids):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account.")
+    places = {account_id: place for place, account_id in enumerate(body.account_ids)}
+    for account_id, own in owned.items():
+        own.position = places.get(account_id)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/accounts/{account_id}", operation_id="updateAccount")

@@ -514,6 +514,23 @@ async def test_sync_now_queues_one_sync_at_a_time(hub: Hub, people: People) -> N
     assert (job["args"]["trigger"], job["args"]["psu_headers"]) == ("user", None)
 
 
+async def test_opening_the_app_syncs_ones_own_banks(hub: Hub, people: People) -> None:
+    await hub.link(people.owner)
+    hub.jobs.reset()  # forget the initial sync, which never ran
+
+    async with hub.api(people.member) as client:
+        nothing = await client.post("/api/finance/sync")
+    async with hub.api(people.owner) as client:
+        first = await client.post("/api/finance/sync")
+        second = await client.post("/api/finance/sync")
+
+    assert (nothing.status_code, nothing.json()) == (202, {"queued": 0})
+    assert first.json() == {"queued": 1}
+    assert second.json() == {"queued": 0}  # one is waiting already
+    (job,) = hub.jobs.jobs.values()
+    assert job["args"]["trigger"] == "user"
+
+
 async def test_bad_requests(hub: Hub, people: People) -> None:
     async with hub.api(people.owner) as client:
         unknown_bank = await client.post(

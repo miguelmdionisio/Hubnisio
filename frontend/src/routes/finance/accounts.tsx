@@ -1,9 +1,22 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ChartLine, ChevronDown, ChevronRight, EyeOff, Landmark, Pencil } from 'lucide-react';
+import {
+  ArrowUp,
+  ChartLine,
+  ChevronDown,
+  ChevronRight,
+  EyeOff,
+  Landmark,
+  Pencil,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { deleteAccountMutation, updateAccountMutation } from '@/api/@tanstack/react-query.gen';
+import {
+  deleteAccountMutation,
+  listAccountsQueryKey,
+  orderAccountsMutation,
+  updateAccountMutation,
+} from '@/api/@tanstack/react-query.gen';
 import { deleteAccount } from '@/api/sdk.gen';
 import type { AccountDeleteBlocked, AccountOut, AccountUpdate } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
@@ -33,6 +46,7 @@ import {
 } from '@/components/ui/table';
 import { errorMessage } from '@/lib/errors';
 import { formatMoney, formatRelative } from '@/lib/format';
+import { accountTotals, BALANCE_LABELS } from './balances';
 import { CategoryPicker, categoryNames, useCategories } from './category-picker';
 import { Counts, JointRequests } from './joint-requests';
 import { NetWorth } from './net-worth';
@@ -41,14 +55,6 @@ import { useAccounts } from './use-accounts';
 
 const POT_NOTE =
   "An account you share and don't count as yours. What you move into it is spending in its category; its own spending and balance stay out of your totals.";
-
-const BALANCE_LABELS: Record<string, string> = {
-  ITAV: 'available',
-  CLAV: 'available',
-  ITBD: 'booked',
-  CLBD: 'booked',
-  TVAL: 'value', // a broker's: cash plus holdings at market value
-};
 
 export function AccountsPage() {
   const queryClient = useQueryClient();
@@ -59,6 +65,17 @@ export function AccountsPage() {
     // An account's settings show everywhere: net worth, upcoming payments, filters.
     onSuccess: () => queryClient.invalidateQueries(),
   });
+  const order = useMutation({
+    ...orderAccountsMutation(),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: listAccountsQueryKey() }),
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  /** One place up; at the top it's the main account, which Overview opens on. */
+  const moveUp = (index: number) => {
+    const ids = accounts.listed.map((account) => account.id);
+    ids.splice(index - 1, 0, ...ids.splice(index, 1));
+    order.mutate({ body: { account_ids: ids } });
+  };
   const [renaming, setRenaming] = useState<AccountOut | null>(null);
   const [hiding, setHiding] = useState<AccountOut | null>(null);
   const [deleting, setDeleting] = useState<AccountOut | null>(null);
@@ -107,7 +124,7 @@ export function AccountsPage() {
       {accounts.listed.length > 0 && (
         <ListPanel>
           <ul>
-            {accounts.listed.map((account) => (
+            {accounts.listed.map((account, index) => (
               <li key={account.id} className="rounded-[14px] px-3 py-3 hover:bg-surface-2/60">
                 <div className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-3.5">
                   <span
@@ -206,10 +223,23 @@ export function AccountsPage() {
                       </CategoryPicker>
                     </span>
                   )}
+                  {index > 0 && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="ml-auto"
+                      aria-label={`Move ${account.name} up`}
+                      disabled={order.isPending}
+                      onClick={() => moveUp(index)}
+                    >
+                      <ArrowUp />
+                      {index === 1 ? 'Make main' : 'Move up'}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="xs"
-                    className="ml-auto"
+                    className={index === 0 ? 'ml-auto' : undefined}
                     aria-label={`Hide ${account.name}`}
                     onClick={() => setHiding(account)}
                   >
@@ -257,18 +287,13 @@ function removal(account: AccountOut) {
 
 /** One total per currency, over the accounts counted in net worth. */
 function Totals({ accounts }: { accounts: AccountOut[] }) {
-  const totals = new Map<string, number>();
-  for (const account of accounts) {
-    if (!account.include_in_net_worth || account.is_pot || !account.balance) continue;
-    const { currency, amount } = account.balance;
-    totals.set(currency, (totals.get(currency) ?? 0) + Number(amount));
-  }
-  if (totals.size === 0) return null;
+  const totals = accountTotals(accounts);
+  if (totals.length === 0) return null;
   return (
     <p className="flex justify-between gap-3 px-3 pt-2 pb-2.5 text-[15px] font-semibold">
       <span>Total</span>
       <span className="text-right tabular-nums">
-        {[...totals].map(([currency, amount]) => (
+        {totals.map(([currency, amount]) => (
           <span key={currency} className="block">
             {formatMoney(amount, currency)}
           </span>

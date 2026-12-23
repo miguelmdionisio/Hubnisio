@@ -21,10 +21,10 @@ export function rubberBand(distance: number, height: number): number {
 /**
  * Pull the page down to refetch its data (M9 P4), the way iPhone apps do it: the page itself
  * comes down under the finger, the spinner fills in above it, and the page rests open until the
- * data is there. It refetches what the page shows, nothing more: a bank sync has its own button
- * and limits. Touch only; nothing happens while a sheet or dialog is open (they lock the page).
+ * data is there. It refetches what the page shows, after `before` (Finance asks the banks for
+ * what's new, which then arrives by itself). Touch only; nothing happens while a sheet or dialog is open (they lock the page).
  */
-export function PullToRefresh() {
+export function PullToRefresh({ before }: { before?: () => Promise<unknown> }) {
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState(0); // 0 to 1: how much of the spinner is drawn
   const [refreshing, setRefreshing] = useState(false);
@@ -58,7 +58,7 @@ export function PullToRefresh() {
       s.refreshing = true;
       setRefreshing(true);
       void Promise.allSettled([
-        queryClient.refetchQueries({ type: 'active' }),
+        Promise.resolve(before?.()).then(() => queryClient.refetchQueries({ type: 'active' })),
         new Promise((resolve) => setTimeout(resolve, MIN_SHOWN)),
       ]).then(() => {
         if (!mounted) return;
@@ -123,7 +123,7 @@ export function PullToRefresh() {
       document.removeEventListener('touchend', onEnd);
       document.removeEventListener('touchcancel', onEnd);
     };
-  }, [queryClient]);
+  }, [queryClient, before]);
 
   return (
     <div

@@ -36,6 +36,7 @@ export function DayBars({
   average,
   color = 'var(--foreground)',
   height = 220,
+  narrow = false,
   selected,
   onSelect,
 }: {
@@ -43,6 +44,7 @@ export function DayBars({
   average: string;
   color?: string;
   height?: number;
+  narrow?: boolean; // half the page wide: names a day a week, as on the phone
   selected?: string;
   onSelect?: (day: string | undefined) => void;
 }) {
@@ -56,7 +58,7 @@ export function DayBars({
   const avg = Number(average);
   const last = rows.length;
   const now = today();
-  const shown = (n: number) => desktop || n === 1 || n % 7 === 1 || n === last;
+  const shown = (n: number) => (desktop && !narrow) || n === 1 || n % 7 === 1 || n === last;
   const ticks = max > 0 ? (Math.abs(max - avg) > max * 0.08 ? [max, avg] : [max]) : [];
   const pick = onSelect ? (day: string) => onSelect(selected === day ? undefined : day) : undefined;
   return (

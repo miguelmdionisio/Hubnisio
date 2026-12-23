@@ -258,6 +258,8 @@ class AccountOwner(Base):
     pot_category_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.categories.id", ondelete="SET NULL")
     )
+    # Where it comes in this owner's lists, from 0, their main account; last without one.
+    position: Mapped[int | None] = mapped_column(Integer)
 
 
 class JointRequest(Base):

@@ -37,7 +37,8 @@ export function TabBar({ domain }: { domain: Domain }) {
 
   const tabClass = (index: number) =>
     cn(
-      'tap-area flex min-w-0 flex-col items-center gap-[3px] rounded-full pt-[7px] pb-1.5 [--tap-x:0px] [--tap-y:6px] text-[10.5px] font-medium transition-colors duration-150 [&>svg]:size-[22px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+      // `relative`: above the highlight, which is positioned and would cover it.
+      'tap-area relative flex min-w-0 flex-col items-center gap-[3px] rounded-full pt-[7px] pb-1.5 [--tap-x:0px] [--tap-y:6px] text-[10.5px] font-medium transition-colors duration-150 [&>svg]:size-[22px] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
       lit === index ? 'text-primary' : 'text-muted-foreground',
     );
   return (

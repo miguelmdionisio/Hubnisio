@@ -127,6 +127,14 @@ class AccountUpdate(BaseModel):
     pot_category_id: uuid.UUID | None = None  # an expense category; null clears it
 
 
+class AccountOrder(BaseModel):
+    account_ids: list[uuid.UUID] = Field(max_length=200)  # the main account first
+
+
+class BanksSync(BaseModel):
+    queued: int  # connections about to sync; the others are fresh, or out of fetches for now
+
+
 class AccountDeleteBlocked(BaseModel):
     """Why a delete needs `confirm=true`: what would go with the account."""
 

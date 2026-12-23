@@ -45,6 +45,16 @@ export type AccountDeleteBlocked = {
 };
 
 /**
+ * AccountOrder
+ */
+export type AccountOrder = {
+    /**
+     * Account Ids
+     */
+    account_ids: Array<string>;
+};
+
+/**
  * AccountOut
  */
 export type AccountOut = {
@@ -856,6 +866,16 @@ export type BankAppOut = {
      * Redirect Url
      */
     redirect_url: string;
+};
+
+/**
+ * BanksSync
+ */
+export type BanksSync = {
+    /**
+     * Queued
+     */
+    queued: number;
 };
 
 /**
@@ -5620,6 +5640,22 @@ export type SyncConnectionResponses = {
 
 export type SyncConnectionResponse = SyncConnectionResponses[keyof SyncConnectionResponses];
 
+export type SyncBanksData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/finance/sync';
+};
+
+export type SyncBanksResponses = {
+    /**
+     * Successful Response
+     */
+    202: BanksSync;
+};
+
+export type SyncBanksResponse = SyncBanksResponses[keyof SyncBanksResponses];
+
 export type ListAccountsData = {
     body?: never;
     path?: never;
@@ -5651,6 +5687,31 @@ export type ListAccountsResponses = {
 };
 
 export type ListAccountsResponse = ListAccountsResponses[keyof ListAccountsResponses];
+
+export type OrderAccountsData = {
+    body: AccountOrder;
+    path?: never;
+    query?: never;
+    url: '/api/finance/accounts/order';
+};
+
+export type OrderAccountsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type OrderAccountsError = OrderAccountsErrors[keyof OrderAccountsErrors];
+
+export type OrderAccountsResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type OrderAccountsResponse = OrderAccountsResponses[keyof OrderAccountsResponses];
 
 export type DeleteAccountData = {
     body?: never;

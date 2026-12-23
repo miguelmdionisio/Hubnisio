@@ -33,7 +33,7 @@ Each domain owns one accent colour. It marks the domain switcher, the active nav
 
 A slim bar at the top of the content: page title, the period or context (e.g. "October 2026"), and on the right the page's own controls. Finance pages that sum money put the **Mine / Household** segmented control here, as today. No breadcrumbs: the sidebar already says where you are.
 
-Overview shows sync freshness per provider (BPI, Revolut, Trading 212) as a status, with a dashed ring for anything stale.
+Overview says when each account's balance was updated, and names a connection only when it needs a look.
 
 ## iPhone (below about 768px)
 

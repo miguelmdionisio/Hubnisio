@@ -1,8 +1,9 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { ConnectionOut } from '@/api/types.gen';
 import { currentMonth, monthStart } from '@/lib/months';
 import {
+  account,
   budget,
   budgetsOut,
   categories,
@@ -51,8 +52,57 @@ function inDays(days: number): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+const accounts = [
+  { ...account, id: 'a1', name: 'Main', balance: balance('1500.50', 'ITAV') },
+  { ...account, id: 'a2', name: 'Everyday', balance: balance('80.00', 'ITBD') },
+  {
+    ...account,
+    id: 'a3',
+    name: 'Joint',
+    is_pot: true,
+    shared_with: ['Rui'],
+    balance: balance('400.00', 'ITAV'),
+  },
+  {
+    ...account,
+    id: 'a4',
+    name: 'Broker',
+    is_investment: true,
+    balance: balance('9000.00', 'TVAL'),
+  },
+];
+
+function balance(amount: string, balance_type: string) {
+  return {
+    amount,
+    currency: 'EUR',
+    balance_type,
+    fetched_at: new Date(Date.now() - 120 * 60_000).toISOString(),
+  };
+}
+
+/** The phone's pager, given a width (jsdom lays nothing out), and a way to swipe it. */
+async function phonePager() {
+  const pager = await screen.findByRole('region', { name: 'Accounts' });
+  Object.defineProperty(pager, 'clientWidth', { value: 375 });
+  return {
+    pager,
+    swipeTo: (index: number) => {
+      pager.scrollLeft = index * 375;
+      fireEvent.scroll(pager);
+    },
+  };
+}
+
+function onDesktop() {
+  const original = window.matchMedia;
+  vi.stubGlobal('matchMedia', (query: string) => ({ ...original(query), matches: true }));
+}
+
 function api(overrides: Record<string, (request: Request) => unknown> = {}) {
   return mockApi({
+    'GET /api/finance/accounts': () => accounts,
+    'POST /api/finance/sync': () => ({ queued: 0 }),
     'GET /api/finance/connections': () => [
       connection({ id: 'c-bpi', institution_name: 'Banco BPI', minutesAgo: 120 }),
       connection({ id: 'c-revolut', institution_name: 'Revolut', minutesAgo: 30 }),
@@ -107,26 +157,137 @@ function connection({
   };
 }
 
-/** One of the four figures at the top, by its label. */
-async function tile(label: string | RegExp) {
-  return (await screen.findByText(label)).closest('a') as HTMLAnchorElement;
-}
-
 /** The queries inside one section, found by its heading. */
 async function section(title: string) {
   const heading = await screen.findByRole('heading', { name: title });
   return within(heading.closest('section') as HTMLElement);
 }
 
-test('says when each bank last synced, next to the title', async () => {
+test('opens on the main account: its balance, and how fresh it is', async () => {
   api();
 
   renderAt('/');
 
-  expect(await screen.findByText('Banco BPI synced 2 hours ago')).toBeDefined();
-  expect(screen.getByText('Revolut synced 30 minutes ago')).toBeDefined();
+  const { pager } = await phonePager();
+  const [main] = pager.children;
+  expect(main?.textContent).toContain('€1,500.50');
+  expect(main?.textContent).toContain('Available, updated 2 hours ago');
+  // The banks' accounts, then all of them; the broker's is in net worth.
+  expect(within(pager).getAllByRole('heading')).toHaveLength(4);
+  expect(within(pager).queryByText(/Broker/)).toBeNull();
+  // Nothing is wrong, so nothing is said about the connections.
   expect(screen.queryByRole('link', { name: 'Check bank connections' })).toBeNull();
-  expect(screen.getByRole('heading', { name: 'Overview' })).toBeDefined();
+});
+
+test('swiping to an account takes the rest of the page with it', async () => {
+  const calls = api();
+
+  renderAt('/');
+
+  const { swipeTo } = await phonePager();
+  const latest = await section('Latest');
+  expect(latest.getByRole('link', { name: 'See all' }).getAttribute('href')).toBe(
+    '/finance/transactions?account=a1',
+  );
+  swipeTo(1);
+
+  await waitFor(() =>
+    expect(latest.getByRole('link', { name: 'See all' }).getAttribute('href')).toBe(
+      '/finance/transactions?account=a2',
+    ),
+  );
+  expect(
+    (await section('Spent this month'))
+      .getByRole('link', { name: 'Spending' })
+      .getAttribute('href'),
+  ).toBe('/finance/spending?account=a2');
+  for (const path of ['/api/finance/transactions', '/api/finance/insights/spending/month']) {
+    await waitFor(() =>
+      expect(
+        calls.some((call) => call.path === path && call.search.get('account_id') === 'a2'),
+      ).toBe(true),
+    );
+  }
+});
+
+test('the last swipe has every balance, their total without the pot, and net worth', async () => {
+  api();
+
+  renderAt('/');
+
+  const { pager, swipeTo } = await phonePager();
+  expect(pager.children[3]?.textContent).toContain('€1,580.50');
+  swipeTo(3);
+
+  const all = within(await screen.findByRole('region', { name: 'Balances' }));
+  expect(all.getAllByRole('button').map((row) => row.textContent)).toEqual([
+    expect.stringContaining('€1,500.50'),
+    expect.stringContaining('€80.00'),
+    expect.stringContaining('€400.00'),
+  ]);
+  const worth = all.getByRole('link', { name: /Net worth/ });
+  await waitFor(() => expect(worth.textContent).toContain('€10,220.00'));
+  expect(worth.textContent).toContain('+€120');
+  expect(worth.getAttribute('href')).toBe('/finance/accounts');
+
+  // A balance goes to its account.
+  fireEvent.click(all.getByRole('button', { name: /Everyday/ }));
+  expect(pager.scrollLeft).toBe(375);
+  expect(screen.queryByRole('region', { name: 'Balances' })).toBeNull();
+});
+
+test('arrow keys move between accounts, and the page remembers which', async () => {
+  api();
+
+  const { router } = renderAt('/');
+
+  const { pager } = await phonePager();
+  fireEvent.keyDown(pager, { key: 'ArrowRight' });
+  expect(pager.scrollLeft).toBe(375);
+  await act(() => router.navigate({ to: '/finance/budgets' }));
+  await act(() => router.navigate({ to: '/' }));
+
+  const latest = await section('Latest');
+  expect(latest.getByRole('link', { name: 'See all' }).getAttribute('href')).toBe(
+    '/finance/transactions?account=a2',
+  );
+});
+
+test('on the desktop the accounts sit side by side', async () => {
+  onDesktop();
+  api();
+
+  renderAt('/');
+
+  const main = await screen.findByRole('button', { name: /Main/ });
+  expect(main.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(screen.getByRole('button', { name: /Everyday/ }));
+  expect(main.getAttribute('aria-pressed')).toBe('false');
+  const latest = await section('Latest');
+  expect(latest.getByRole('link', { name: 'See all' }).getAttribute('href')).toBe(
+    '/finance/transactions?account=a2',
+  );
+});
+
+test('opening the page asks the banks for what is new, and shows an account updating', async () => {
+  let queued = false;
+  const calls = api({
+    'POST /api/finance/sync': () => {
+      queued = true;
+      return { queued: 1 };
+    },
+    'GET /api/finance/connections': () => [connection({ syncing: queued, account_ids: ['a1'] })],
+  });
+
+  renderAt('/');
+
+  const { pager } = await phonePager();
+  await waitFor(() => expect(pager.children[0]?.textContent).toContain('Updating…'));
+  expect(pager.children[1]?.textContent).not.toContain('Updating…');
+  const syncs = () => calls.filter((call) => call.path === '/api/finance/sync').length;
+  const before = syncs();
+  fireEvent(document, new Event('visibilitychange'));
+  await waitFor(() => expect(syncs()).toBe(before + 1));
 });
 
 test('flags a bank that needs a look, and links to the connections', async () => {
@@ -149,29 +310,19 @@ test('flags a bank that needs a look, and links to the connections', async () =>
   );
 });
 
-test('four figures open their pages: spent, left to spend, due soon, net worth', async () => {
+test('says what was spent against the month before, what is left, and what is due', async () => {
   api();
 
   renderAt('/');
 
-  const spent = await tile('Spent this month');
-  expect(spent.getAttribute('href')).toBe('/finance/spending');
-  await waitFor(() => expect(spent.textContent).toContain('€100'));
-  expect(spent.textContent).toContain('−€50 vs Aug');
-
-  const left = await tile('Left to spend');
-  expect(left.getAttribute('href')).toBe('/finance/budgets');
-  await waitFor(() => expect(left.textContent).toContain('€120')); // 670 available, 550 spent
-
-  const due = await tile('Due in 7 days');
-  expect(due.getAttribute('href')).toBe('/finance/recurring');
-  await waitFor(() => expect(due.textContent).toContain('€42.99'));
-  expect(due.textContent).toContain('2 bills');
-
-  const worth = await tile('Net worth');
-  expect(worth.getAttribute('href')).toBe('/finance/accounts');
-  await waitFor(() => expect(worth.textContent).toContain('€10,220'));
-  expect(worth.textContent).toContain('+€120');
+  const spent = await section('Spent this month');
+  expect(await spent.findByText('€100')).toBeDefined();
+  expect(spent.getByText('−€50 vs Aug')).toBeDefined();
+  // 670 available, 550 spent
+  expect(await (await section('Left to spend')).findByText('€120')).toBeDefined();
+  const due = await section('Coming up');
+  expect(await due.findByText('€42.99')).toBeDefined();
+  expect(due.getByText('2 bills in 7 days')).toBeDefined();
 });
 
 test('left to spend counts the overall budget, and says when it is over', async () => {
@@ -182,20 +333,30 @@ test('left to spend counts the overall budget, and says when it is over', async 
 
   renderAt('/');
 
-  const left = await tile('Left to spend');
-  await waitFor(() => expect(left.textContent).toContain('€100 over'));
+  const left = await section('Left to spend');
+  expect((await left.findAllByText('€100 over')).length).toBeGreaterThan(0);
 });
 
-test('without budgets, left to spend says so and the section offers to set one', async () => {
+test('without budgets, offers to set one', async () => {
   api({ 'GET /api/finance/budgets': () => budgetsOut([]) });
 
   renderAt('/');
 
-  const left = await tile('Left to spend');
-  await waitFor(() => expect(left.textContent).toContain('No budget'));
   expect(
-    await (await section('Budgets')).findByRole('link', { name: 'Set a budget' }),
+    await (await section('Left to spend')).findByRole('link', { name: 'Set a budget' }),
   ).toBeDefined();
+});
+
+test('with no account yet, says how to link one', async () => {
+  api({
+    'GET /api/finance/accounts': () => [],
+    'GET /api/finance/connections': () => [],
+  });
+
+  renderAt('/');
+
+  expect((await screen.findByRole('link', { name: 'Set up' })).getAttribute('href')).toBe('/setup');
+  expect(screen.queryByRole('region', { name: 'Accounts' })).toBeNull();
 });
 
 test('lists the overall budget first, then each budget with what is left or over', async () => {
@@ -208,7 +369,7 @@ test('lists the overall budget first, then each budget with what is left or over
 
   renderAt('/');
 
-  const list = await section('Budgets');
+  const list = await section('Left to spend');
   const rows = await list.findAllByRole('link', { name: /left|over/ });
   expect(rows.map((row) => row.textContent)).toEqual([
     'All spending€1,450 left',
@@ -272,10 +433,10 @@ test('charts what was spent each day', async () => {
 
   renderAt('/');
 
-  const perDay = await section('Spent per day');
-  expect(await perDay.findByText(/3 Sept?: €60\.00/)).toBeDefined();
-  expect(perDay.getByRole('link', { name: 'Spending' }).getAttribute('href')).toBe(
-    '/finance/spending',
+  const spent = await section('Spent this month');
+  expect(await spent.findByText(/3 Sept?: €60\.00/)).toBeDefined();
+  expect(spent.getByRole('link', { name: 'Spending' }).getAttribute('href')).toBe(
+    '/finance/spending?account=a1',
   );
 });
 
@@ -289,23 +450,19 @@ test('says so when the API is unreachable', async () => {
 
   renderAt('/');
 
-  // The sections and the sync line say what they couldn't load; the figures show a dash.
   await waitFor(() =>
     expect(screen.getAllByText("Can't reach the hub's API.").length).toBeGreaterThan(2),
   );
-  expect((await tile('Net worth')).textContent).toContain('—');
 });
 
-test('one figure failing leaves the others alone', async () => {
+test('one section failing leaves the others alone', async () => {
   api({
-    'GET /api/finance/insights/net-worth': () =>
-      Response.json({ detail: 'Net worth is broken.' }, { status: 500 }),
+    'GET /api/finance/insights/spending/month': () =>
+      Response.json({ detail: 'Spending is broken.' }, { status: 500 }),
   });
 
   renderAt('/');
 
-  await waitFor(async () =>
-    expect((await tile('Net worth')).querySelector('strong')?.title).toBe('Net worth is broken.'),
-  );
-  expect(await (await section('Budgets')).findByText('Food')).toBeDefined();
+  expect(await (await section('Spent this month')).findByText('Spending is broken.')).toBeDefined();
+  expect(await (await section('Left to spend')).findByText('Food')).toBeDefined();
 });

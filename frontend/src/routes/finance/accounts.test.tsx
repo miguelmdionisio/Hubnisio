@@ -347,3 +347,27 @@ test('a joint account names its other owner, and is left rather than deleted', a
   fireEvent.click(within(dialog).getByRole('button', { name: 'Leave account' }));
   await waitFor(() => expect(calls.some((call) => call.method === 'DELETE')).toBe(true));
 });
+
+test("the order is the user's: the second account can become the main one", async () => {
+  let order = ['a1', 'a2', 'a3'];
+  const calls = mockApi({
+    'GET /api/finance/accounts': () => order.map((id) => account(id, { name: `Conta ${id}` })),
+    'PUT /api/finance/accounts/order': async (request) => {
+      order = (await request.json()).account_ids;
+      return new Response(null, { status: 204 });
+    },
+  });
+
+  renderAt('/finance/accounts');
+
+  const button = await screen.findByRole('button', { name: 'Move Conta a2 up' });
+  expect(button.textContent).toBe('Make main');
+  expect(screen.queryByRole('button', { name: 'Move Conta a1 up' })).toBeNull();
+  fireEvent.click(button);
+
+  await screen.findByRole('button', { name: 'Move Conta a1 up' });
+  expect(screen.queryByRole('button', { name: 'Move Conta a2 up' })).toBeNull();
+  expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
+    account_ids: ['a2', 'a1', 'a3'],
+  });
+});

@@ -1,7 +1,7 @@
 """Retiring an account: hiding it, or deleting it with its history (ADR-0007)."""
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -15,10 +15,14 @@ from hubnisio.finance.insights.spending import add_months
 from hubnisio.finance.models import (
     Account,
     BalanceSnapshot,
+    Connection,
+    SyncRun,
+    SyncStatus,
     Transaction,
     TransactionAnnotation,
     Transfer,
 )
+from hubnisio.finance.sync import refreshable_connection_ids
 
 pytestmark = pytest.mark.anyio
 
@@ -230,3 +234,60 @@ async def test_the_list_keeps_its_order_when_an_account_changes(home: Home) -> N
             )
             assert response.status_code == 200, response.text
             assert await ids() == before
+
+
+async def test_each_owner_orders_their_own_accounts(home: Home) -> None:
+    async def ids(client: httpx.AsyncClient) -> list[str]:
+        return [account["id"] for account in (await client.get("/api/finance/accounts")).json()]
+
+    async with api(home.member) as client:
+        others = await ids(client)
+    async with api(home.owner) as client:
+        response = await client.put(
+            "/api/finance/accounts/order",
+            json={"account_ids": [str(home.private), str(home.savings)]},
+        )
+        assert response.status_code == 204, response.text
+        # The one left out comes last.
+        assert await ids(client) == [str(home.private), str(home.savings), str(home.shared)]
+    async with api(home.member) as client:
+        assert await ids(client) == others
+
+
+@pytest.mark.parametrize(
+    ("hours_ago", "attended", "alone"),
+    [
+        ([], True, True),
+        ([0.5], True, False),  # fresh enough, unless the bank sees the user there
+        ([0.01], False, False),
+        ([3, 9, 15], True, True),  # the schedule's three: one fetch is left
+        ([3, 5, 9, 15], True, False),
+        ([3, 9, 15, 25], True, True),  # yesterday's doesn't count
+    ],
+)
+async def test_looking_syncs_the_banks_within_their_limit(
+    home: Home, hours_ago: list[float], attended: bool, alone: bool
+) -> None:
+    async with get_sessionmaker()() as session, session.begin():
+        connection = await session.scalar(
+            select(Connection.id).where(Connection.user_id == home.owner.user_id)
+        )
+        assert connection is not None
+        # A sync is a run per account; the limit is per account too.
+        session.add_all(
+            SyncRun(
+                connection_id=connection,
+                account_id=account,
+                trigger="scheduled",
+                strategy="default",
+                status=SyncStatus.SUCCEEDED,
+                started_at=datetime.now(UTC) - timedelta(hours=hours),
+            )
+            for hours in hours_ago
+            for account in (home.shared, home.private)
+        )
+    async with get_sessionmaker()() as session:
+        for present, due in ((True, attended), (False, alone)):
+            found = await refreshable_connection_ids(session, home.owner.user_id, attended=present)
+            assert found == ([connection] if due else [])
+        assert await refreshable_connection_ids(session, home.member.user_id, attended=True) == []

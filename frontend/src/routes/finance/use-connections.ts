@@ -1,15 +1,46 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import {
   listAccountsQueryKey,
   listConnectionsOptions,
+  listConnectionsQueryKey,
   listTransactionsInfiniteQueryKey,
+  listTransactionsQueryKey,
   startConnectionMutation,
 } from '@/api/@tanstack/react-query.gen';
+import { syncBanks } from '@/api/sdk.gen';
 import type { ConnectionOut, ProviderName } from '@/api/types.gen';
 import { formatRelative } from '@/lib/format';
 
 const POLL_MS = 3000;
+/** How long a queued sync may take to start before the polling gives up on it. */
+const QUEUED_MS = 15_000;
+let queuedUntil = 0;
+
+/**
+ * Ask the banks for what's new, now that the user is looking: on opening the app and on pull to
+ * refresh. The API decides which banks are worth it, within their limits. Never fails: the page
+ * then shows what the hub already has.
+ */
+export async function syncBanksNow(queryClient: QueryClient) {
+  const { data } = await syncBanks().catch(() => ({ data: undefined }));
+  if (!data?.queued) return;
+  queuedUntil = Date.now() + QUEUED_MS;
+  await queryClient.invalidateQueries({ queryKey: listConnectionsQueryKey() });
+}
+
+/** Sync when the page opens, and when the app comes back to it. */
+export function useSyncOnOpen() {
+  const queryClient = useQueryClient();
+  useEffect(() => {
+    const sync = () => {
+      if (document.visibilityState === 'visible') void syncBanksNow(queryClient);
+    };
+    sync();
+    document.addEventListener('visibilitychange', sync);
+    return () => document.removeEventListener('visibilitychange', sync);
+  }, [queryClient]);
+}
 
 /**
  * The user's bank connections. Polls while a sync is running, or until `pollUntil` (a
@@ -21,7 +52,8 @@ export function useConnections(pollUntil = 0) {
   const query = useQuery({
     ...listConnectionsOptions(),
     refetchInterval: (current) =>
-      current.state.data?.some((connection) => connection.syncing) || Date.now() < pollUntil
+      current.state.data?.some((connection) => connection.syncing) ||
+      Date.now() < Math.max(pollUntil, queuedUntil)
         ? POLL_MS
         : false,
   });
@@ -35,6 +67,8 @@ export function useConnections(pollUntil = 0) {
     if (previous.current !== undefined && previous.current !== syncedAt) {
       queryClient.invalidateQueries({ queryKey: listAccountsQueryKey() });
       queryClient.invalidateQueries({ queryKey: listTransactionsInfiniteQueryKey() });
+      queryClient.invalidateQueries({ queryKey: listTransactionsQueryKey() });
+      queryClient.invalidateQueries({ queryKey: [{ _id: 'getSpendingMonth' }] });
     }
     previous.current = syncedAt;
   }, [syncedAt, queryClient]);

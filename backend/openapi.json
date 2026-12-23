@@ -1013,6 +1013,28 @@
         }
       }
     },
+    "/api/finance/sync": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Sync Banks",
+        "description": "Sync your banks if it's worth it: called when the app opens and on pull to refresh.\nWith the user's details the bank sets no limit; without them this may only use the fetches\nthe schedule leaves over.",
+        "operationId": "syncBanks",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BanksSync"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/finance/accounts": {
       "get": {
         "tags": [
@@ -1047,6 +1069,41 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/accounts/order": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Order Accounts",
+        "description": "Your own order, the main account first. Accounts left out come after these.",
+        "operationId": "orderAccounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -3892,6 +3949,24 @@
         "title": "AccountDeleteBlocked",
         "description": "Why a delete needs `confirm=true`: what would go with the account."
       },
+      "AccountOrder": {
+        "properties": {
+          "account_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Account Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "account_ids"
+        ],
+        "title": "AccountOrder"
+      },
       "AccountOut": {
         "properties": {
           "id": {
@@ -5674,6 +5749,19 @@
           "redirect_url"
         ],
         "title": "BankAppOut"
+      },
+      "BanksSync": {
+        "properties": {
+          "queued": {
+            "type": "integer",
+            "title": "Queued"
+          }
+        },
+        "type": "object",
+        "required": [
+          "queued"
+        ],
+        "title": "BanksSync"
       },
       "BatteryOut": {
         "properties": {

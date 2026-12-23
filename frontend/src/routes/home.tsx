@@ -1,7 +1,7 @@
-import { type UseQueryResult, useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronRight } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   getNetWorthOptions,
   getSpendingMonthOptions,
@@ -9,17 +9,28 @@ import {
   listTransactionsOptions,
   listUpcomingPaymentsOptions,
 } from '@/api/@tanstack/react-query.gen';
-import type { BudgetOut, BudgetsOut, UpcomingPayment } from '@/api/types.gen';
+import type { AccountOut, BudgetOut, BudgetsOut, UpcomingPayment } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
 import { BudgetBar, monthPace } from '@/components/budget-bar';
 import { Chip, useCategoryStyles } from '@/components/category-chip';
 import { pillClass } from '@/components/pills';
 import { Skeleton } from '@/components/ui/skeleton';
 import { errorMessage } from '@/lib/errors';
-import { formatMoney, formatMonthName, formatWholeMoney, parseDate } from '@/lib/format';
+import {
+  formatMoney,
+  formatMonthName,
+  formatRelative,
+  formatWholeMoney,
+  parseDate,
+} from '@/lib/format';
 import { currentMonth, monthStart } from '@/lib/months';
 import { cn } from '@/lib/utils';
+import { accountTotals, BALANCE_LABELS, countsInTotal } from './finance/balances';
 import { DayBars } from './finance/spending/charts';
+import { TransactionDays } from './finance/transaction-rows';
+import { useAccounts } from './finance/use-accounts';
+import { useConnections, useSyncOnOpen } from './finance/use-connections';
+import { AccountPager, type AccountSlide, showSlide } from './overview/account-pager';
 import { netWorthChange } from './overview/chart-data';
 import { QueryView } from './overview/panel';
 import { SyncStatus } from './overview/sync-status';
@@ -29,88 +40,294 @@ const whole = (amount: string | number) => formatWholeMoney(amount, 'EUR');
 const DUE_DAYS = 7;
 const COMING_UP_DAYS = 30;
 const REVIEW_LIMIT = 200;
+const LATEST = 5;
 
-/** The glance: four figures that open their pages, budgets, what's coming up, spent per day. */
+/** What the page remembers about the account shown, until the app has been left for a while. */
+const SHOWN_KEY = ['overview-account'];
+const ALL = 'all';
+
+/** How much money there is, account by account, then what happened in the one shown. */
 export function HomePage() {
-  const month = currentMonth();
-  const spending = useQuery(getSpendingMonthOptions({ query: { month: monthStart(month) } }));
-  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(month) } }));
-  const upcoming = useQuery(listUpcomingPaymentsOptions({ query: { days: COMING_UP_DAYS } }));
-  const netWorth = useQuery(getNetWorthOptions());
-  const payments = upcoming.data?.filter((payment) => payment.kind === 'expense');
+  useSyncOnOpen();
+  const queryClient = useQueryClient();
+  const accounts = useAccounts();
+  const { data: connections } = useConnections();
+  const pager = useRef<HTMLElement>(null);
+  const [shown, setShown] = useState(() => queryClient.getQueryData<string>(SHOWN_KEY));
+
+  const banks = accounts.listed.filter((account) => !account.is_investment);
+  const syncing = new Set(
+    connections?.filter((connection) => connection.syncing).flatMap((c) => c.account_ids),
+  );
+  const slides = banks.map((account) => accountSlide(account, syncing.has(account.id)));
+  if (banks.length > 0) slides.push(allSlide(banks));
+  const index = Math.max(
+    slides.findIndex((slide) => slide.id === shown),
+    0,
+  );
+  const account = banks[index]; // none on "All accounts"
+
+  const show = (to: number) => {
+    const id = slides[to]?.id;
+    setShown(id);
+    queryClient.setQueryData(SHOWN_KEY, id);
+  };
+  const jump = (to: number) => {
+    showSlide(pager.current, to);
+    show(to);
+  };
+
+  // The accounts a swipe away, so their figures are there when they come.
+  const near = [banks[index - 1]?.id, banks[index + 1]?.id].filter(Boolean).join();
+  useEffect(() => {
+    for (const id of near ? near.split(',') : []) {
+      void queryClient.prefetchQuery(latestOptions(id));
+      void queryClient.prefetchQuery(spentOptions(id));
+    }
+  }, [near, queryClient]);
+
   return (
     <>
-      <PageHeader title="Overview" actions={<ToReview />} />
+      <PageHeader title="Overview" />
+      {accounts.isPending ? (
+        <Skeleton className="h-[134px] w-full" />
+      ) : accounts.isError ? (
+        <p className="text-[13px] text-muted-foreground">{errorMessage(accounts.error)}</p>
+      ) : (
+        slides.length > 0 && (
+          <AccountPager pager={pager} slides={slides} index={index} onChange={show} />
+        )
+      )}
       <SyncStatus />
-      <h2 className="sr-only">At a glance</h2>
-      <div className="mt-4 grid grid-cols-2 gap-2.5 tabular-nums md:grid-cols-4 md:gap-3">
-        <Tile to="/finance/spending" label="Spent this month" query={spending}>
-          {(data) => (
-            <>
-              <strong>{whole(data.total)}</strong>
-              <Delta
-                amount={Number(data.total) - Number(data.previous_to_date)}
-                against={formatMonthName(data.previous.month)}
-              />
-            </>
-          )}
-        </Tile>
-        <Tile to="/finance/budgets" label="Left to spend" query={budgets}>
-          {(data) => <LeftToSpend data={data} />}
-        </Tile>
-        <Tile to="/finance/recurring" label={`Due in ${DUE_DAYS} days`} query={upcoming}>
-          {() => <DueSoon payments={payments ?? []} />}
-        </Tile>
-        <Tile to="/finance/accounts" label="Net worth" query={netWorth}>
-          {(data) => (
-            <>
-              <strong>{whole(data.total)}</strong>
-              <NetWorthDelta points={data.points} />
-            </>
-          )}
-        </Tile>
-      </div>
-
+      {!accounts.isPending && (
+        <>
+          {!account && <Everything accounts={banks} onOpen={jump} />}
+          <div className="grid gap-x-10 md:grid-cols-[1.2fr_1fr]">
+            <Latest accountId={account?.id} />
+            <Spent accountId={account?.id} />
+          </div>
+        </>
+      )}
       <div className="grid gap-x-10 md:grid-cols-[1.2fr_1fr]">
-        <section aria-labelledby="budgets">
-          <SectionTitle id="budgets" to="/finance/budgets" link="See all">
-            Budgets
-          </SectionTitle>
-          <QueryView query={budgets} skeleton="h-[112px]">
-            {(data) => <BudgetRows data={data} />}
-          </QueryView>
-        </section>
-        <section aria-labelledby="coming-up">
-          <SectionTitle id="coming-up" to="/finance/recurring" link="See all">
-            Coming up
-          </SectionTitle>
-          <QueryView query={upcoming} skeleton="h-40">
-            {() => <ComingUp payments={payments ?? []} />}
-          </QueryView>
-        </section>
+        <Budgets />
+        <ComingUp />
       </div>
-
-      <section aria-labelledby="per-day">
-        <SectionTitle id="per-day" to="/finance/spending" link="Spending">
-          Spent per day
-        </SectionTitle>
-        <QueryView query={spending} skeleton="h-[150px]">
-          {(data) => <DayBars days={data.days} average={data.daily_average} height={150} />}
-        </QueryView>
-      </section>
     </>
   );
 }
 
+const latestOptions = (accountId?: string) =>
+  listTransactionsOptions({ query: { account_id: accountId, limit: LATEST } });
+const spentOptions = (accountId?: string) =>
+  getSpendingMonthOptions({
+    query: { month: monthStart(currentMonth()), account_id: accountId },
+  });
+
+function accountSlide(account: AccountOut, syncing: boolean): AccountSlide {
+  const { balance } = account;
+  const kind = balance && BALANCE_LABELS[balance.balance_type];
+  return {
+    id: account.id,
+    name: account.name,
+    detail:
+      account.shared_with.length > 0
+        ? `with ${account.shared_with.join(' and ')}`
+        : account.institution_name,
+    amounts: [balance ? formatMoney(balance.amount, balance.currency) : '—'],
+    note: syncing
+      ? 'Updating…'
+      : balance
+        ? `${kind ? `${kind[0]?.toUpperCase()}${kind.slice(1)}, updated` : 'Updated'} ${formatRelative(balance.fetched_at)}`
+        : 'Not synced yet',
+  };
+}
+
+function allSlide(banks: AccountOut[]): AccountSlide {
+  const counted = banks.filter(countsInTotal);
+  const totals = accountTotals(banks);
+  return {
+    id: ALL,
+    name: 'All accounts',
+    detail: `${counted.length} account${counted.length === 1 ? '' : 's'}`,
+    amounts:
+      totals.length > 0 ? totals.map(([currency, sum]) => formatMoney(sum, currency)) : ['—'],
+    note: counted.length < banks.length ? 'Those in your net worth' : 'Total',
+  };
+}
+
+/** Under "All accounts": each balance, and net worth with the investments. */
+function Everything({
+  accounts,
+  onOpen,
+}: {
+  accounts: AccountOut[];
+  onOpen: (index: number) => void;
+}) {
+  const netWorth = useQuery(getNetWorthOptions());
+  const row =
+    '-mx-3 flex w-[calc(100%+1.5rem)] items-center gap-3 rounded-xl px-3 py-[11px] text-left tabular-nums hover:bg-surface';
+  return (
+    <section aria-label="Balances" className="mt-5">
+      <ul>
+        {accounts.map((account, index) => (
+          <li key={account.id}>
+            <button type="button" className={row} onClick={() => onOpen(index)}>
+              <span className="min-w-0 flex-1 truncate font-semibold">
+                {account.name}
+                <span className="font-normal text-muted-foreground">
+                  {' '}
+                  · {account.institution_name}
+                </span>
+              </span>
+              <span className="font-[650]">
+                {account.balance
+                  ? formatMoney(account.balance.amount, account.balance.currency)
+                  : '—'}
+              </span>
+            </button>
+          </li>
+        ))}
+        <li className="border-t">
+          <Link to="/finance/accounts" className={row}>
+            <span className="min-w-0 flex-1 font-semibold">Net worth</span>
+            {netWorth.isPending ? (
+              <Skeleton className="h-10 w-24" />
+            ) : netWorth.isError ? (
+              <span title={errorMessage(netWorth.error)}>—</span>
+            ) : (
+              <span className="text-right font-[650]">
+                {eur(netWorth.data.total)}
+                <NetWorthDelta points={netWorth.data.points} />
+              </span>
+            )}
+          </Link>
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+function Latest({ accountId }: { accountId?: string }) {
+  const latest = useQuery(latestOptions(accountId));
+  return (
+    <section aria-labelledby="latest" className="min-w-0">
+      <SectionTitle
+        id="latest"
+        link={
+          <Link to="/finance/transactions" search={{ account: accountId }} className={linkClass}>
+            See all
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+        }
+      >
+        Latest
+      </SectionTitle>
+      <QueryView query={latest} skeleton="h-[340px]">
+        {(data) => <TransactionDays items={data.items} pending={false} showAccount={!accountId} />}
+      </QueryView>
+      <ToReview />
+    </section>
+  );
+}
+
+function Spent({ accountId }: { accountId?: string }) {
+  const spending = useQuery(spentOptions(accountId));
+  return (
+    <section aria-labelledby="spent" className="min-w-0">
+      <SectionTitle
+        id="spent"
+        link={
+          <Link to="/finance/spending" search={{ account: accountId }} className={linkClass}>
+            Spending
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+        }
+      >
+        Spent this month
+      </SectionTitle>
+      <QueryView query={spending} skeleton="h-[222px]">
+        {(data) => (
+          <>
+            <Figure>{whole(data.total)}</Figure>
+            <Delta
+              amount={Number(data.total) - Number(data.previous_to_date)}
+              against={formatMonthName(data.previous.month)}
+            />
+            <DayBars days={data.days} average={data.daily_average} height={150} narrow />
+          </>
+        )}
+      </QueryView>
+    </section>
+  );
+}
+
+function Budgets() {
+  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(currentMonth()) } }));
+  return (
+    <section aria-labelledby="budgets" className="min-w-0">
+      <SectionTitle
+        id="budgets"
+        link={
+          <Link to="/finance/budgets" className={linkClass}>
+            Budgets
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+        }
+      >
+        Left to spend
+      </SectionTitle>
+      <QueryView query={budgets} skeleton="h-[160px]">
+        {(data) => (
+          <>
+            <LeftToSpend data={data} />
+            <BudgetRows data={data} />
+          </>
+        )}
+      </QueryView>
+    </section>
+  );
+}
+
+function ComingUp() {
+  const upcoming = useQuery(listUpcomingPaymentsOptions({ query: { days: COMING_UP_DAYS } }));
+  return (
+    <section aria-labelledby="coming-up" className="min-w-0">
+      <SectionTitle
+        id="coming-up"
+        link={
+          <Link to="/finance/recurring" className={linkClass}>
+            See all
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+        }
+      >
+        Coming up
+      </SectionTitle>
+      <QueryView query={upcoming} skeleton="h-[260px]">
+        {(data) => {
+          const payments = data.filter((payment) => payment.kind === 'expense');
+          return (
+            <>
+              <DueSoon payments={payments} />
+              <Payments payments={payments} />
+            </>
+          );
+        }}
+      </QueryView>
+    </section>
+  );
+}
+
+const linkClass =
+  'tap-area ml-auto flex items-center gap-0.5 text-[13.5px] font-semibold text-primary [--tap-y:12px]';
+
 function SectionTitle({
   id,
-  to,
   link,
   children,
 }: {
   id: string;
-  to: '/finance/budgets' | '/finance/recurring' | '/finance/spending';
-  link: string;
+  link: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -118,45 +335,16 @@ function SectionTitle({
       <h2 id={id} className="text-base font-bold">
         {children}
       </h2>
-      <Link
-        to={to}
-        className="tap-area ml-auto flex items-center gap-0.5 text-[13.5px] font-semibold text-primary [--tap-y:12px]"
-      >
-        {link}
-        <ChevronRight className="size-4" aria-hidden />
-      </Link>
+      {link}
     </div>
   );
 }
 
-function Tile<T>({
-  to,
-  label,
-  query,
-  children,
-}: {
-  to: '/finance/spending' | '/finance/budgets' | '/finance/recurring' | '/finance/accounts';
-  label: string;
-  query: UseQueryResult<T, unknown>;
-  children: (data: T) => ReactNode;
-}) {
+function Figure({ className, children }: { className?: string; children: ReactNode }) {
   return (
-    <Link
-      to={to}
-      className="block rounded-[18px] bg-surface p-3.5 transition-colors hover:bg-surface-2 md:p-4 [&_strong]:mt-1 [&_strong]:block [&_strong]:text-xl [&_strong]:font-[750] [&_strong]:tracking-[-0.02em] md:[&_strong]:text-2xl"
-    >
-      <span className="flex items-center justify-between text-[13px] text-muted-foreground">
-        {label}
-        <ChevronRight className="size-4 text-faint" aria-hidden />
-      </span>
-      {query.isPending ? (
-        <Skeleton className="mt-2 h-[43px] w-24 md:h-12" />
-      ) : query.isError ? (
-        <strong title={errorMessage(query.error)}>—</strong>
-      ) : (
-        children(query.data)
-      )}
-    </Link>
+    <strong className={cn('block text-2xl font-bold tracking-[-0.02em] tabular-nums', className)}>
+      {children}
+    </strong>
   );
 }
 
@@ -188,22 +376,15 @@ function LeftToSpend({ data }: { data: BudgetsOut }) {
     : data.budgets.length > 0
       ? { spent: data.total_spent, available: data.total_available }
       : null;
-  if (!figures) {
-    return (
-      <>
-        <strong>—</strong>
-        <Sub>No budget</Sub>
-      </>
-    );
-  }
+  if (!figures) return null; // the rows offer to set one
   const left = Number(figures.available) - Number(figures.spent);
   const days = daysLeft();
   return (
     <>
-      <strong className={cn(left < 0 && 'text-destructive')}>
+      <Figure className={cn(left < 0 && 'text-destructive')}>
         {left < 0 ? `${whole(-left)} over` : whole(left)}
-      </strong>
-      <Sub>
+      </Figure>
+      <Sub className="mb-1">
         {days} day{days === 1 ? '' : 's'} left
       </Sub>
     </>
@@ -219,11 +400,13 @@ function DueSoon({ payments }: { payments: UpcomingPayment[] }) {
   limit.setDate(limit.getDate() + DUE_DAYS);
   const due = payments.filter((payment) => parseDate(payment.on) <= limit);
   const total = due.reduce((sum, payment) => sum + Math.abs(paymentEur(payment)), 0);
+  if (payments.length === 0) return null;
   return (
     <>
-      <strong>{eur(total)}</strong>
-      <Sub>
-        {due.length === 0 ? 'Nothing due' : `${due.length} bill${due.length === 1 ? '' : 's'}`}
+      <Figure>{eur(total)}</Figure>
+      <Sub className="mb-1">
+        {due.length === 0 ? 'Nothing due' : `${due.length} bill${due.length === 1 ? '' : 's'}`} in{' '}
+        {DUE_DAYS} days
       </Sub>
     </>
   );
@@ -313,7 +496,7 @@ const shortDate = (isoDate: string) =>
   new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(parseDate(isoDate));
 
 /** The next confirmed payments. */
-function ComingUp({ payments }: { payments: UpcomingPayment[] }) {
+function Payments({ payments }: { payments: UpcomingPayment[] }) {
   if (payments.length === 0) {
     return (
       <Link to="/finance/recurring" className={cn(pillClass, 'mt-2')}>
@@ -359,16 +542,16 @@ function ToReview() {
     page ? (page.next_cursor ? `${REVIEW_LIMIT}+` : String(page.items.length)) : '0';
   const open = uncategorized.data?.items.length ?? 0;
   const ai = suggested.data?.items.length ?? 0;
-  // Its room is kept while it loads, so the header doesn't wrap under the page later (M9 P5).
+  // Its room is kept while it loads, so nothing below it moves later (M9 P5).
   if (uncategorized.isPending || suggested.isPending) {
-    return <Skeleton className="h-[34px] w-44 rounded-full md:h-9" />;
+    return <Skeleton className="mt-3 h-[34px] w-44 rounded-full md:h-9" />;
   }
   if (open === 0 && ai === 0) return null;
   return (
     <Link
       to="/finance/transactions"
       search={{ view: 'review' }}
-      className={cn(pillClass, 'bg-primary-soft text-primary hover:bg-primary-soft')}
+      className={cn(pillClass, 'mt-3 bg-primary-soft text-primary hover:bg-primary-soft')}
       title={`${count(uncategorized.data)} uncategorized this month · ${count(suggested.data)} suggested by AI`}
     >
       {open > 0 && `${count(uncategorized.data)} uncategorized`}

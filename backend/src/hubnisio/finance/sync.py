@@ -113,6 +113,57 @@ async def stale_connection_ids(older_than: timedelta) -> list[uuid.UUID]:
         )
 
 
+# What a bank allows without its user there: 4 fetches of an account a day.
+UNATTENDED_A_DAY = 4
+# How old the last sync must be before opening the app or pulling to refresh runs another: with
+# the user's details sent there's no limit, without them the few there are get spread out.
+REFRESH_AFTER_ATTENDED = timedelta(minutes=5)
+REFRESH_AFTER_UNATTENDED = timedelta(hours=1)
+
+
+async def refreshable_connection_ids(
+    session: AsyncSession, user_id: uuid.UUID, *, attended: bool
+) -> list[uuid.UUID]:
+    """The user's bank links worth syncing now that they're looking. Unless the bank can be
+    told they're there (`attended`), only those with fetches left: the schedule takes 3 of the
+    day's 4. Every attempt of the last 24 hours counts, the attended ones too, so this errs
+    on the bank's side."""
+    now = datetime.now(UTC)
+    runs = (
+        select(
+            SyncRun.connection_id,
+            func.count().label("today"),
+            func.max(SyncRun.started_at).label("last"),
+        )
+        .where(SyncRun.started_at > now - timedelta(days=1))
+        .group_by(SyncRun.connection_id, SyncRun.account_id)
+        .subquery()
+    )
+    per_connection = (
+        select(
+            runs.c.connection_id,
+            func.max(runs.c.today).label("today"),
+            func.max(runs.c.last).label("last"),
+        )
+        .group_by(runs.c.connection_id)
+        .subquery()
+    )
+    wait = REFRESH_AFTER_ATTENDED if attended else REFRESH_AFTER_UNATTENDED
+    query = (
+        select(Connection.id)
+        .outerjoin(per_connection, per_connection.c.connection_id == Connection.id)
+        .where(
+            Connection.user_id == user_id,
+            Connection.provider == ProviderName.ENABLE_BANKING,
+            Connection.status == ConnectionStatus.ACTIVE,
+            per_connection.c.last.is_(None) | (per_connection.c.last < now - wait),
+        )
+    )
+    if not attended:
+        query = query.where(func.coalesce(per_connection.c.today, 0) < UNATTENDED_A_DAY)
+    return list(await session.scalars(query))
+
+
 async def sync_connection(
     connection_id: uuid.UUID,
     *,
