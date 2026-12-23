@@ -46,26 +46,28 @@ test('shows the value, the holdings with their weight, and what they paid', asyn
 
   renderAt('/finance/investments');
 
-  expect(await screen.findByRole('heading', { name: 'Trading 212 EUR' })).toBeDefined();
-  expect(screen.getByRole('link', { name: 'Investments' })).toBeDefined();
+  expect(await screen.findByRole('heading', { name: /^Trading 212 EUR/ })).toBeDefined();
   expect(screen.getByText('€1,234.56')).toBeDefined();
-  expect(screen.getByText('€34.56')).toBeDefined();
-  expect(screen.getByText('€1,100.00')).toBeDefined();
-  expect(screen.getByText('+€100.00', { selector: 'p' })).toBeDefined();
-  expect(screen.getByText('+9.1%')).toBeDefined(); // the result on the cost
-  expect(screen.getByText('€12.50 realised on sales')).toBeDefined();
+  const holdings = within(screen.getByRole('region', { name: 'Holdings' }));
+  expect(holdings.getByText('€34.56')).toBeDefined(); // cash
+  const fact = (label: string) => holdings.getByText(label).nextElementSibling?.textContent;
+  expect(fact('Holdings cost')).toBe('€1,100.00');
+  expect(fact('Result on them')).toBe('+€100.00');
+  expect(fact('Realised on sales')).toBe('+€12.50');
 
-  const rows = screen.getAllByRole('row').slice(1);
-  expect(rows).toHaveLength(2);
-  const world = within(rows[0] as HTMLElement);
-  expect(world.getByText('Test World ETF')).toBeDefined();
-  expect(world.getByText('XWLD_EQ · ETF')).toBeDefined();
-  expect(world.getByText('7.123457')).toBeDefined();
-  expect(world.getByText('US$110.00')).toBeDefined(); // the price, in the instrument's currency
-  expect(world.getByText('66.7%')).toBeDefined();
-  const acme = within(rows[1] as HTMLElement);
-  expect(acme.getByText('XACM_US_EQ · Stock')).toBeDefined();
-  expect(acme.getByText('-€5.00').className).toContain('text-destructive');
+  const [world, acme] = holdings.getAllByRole('button') as [HTMLElement, HTMLElement];
+  expect(within(world).getByText('€800.00')).toBeDefined();
+  expect(within(world).getByText('+14.3%').className).toContain('text-good'); // on its cost
+  expect(within(acme).getByText('-1.3%').className).toContain('text-destructive');
+
+  fireEvent.click(world);
+  const sheet = within(await screen.findByRole('dialog', { name: 'Test World ETF' }));
+  const detail = (label: string) => sheet.getByText(label).nextElementSibling?.textContent;
+  expect(sheet.getByText('XWLD_EQ · ETF')).toBeDefined();
+  expect(detail('Quantity')).toBe('7.123457');
+  expect(detail('Price')).toBe('US$110.00'); // in the instrument's currency
+  expect(detail('Cost')).toBe('€700.00');
+  expect(detail('Weight')).toBe('66.7%');
 
   expect(screen.getByText(/the last 3 months: €5\.23 in all/)).toBeDefined();
   expect(calls.find((call) => call.path === '/api/finance/investments')?.search.get('months')).toBe(
@@ -185,7 +187,7 @@ test('shows the returns over the period, broken down, against net deposits', asy
 
   const asked = calls.filter((call) => call.path === RETURNS);
   expect(asked.length).toBeGreaterThan(0);
-  expect(asked.some((call) => call.search.has('date_from'))).toBe(false); // all time
+  expect(asked.every((call) => call.search.has('date_from'))).toBe(true); // a year
 });
 
 test('switches the period', async () => {
@@ -200,12 +202,12 @@ test('switches the period', async () => {
 
   renderAt('/finance/investments');
   await screen.findByText('+12.3%');
-  // Radix tabs switch on mouse down, which jsdom's click doesn't send.
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'This year' }), { button: 0 });
+  fireEvent.click(screen.getByRole('button', { name: 'YTD' }));
   await waitFor(() => expect(asked()).toContain(`${today.getFullYear()}-01-01`));
-  fireEvent.mouseDown(screen.getByRole('tab', { name: '12 months' }), { button: 0 });
   const yearAgo = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate() + 1);
   await waitFor(() => expect(asked()).toContain(dated(yearAgo)));
+  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  await waitFor(() => expect(asked()).toContain(null));
 });
 
 test('says why a return is missing and what the value leaves out', async () => {

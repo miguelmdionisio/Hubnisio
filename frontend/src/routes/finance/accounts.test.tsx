@@ -36,6 +36,13 @@ function account(id: string, overrides: Partial<AccountOut>): AccountOut {
 
 const HIDDEN_AT = new Date().toISOString();
 
+/** Opens an account's sheet from its row. */
+async function openAccount(name: string) {
+  const list = await screen.findByRole('region', { name: 'Banks' });
+  fireEvent.click(within(list).getByText(name));
+  return within(await screen.findByRole('dialog'));
+}
+
 test('shows balances and a total, and changes an account', async () => {
   const calls = mockApi({
     'GET /api/finance/accounts': () => [
@@ -55,7 +62,9 @@ test('shows balances and a total, and changes an account', async () => {
   expect(screen.getByText(/^€100\.00$/)).toBeDefined(); // a1 + a2; a3 is left out of net worth
   expect(screen.queryByRole('button', { name: /Hidden accounts/ })).toBeNull();
 
-  fireEvent.click(screen.getByRole('switch', { name: 'Count Conta à Ordem in net worth' }));
+  expect(screen.getAllByText('Not in totals')).toHaveLength(1);
+  const sheet = await openAccount('Conta à Ordem');
+  fireEvent.click(sheet.getByRole('switch', { name: 'Count Conta à Ordem in net worth' }));
   await waitFor(() =>
     expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({
       include_in_net_worth: false,
@@ -78,7 +87,7 @@ test('hiding an account moves it to the collapsed hidden section, and unhiding b
 
   renderAt('/finance/accounts');
 
-  fireEvent.click(await screen.findByRole('button', { name: 'Hide Poupança' }));
+  fireEvent.click((await openAccount('Poupança')).getByRole('button', { name: 'Hide' }));
   expect(await screen.findByText(/Its past transactions still count/)).toBeDefined();
   fireEvent.click(screen.getByRole('button', { name: 'Hide account' }));
   await waitFor(() =>
@@ -97,8 +106,8 @@ test('hiding an account moves it to the collapsed hidden section, and unhiding b
       hidden: false,
     }),
   );
-  expect(await screen.findByRole('button', { name: 'Hide Poupança' })).toBeDefined();
-  expect(screen.queryByRole('button', { name: /Hidden accounts/ })).toBeNull();
+  await waitFor(() => expect(screen.queryByRole('button', { name: /Hidden accounts/ })).toBeNull());
+  expect(screen.getByText('Poupança')).toBeDefined();
 });
 
 test('deleting an account with transactions states what goes and asks for its name', async () => {
@@ -195,6 +204,7 @@ test('a shared pot shows its balance with a badge, and takes a category for cont
 
   expect(await screen.findAllByText('Not in totals')).toHaveLength(1);
   expect(screen.getAllByText(/^€90\.00$/)).toHaveLength(3); // both balances, and the total without the pot's
+  await openAccount('Conta conjunta');
   const potSwitch = screen.getByRole('switch', { name: 'Conta conjunta is a shared pot' });
   expect(potSwitch.getAttribute('aria-checked')).toBe('true');
 
@@ -208,6 +218,9 @@ test('a shared pot shows its balance with a badge, and takes a category for cont
     }),
   );
 
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await openAccount('Conta à Ordem');
   fireEvent.click(screen.getByRole('switch', { name: 'Conta à Ordem is a shared pot' }));
   await waitFor(() =>
     expect(calls.find((call) => call.path.endsWith('/a1'))?.body).toEqual({ is_pot: true }),
@@ -237,11 +250,13 @@ test('an investment account shows its value, outside the total until counted', a
 
   renderAt('/finance/accounts');
 
-  expect(await screen.findByText('Trading 212 · investments')).toBeDefined();
-  expect(screen.getByText('€1,234.56')).toBeDefined();
-  expect(screen.getByText(/^value ·/)).toBeDefined();
-  const total = screen.getByText('Total').closest('p') as HTMLElement;
-  expect(within(total).getByText('€90.00')).toBeDefined(); // the bank account only
+  const investments = within(await screen.findByRole('region', { name: 'Investments' }));
+  expect(investments.getByText('€1,234.56')).toBeDefined();
+  expect(investments.getByText('Not in totals')).toBeDefined();
+  const banks = within(screen.getByRole('region', { name: 'Banks' }));
+  expect(banks.getAllByText('€90.00')).toHaveLength(2); // the account, and the group's total
+  fireEvent.click(investments.getByText('Trading 212 EUR'));
+  expect(await screen.findByText('Balance, value')).toBeDefined();
 });
 
 test('shows net worth with its change over 30 days, above the accounts', async () => {
@@ -262,7 +277,7 @@ test('shows net worth with its change over 30 days, above the accounts', async (
   renderAt('/finance/accounts');
 
   const section = within(await screen.findByRole('region', { name: 'Net worth' }));
-  expect(await section.findByText('€10,220')).toBeDefined();
+  expect(await section.findByText('€10,220.00')).toBeDefined();
   expect(section.getByText('+€120.00')).toBeDefined();
   expect(section.getByText('in 30 days')).toBeDefined();
   expect(section.getByText('3 without a price')).toBeDefined();
@@ -333,14 +348,16 @@ test('a joint account names its other owner, and is left rather than deleted', a
   });
   renderAt('/finance/accounts');
 
-  expect(await screen.findByText(/With Rui/)).toBeDefined();
+  expect(await screen.findByText('Banco BPI · with Rui')).toBeDefined();
+  await openAccount('Conta');
   expect(screen.queryByRole('switch', { name: /shared pot/ })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'What I put in' }));
   await waitFor(() =>
     expect(calls.find((call) => call.method === 'PATCH')?.body).toEqual({ is_pot: true }),
   );
 
-  fireEvent.click(screen.getByRole('button', { name: /Hidden accounts/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  fireEvent.click(await screen.findByRole('button', { name: /Hidden accounts/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Leave Antiga' }));
   const dialog = await screen.findByRole('dialog', { name: 'Leave Antiga?' });
   expect(within(dialog).getByText(/It stays with Rui/)).toBeDefined();
@@ -360,13 +377,14 @@ test("the order is the user's: the second account can become the main one", asyn
 
   renderAt('/finance/accounts');
 
-  const button = await screen.findByRole('button', { name: 'Move Conta a2 up' });
-  expect(button.textContent).toBe('Make main');
-  expect(screen.queryByRole('button', { name: 'Move Conta a1 up' })).toBeNull();
-  fireEvent.click(button);
+  const main = await openAccount('Conta a1');
+  expect(main.queryByRole('button', { name: /Make main|Move up/ })).toBeNull();
+  fireEvent.click(main.getByRole('button', { name: 'Close' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  const second = await openAccount('Conta a2');
+  fireEvent.click(second.getByRole('button', { name: 'Make main' }));
 
-  await screen.findByRole('button', { name: 'Move Conta a1 up' });
-  expect(screen.queryByRole('button', { name: 'Move Conta a2 up' })).toBeNull();
+  await waitFor(() => expect(second.queryByRole('button', { name: 'Make main' })).toBeNull());
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
     account_ids: ['a2', 'a1', 'a3'],
   });

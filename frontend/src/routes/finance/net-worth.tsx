@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Area, AreaChart, XAxis, YAxis } from 'recharts';
 import { getNetWorthOptions } from '@/api/@tanstack/react-query.gen';
+import { Headline } from '@/components/headline';
 import {
   type ChartConfig,
   ChartContainer,
@@ -12,7 +13,6 @@ import { formatCompactMoney, formatDate, formatMoney, formatShortMonth } from '@
 import { cn } from '@/lib/utils';
 import { axisTicks, netWorthChange } from '../overview/chart-data';
 import { QueryView } from '../overview/panel';
-import { Total } from './spending/parts';
 
 const config = { amount: { label: 'Net worth', color: 'var(--primary)' } } satisfies ChartConfig;
 
@@ -30,11 +30,12 @@ export function NetWorth() {
           }));
           return (
             <>
-              <Total amount={data.total}>
+              <Headline name="Net worth" amounts={[formatMoney(data.total, 'EUR')]}>
                 {change && (
                   <>
                     <span
                       className={cn(
+                        'font-semibold',
                         change.amount > 0 && 'text-good',
                         change.amount < 0 && 'text-destructive',
                       )}
@@ -42,7 +43,7 @@ export function NetWorth() {
                       {change.amount > 0 ? '+' : change.amount < 0 ? '−' : ''}
                       {formatMoney(Math.abs(change.amount), 'EUR')}
                     </span>
-                    <span className="font-medium text-muted-foreground">in {change.days} days</span>
+                    <span>in {change.days} days</span>
                   </>
                 )}
                 {data.unconverted > 0 && (
@@ -55,13 +56,13 @@ export function NetWorth() {
                     {data.unpriced} without a price
                   </Marker>
                 )}
-              </Total>
+              </Headline>
               {points.length > 1 && (
                 <ChartContainer config={config} className="mt-3.5 aspect-auto h-56 w-full">
                   <AreaChart data={points} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
                     <XAxis
                       dataKey="on"
-                      ticks={axisTicks(data.points)}
+                      ticks={axisTicks(data.points).slice(1)}
                       interval={0}
                       tickLine={false}
                       axisLine={false}

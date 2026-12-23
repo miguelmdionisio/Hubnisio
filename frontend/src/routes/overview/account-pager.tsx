@@ -1,4 +1,5 @@
 import { type RefObject, useLayoutEffect } from 'react';
+import { Headline } from '@/components/headline';
 import { useIsDesktop } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
@@ -100,19 +101,14 @@ export function AccountPager({
             key={slide.id}
             className="w-full shrink-0 snap-center snap-always px-4 pt-3 pb-4 text-center"
           >
-            <h2 className="truncate text-[15px] font-semibold">
-              {slide.name}
-              <span className="font-normal text-muted-foreground"> · {slide.detail}</span>
-            </h2>
-            {slide.amounts.map((amount) => (
-              <strong
-                key={amount}
-                className="block py-1 text-[44px] leading-[1.15] font-bold tracking-[-0.03em] tabular-nums"
-              >
-                {amount}
-              </strong>
-            ))}
-            <p className="text-[13px] text-muted-foreground">{slide.note}</p>
+            <Headline
+              name={slide.name}
+              detail={slide.detail}
+              amounts={slide.amounts}
+              className="p-0"
+            >
+              {slide.note}
+            </Headline>
           </div>
         ))}
       </section>

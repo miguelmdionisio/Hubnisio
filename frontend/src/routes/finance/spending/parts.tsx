@@ -3,6 +3,7 @@ import { ArrowDownUp, ChartColumn, ChartPie, ChartSpline, ListFilter, X } from '
 import { type ReactNode, useState } from 'react';
 import type { SpendingMonth, SpendingRank } from '@/api/types.gen';
 import { Chip, useCategoryStyles } from '@/components/category-chip';
+import { Headline } from '@/components/headline';
 import { MenuPill, MonthStepper, Pill } from '@/components/pills';
 import { Segmented } from '@/components/segmented';
 import {
@@ -145,16 +146,13 @@ export function Total({
   children?: ReactNode;
 }) {
   return (
-    <div className="mt-5">
-      <p className="text-[36px] leading-[1.1] font-[750] tracking-[-0.03em] tabular-nums md:text-[42px]">
-        {cents ? eur(amount) : whole(amount)}
-      </p>
+    <Headline amounts={[cents ? eur(amount) : whole(amount)]} className="mt-2 pb-0">
       {children && (
-        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[14.5px] font-semibold tabular-nums">
+        <span className="flex flex-wrap items-center justify-center gap-1.5 text-[14.5px] font-semibold text-foreground md:justify-start">
           {children}
-        </p>
+        </span>
       )}
-    </div>
+    </Headline>
   );
 }
 

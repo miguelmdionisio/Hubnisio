@@ -17,7 +17,7 @@ import { ConnectionsPage } from './routes/finance/connections';
 import { InvestmentsPage } from './routes/finance/investments';
 import { MerchantsPage } from './routes/finance/merchants';
 import { MorePage } from './routes/finance/more';
-import { RecurringPage, validateRecurringSearch } from './routes/finance/recurring';
+import { RecurringPage } from './routes/finance/recurring';
 import { RulesPage } from './routes/finance/rules';
 import { CategorySpendingPage, MerchantSpendingPage } from './routes/finance/spending/detail';
 import { validateSpendingSearch } from './routes/finance/spending/search';
@@ -108,7 +108,6 @@ const routeTree = rootRoute.addChildren([
   createRoute({
     getParentRoute: () => rootRoute,
     path: '/finance/recurring',
-    validateSearch: validateRecurringSearch,
     component: RecurringPage,
   }),
   createRoute({ getParentRoute: () => rootRoute, path: '/finance/rules', component: RulesPage }),

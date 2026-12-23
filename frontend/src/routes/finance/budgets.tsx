@@ -1,29 +1,24 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
-import { listBudgetsOptions } from '@/api/@tanstack/react-query.gen';
-import type { BudgetOut, BudgetsOut, OverallBudgetOut } from '@/api/types.gen';
+import { useState } from 'react';
+import { getSpendingMonthOptions, listBudgetsOptions } from '@/api/@tanstack/react-query.gen';
+import type { BudgetOut, BudgetsOut } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
-import { BudgetBar } from '@/components/budget-bar';
+import { BudgetBar, monthPace } from '@/components/budget-bar';
+import { useCategoryStyles } from '@/components/category-chip';
+import { Headline } from '@/components/headline';
+import { pillClass } from '@/components/pills';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { errorMessage } from '@/lib/errors';
-import { formatMoney, formatMonth } from '@/lib/format';
+import { formatMoney, formatMonth, formatWholeMoney, LOCALE } from '@/lib/format';
 import { currentMonth, isMonth, monthStart, shiftMonth } from '@/lib/months';
 import { cn } from '@/lib/utils';
 import { BudgetSheet, type BudgetTarget } from './budget-sheet';
+import { MonthSwipe } from './spending/month-swipe';
+import { RankList, SectionTitle } from './spending/parts';
 
 export type BudgetSearch = { month?: string }; // "YYYY-MM"; the current month when absent
 
@@ -32,6 +27,21 @@ export function validateBudgetSearch(search: Record<string, unknown>): BudgetSea
 }
 
 const eur = (amount: string) => formatMoney(amount, 'EUR');
+const whole = (amount: number) => formatWholeMoney(amount, 'EUR');
+
+/** "December", with the year when it isn't this one. */
+function monthLabel(month: string): string {
+  if (month.slice(0, 4) !== currentMonth().slice(0, 4)) return formatMonth(month);
+  return new Intl.DateTimeFormat(LOCALE, { month: 'long' }).format(
+    new Date(`${monthStart(month)}T00:00`),
+  );
+}
+
+function daysLeft(today = new Date()): string {
+  const days = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate() - today.getDate();
+  if (days === 0) return 'last day';
+  return `${days} ${days === 1 ? 'day' : 'days'} to go`;
+}
 
 /** Every category and group with a budget, nested ones too. */
 function budgetedIds(budgets: BudgetOut[]): Set<string> {
@@ -49,10 +59,13 @@ function budgetedIds(budgets: BudgetOut[]): Set<string> {
 export function BudgetsPage() {
   const search = useSearch({ from: '/finance/budgets' });
   const navigate = useNavigate({ from: '/finance/budgets' });
+  const queryClient = useQueryClient();
   const month = search.month ?? currentMonth();
-  const goTo = (target: string) => navigate({ search: { month: target } });
+  const goTo = (to: string) =>
+    navigate({ search: { month: to === currentMonth() ? undefined : to } });
 
-  const budgets = useQuery(listBudgetsOptions({ query: { month: monthStart(month) } }));
+  const options = (of: string) => listBudgetsOptions({ query: { month: monthStart(of) } });
+  const budgets = useQuery(options(month));
   const [target, setTarget] = useState<BudgetTarget | null>(null);
 
   return (
@@ -60,66 +73,66 @@ export function BudgetsPage() {
       <PageHeader
         title="Budgets"
         actions={
-          <Button onClick={() => setTarget({ type: 'new' })}>
+          <Button
+            size="icon"
+            variant="secondary"
+            aria-label="Add budget"
+            onClick={() => setTarget({ type: 'new' })}
+          >
             <Plus aria-hidden />
-            Add budget
           </Button>
         }
       />
 
-      <div className="mb-4 flex items-center gap-2">
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label="Previous month"
-          onClick={() => goTo(shiftMonth(month, -1))}
+      <div className="max-w-3xl">
+        <MonthSwipe
+          month={month}
+          onPeek={(to) => void queryClient.prefetchQuery(options(to))}
+          onChange={goTo}
         >
-          <ChevronLeft aria-hidden />
-        </Button>
-        <h2 className="min-w-40 text-center text-lg font-medium" aria-live="polite">
-          {formatMonth(month)}
-        </h2>
-        <Button
-          variant="outline"
-          size="icon"
-          aria-label="Next month"
-          onClick={() => goTo(shiftMonth(month, 1))}
-        >
-          <ChevronRight aria-hidden />
-        </Button>
+          <div className="relative">
+            {budgets.isPending && <Skeleton className="h-64 w-full rounded-[18px]" />}
+            {budgets.isError && (
+              <Alert variant="destructive" className="mt-14">
+                <AlertTitle>Couldn't load budgets</AlertTitle>
+                <AlertDescription>{errorMessage(budgets.error)}</AlertDescription>
+              </Alert>
+            )}
+            {budgets.isSuccess && <MonthFigure data={budgets.data} month={month} />}
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Previous month"
+              className="absolute top-10 left-0 text-muted-foreground md:right-10 md:left-auto"
+              onClick={() => goTo(shiftMonth(month, -1))}
+            >
+              <ChevronLeft aria-hidden />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="Next month"
+              className="absolute top-10 right-0 text-muted-foreground"
+              onClick={() => goTo(shiftMonth(month, 1))}
+            >
+              <ChevronRight aria-hidden />
+            </Button>
+          </div>
+        </MonthSwipe>
         {month !== currentMonth() && (
-          <Button variant="ghost" onClick={() => goTo(currentMonth())}>
-            This month
-          </Button>
+          <p className="flex justify-center md:justify-start">
+            <button type="button" className={pillClass} onClick={() => goTo(currentMonth())}>
+              This month
+            </button>
+          </p>
+        )}
+        {budgets.isSuccess && (
+          <>
+            <BudgetList data={budgets.data} month={month} onOpen={setTarget} />
+            <Unbudgeted data={budgets.data} month={month} />
+          </>
         )}
       </div>
-
-      {budgets.isPending && <Skeleton className="h-64 w-full" />}
-      {budgets.isError && (
-        <Alert variant="destructive">
-          <AlertTitle>Couldn't load budgets</AlertTitle>
-          <AlertDescription>{errorMessage(budgets.error)}</AlertDescription>
-        </Alert>
-      )}
-      {budgets.isSuccess && (
-        <>
-          <OverallCard
-            overall={budgets.data.overall}
-            onOpen={() => setTarget({ type: 'overall', budget: budgets.data.overall })}
-          />
-          <Summary data={budgets.data} />
-          {budgets.data.budgets.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No budgets in {formatMonth(month)}. Add one to see what's left of it each month.
-            </p>
-          ) : (
-            <BudgetTable
-              budgets={budgets.data.budgets}
-              onOpen={(budget) => setTarget({ type: 'edit', budget })}
-            />
-          )}
-        </>
-      )}
 
       <BudgetSheet
         target={target}
@@ -131,236 +144,208 @@ export function BudgetsPage() {
   );
 }
 
-/** The cap on all spending, uncategorized included: the headline above the category budgets. */
-function OverallCard({
-  overall,
-  onOpen,
-}: {
-  overall: OverallBudgetOut | null;
-  onOpen: () => void;
-}) {
-  if (!overall) {
+/**
+ * What's left of the month, and one bar of where it went, a category a colour. It's of the cap
+ * on all spending when there is one, else of the category budgets together.
+ */
+function MonthFigure({ data, month }: { data: BudgetsOut; month: string }) {
+  const styleOf = useCategoryStyles();
+  const now = month === currentMonth();
+  if (!data.overall && data.budgets.length === 0) {
     return (
-      <Card size="sm" className="mb-3 max-w-4xl">
-        <CardHeader>
-          <CardTitle>All spending</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">
-            One monthly cap on everything you spend, uncategorized too.
-          </p>
-          <Button variant="outline" onClick={onOpen}>
-            Set a monthly cap
-          </Button>
-        </CardContent>
-      </Card>
+      <Headline name="No budgets" detail={monthLabel(month)} amounts={['—']}>
+        Add one to see what's left of it
+      </Headline>
     );
   }
-  const over = Number(overall.remaining) < 0;
-  return (
-    <Card size="sm" className="mb-3 max-w-4xl">
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-1.5">
-          <button
-            type="button"
-            className="tap-area text-left [--tap-x:0px] [--tap-y:13px] hover:underline"
-            onClick={onOpen}
-          >
-            All spending
-          </button>
-          <BudgetBadges rollover={overall.rollover} carriedIn={overall.carried_in} over={over} />
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <p className={cn('text-xl font-semibold tabular-nums', over && 'text-destructive')}>
-            {eur(overall.spent)}{' '}
-            <span className="text-sm font-normal text-muted-foreground">
-              of {eur(overall.available)} available
-            </span>
-          </p>
-          <p className={cn('text-sm tabular-nums', over && 'text-destructive')}>
-            {eur(overall.remaining)} remaining
-          </p>
-        </div>
-        <BudgetBar
-          label="All spending"
-          spent={overall.spent}
-          available={overall.available}
-          over={over}
-        />
-      </CardContent>
-    </Card>
+  const total = Number(data.overall?.available ?? data.total_available);
+  const spent = Number(data.overall?.spent ?? data.total_spent);
+  const left = total - spent;
+  const parts = data.budgets.map((budget) => ({
+    key: budget.category_id,
+    amount: Math.max(0, Number(budget.spent)),
+    color: styleOf(budget.category_id).color,
+  }));
+  const rest = data.overall ? spent - parts.reduce((sum, part) => sum + part.amount, 0) : 0;
+  if (rest > 0) parts.push({ key: 'rest', amount: rest, color: 'var(--cat-grey)' });
+  // Over budget, the bar is what was spent and the mark falls short of its end.
+  const scale = Math.max(
+    total,
+    parts.reduce((sum, part) => sum + part.amount, 0),
+    1,
   );
-}
-
-function BudgetBadges({
-  rollover,
-  carriedIn,
-  over,
-}: {
-  rollover: boolean;
-  carriedIn: string;
-  over: boolean;
-}) {
-  const carried = Number(carriedIn);
+  const pace = (Math.max(0, total) / scale) * monthPace() * 100;
   return (
     <>
-      {rollover && <Badge variant="secondary">Rollover</Badge>}
-      {carried !== 0 && (
-        <Badge
-          variant={carried < 0 ? 'destructive' : 'outline'}
-          title={carried < 0 ? 'Overspent last month' : 'Left over from last month'}
+      <Headline
+        name={left < 0 ? 'Over' : 'Left'}
+        detail={monthLabel(month)}
+        amounts={[whole(Math.abs(left))]}
+        bad={left < 0}
+      >
+        of {whole(total)}
+        {now && ` · ${daysLeft()}`}
+      </Headline>
+      <div className={cn('relative mt-2', now ? 'mb-9' : 'mb-5')}>
+        <div
+          role="img"
+          aria-label={`${eur(String(spent))} spent of ${eur(String(total))}`}
+          className="flex h-7 gap-[3px] overflow-hidden rounded-[9px] bg-track"
         >
-          {carried > 0 && '+'}
-          {eur(carriedIn)} carried
-        </Badge>
-      )}
-      {over && <Badge variant="destructive">Over budget</Badge>}
-    </>
-  );
-}
-
-function Summary({ data }: { data: BudgetsOut }) {
-  const over = Number(data.total_spent) > Number(data.total_available);
-  return (
-    <div className="mb-6 max-w-4xl space-y-3">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat
-          title="Category budgets"
-          className={over ? 'text-destructive' : undefined}
-          figure={data.total_spent}
-        >
-          of {eur(data.total_available)} available
-          <BudgetBar
-            label="All budgets"
-            spent={data.total_spent}
-            available={data.total_available}
-            over={over}
-            className="mt-2"
-          />
-        </Stat>
-        <Stat title="Not budgeted" figure={data.unbudgeted}>
-          spent in categories without a budget
-        </Stat>
-        <Stat title="Uncategorized" figure={data.uncategorized}>
-          spent with no category yet
-        </Stat>
+          {parts
+            .filter((part) => part.amount > 0)
+            .map((part) => (
+              <span
+                key={part.key}
+                style={{ width: `${(part.amount / scale) * 100}%`, background: part.color }}
+              />
+            ))}
+        </div>
+        {now && (
+          <span aria-hidden className="absolute -top-1 -bottom-1" style={{ left: `${pace}%` }}>
+            <span className="block h-full w-0.5 -translate-x-1/2 rounded-full bg-foreground" />
+            <span
+              className={cn(
+                'absolute top-10 text-xs font-semibold text-muted-foreground',
+                pace < 8 ? 'left-0' : pace > 92 ? 'right-0' : '-translate-x-1/2',
+              )}
+            >
+              Today
+            </span>
+          </span>
+        )}
       </div>
       {data.unconverted > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {data.unconverted} {data.unconverted === 1 ? 'transaction is' : 'transactions are'} left
-          out: no exchange rate into euros for {data.unconverted === 1 ? 'its' : 'their'} day.
+        <p className="mb-4 text-xs text-muted-foreground">
+          {data.unconverted} {data.unconverted === 1 ? 'transaction' : 'transactions'} left out: no
+          exchange rate
         </p>
       )}
-    </div>
+    </>
   );
 }
 
-function Stat({
-  title,
-  figure,
-  className,
-  children,
-}: {
-  title: string;
-  figure: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle className="text-muted-foreground">{title}</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className={cn('text-xl font-semibold tabular-nums', className)}>{eur(figure)}</p>
-        <div className="text-xs text-muted-foreground">{children}</div>
-      </CardContent>
-    </Card>
-  );
-}
-
-function BudgetTable({
-  budgets,
+/** The cap on all spending, then each budget with the ones nested in it. */
+function BudgetList({
+  data,
+  month,
   onOpen,
 }: {
-  budgets: BudgetOut[];
-  onOpen: (budget: BudgetOut) => void;
+  data: BudgetsOut;
+  month: string;
+  onOpen: (target: BudgetTarget) => void;
 }) {
-  return (
-    <Table className="max-w-4xl">
-      <TableHeader>
-        <TableRow>
-          <TableHead>Budget</TableHead>
-          <TableHead className="hidden text-right md:table-cell">Limit</TableHead>
-          <TableHead className="hidden text-right md:table-cell">Available</TableHead>
-          <TableHead className="text-right">Spent</TableHead>
-          <TableHead className="text-right">Remaining</TableHead>
-          <TableHead className="w-24 md:w-36">
-            <span className="sr-only">Progress</span>
-          </TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {budgets.map((budget) => (
-          <BudgetRows key={budget.category_id} budget={budget} depth={0} onOpen={onOpen} />
-        ))}
-      </TableBody>
-    </Table>
-  );
-}
-
-/** A budget's row, then the budgets nested in it (a group's categories). */
-function BudgetRows({
-  budget,
-  depth,
-  onOpen,
-}: {
-  budget: BudgetOut;
-  depth: number;
-  onOpen: (budget: BudgetOut) => void;
-}) {
-  const over = Number(budget.remaining) < 0;
+  const styleOf = useCategoryStyles();
+  const pace = month === currentMonth() ? monthPace() : undefined;
+  const rows = (budgets: BudgetOut[], nested: boolean) =>
+    budgets.map((budget) => (
+      <li key={budget.category_id}>
+        <BudgetRow
+          name={budget.name}
+          budget={budget}
+          color={styleOf(budget.category_id).color}
+          pace={pace}
+          onOpen={() => onOpen({ type: 'edit', budget })}
+        />
+        {budget.children.length > 0 && (
+          <ul className={nested ? undefined : 'pl-5'}>{rows(budget.children, true)}</ul>
+        )}
+      </li>
+    ));
+  const { overall } = data;
   return (
     <>
-      <TableRow>
-        <TableCell>
-          <div className={cn('flex flex-wrap items-center gap-1.5', depth > 0 && 'pl-6 text-sm')}>
-            <button
-              type="button"
-              className="tap-area text-left font-medium [--tap-x:0px] [--tap-y:12px] hover:underline"
-              onClick={() => onOpen(budget)}
-            >
-              {budget.name}
-            </button>
-            <BudgetBadges rollover={budget.rollover} carriedIn={budget.carried_in} over={over} />
-          </div>
-        </TableCell>
-        <TableCell className="hidden text-right tabular-nums md:table-cell">
-          {eur(budget.limit)}
-        </TableCell>
-        <TableCell className="hidden text-right tabular-nums md:table-cell">
-          {eur(budget.available)}
-        </TableCell>
-        <TableCell className="text-right tabular-nums">{eur(budget.spent)}</TableCell>
-        <TableCell
-          className={cn('text-right font-medium tabular-nums', over && 'text-destructive')}
+      <ul>
+        {overall && (
+          <li>
+            <BudgetRow
+              name="All spending"
+              budget={overall}
+              pace={pace}
+              onOpen={() => onOpen({ type: 'overall', budget: overall })}
+            />
+          </li>
+        )}
+        {rows(data.budgets, false)}
+      </ul>
+      {!overall && (
+        <button
+          type="button"
+          className={cn(pillClass, 'mt-3')}
+          onClick={() => onOpen({ type: 'overall', budget: null })}
         >
-          {eur(budget.remaining)}
-        </TableCell>
-        <TableCell>
-          <BudgetBar
-            label={budget.name}
-            spent={budget.spent}
-            available={budget.available}
-            over={over}
-          />
-        </TableCell>
-      </TableRow>
-      {budget.children.map((child) => (
-        <BudgetRows key={child.category_id} budget={child} depth={depth + 1} onOpen={onOpen} />
-      ))}
+          Set a monthly cap
+        </button>
+      )}
     </>
+  );
+}
+
+function BudgetRow({
+  name,
+  budget,
+  color,
+  pace,
+  onOpen,
+}: {
+  name: string;
+  budget: Pick<BudgetOut, 'spent' | 'available' | 'remaining'>;
+  color?: string;
+  pace?: number;
+  onOpen: () => void;
+}) {
+  const remaining = Number(budget.remaining);
+  const over = remaining < 0;
+  return (
+    <button
+      type="button"
+      aria-label={`${name}, ${whole(Math.abs(remaining))} ${over ? 'over' : 'left'} of ${eur(budget.available)}`}
+      className="-mx-3 block w-[calc(100%+1.5rem)] rounded-xl px-3 py-[11px] text-left hover:bg-surface"
+      onClick={onOpen}
+    >
+      <span className="mb-2 flex justify-between gap-2.5 tabular-nums">
+        <b className="truncate font-semibold">{name}</b>
+        <span className="flex shrink-0 gap-3 text-muted-foreground">
+          <span className="hidden md:inline">
+            {eur(budget.spent)} of {eur(budget.available)}
+          </span>
+          <span className={cn(over && 'font-semibold text-destructive')}>
+            {whole(Math.abs(remaining))} {over ? 'over' : 'left'}
+          </span>
+        </span>
+      </span>
+      <BudgetBar
+        label={name}
+        spent={budget.spent}
+        available={budget.available}
+        over={over}
+        color={color}
+        pace={pace}
+      />
+    </button>
+  );
+}
+
+/** Where the money no budget covers went, uncategorized too. */
+function Unbudgeted({ data, month }: { data: BudgetsOut; month: string }) {
+  const amount = Number(data.unbudgeted) + Number(data.uncategorized);
+  const spending = useQuery({
+    ...getSpendingMonthOptions({ query: { month: monthStart(month) } }),
+    enabled: amount !== 0 && month <= currentMonth(),
+  });
+  if (amount === 0) return null;
+  const budgeted = budgetedIds(data.budgets);
+  const ranks = (spending.data?.categories ?? []).filter(
+    ({ id, parent_id }) => !(id && budgeted.has(id)) && !(parent_id && budgeted.has(parent_id)),
+  );
+  return (
+    <section aria-label="Outside your budgets">
+      <SectionTitle
+        action={<span className="text-muted-foreground tabular-nums">{eur(String(amount))}</span>}
+      >
+        Outside your budgets
+      </SectionTitle>
+      {ranks.length > 0 && <RankList ranks={ranks} by="category" search={{ month }} />}
+    </section>
   );
 }

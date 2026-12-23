@@ -150,6 +150,16 @@ export function categoryStyle(name: string, groupName?: string): CategoryStyle {
   return { name, icon, color: `var(--cat-${hue})` };
 }
 
+/** A colour of its own for something without a category: a bank, a payment, a holding. */
+export function nameStyle(name: string, hue: Hue = hueOf(name)): CategoryStyle {
+  return { name, icon: Tag, color: `var(--cat-${hue})` };
+}
+
+/** Neighbours in a list never share a colour. */
+export function hueAt(index: number): Hue {
+  return HUES[index % HUES.length] ?? 'grey';
+}
+
 /** Every category and group by ID with its icon and colour; `null` is Uncategorized. */
 export function useCategoryStyles(): (id: string | null | undefined) => CategoryStyle {
   const { data } = useCategories();

@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, expect, test, vi } from 'vitest';
 import type { CategoryGroupOut } from '@/api/types.gen';
 import { currentMonth } from '@/lib/months';
-import { budget, budgetsOut, categories, overallBudget } from '@/test/fixtures';
+import { budget, budgetsOut, categories, overallBudget, spendingMonth } from '@/test/fixtures';
 import { chooseOption, mockApi, renderAt } from '@/test/render';
 
 afterEach(() => {
@@ -68,33 +68,68 @@ function api(overrides: Record<string, (request: Request) => unknown> = {}) {
   });
 }
 
-const rowOf = (name: string) => screen.getByRole('button', { name }).closest('tr') as HTMLElement;
+const rank = (id: string | null, name: string | null, amount: string, parent: string | null) => ({
+  id,
+  name,
+  parent_id: parent,
+  amount,
+  count: 1,
+  share: '0.1',
+});
+const rowOf = (name: string) => screen.getByRole('button', { name: new RegExp(`^${name}, `) });
+const openRow = async (name: string) =>
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${name}, `) }));
 const saved = { category_id: 'c-transport', rollover: false, overspend: 'forgive', limits: [] };
 const putBodies = (calls: ReturnType<typeof api>) =>
   calls.filter((call) => call.method === 'PUT').map((call) => call.body);
 
-test('lists the budgets with their totals, a group holding its categories', async () => {
+test('opens on what is left, then the budgets, a group holding its categories', async () => {
+  api({
+    'GET /api/finance/insights/spending/month': () =>
+      spendingMonth({
+        categories: [
+          rank('c-groceries', 'Groceries', '320.00', 'g-food'),
+          rank('c-transport', 'Transport', '40.00', null),
+          rank('c-rent', 'Rent', '75.25', 'g-home'),
+          rank(null, null, '12.40', null),
+        ],
+      }),
+  });
+
+  renderAt('/finance/budgets?month=2025-10');
+
+  expect(await screen.findByRole('heading', { name: /^Left\s*· October 2025$/ })).toBeDefined();
+  expect(screen.getByText('€130')).toBeDefined(); // of 620 available, 490 spent
+  expect(screen.getByText('of €620')).toBeDefined();
+  expect(screen.getByRole('img', { name: '€490.00 spent of €620.00' })).toBeDefined();
+  expect(within(rowOf('Food')).getByText('€100 left')).toBeDefined();
+  const nested = rowOf('Groceries').closest('ul') as HTMLElement;
+  expect(rowOf('Food').parentElement?.contains(nested)).toBe(true);
+  expect(nested.contains(rowOf('Transport'))).toBe(false);
+
+  // What no budget covers: Groceries and Transport have one.
+  const outside = within(screen.getByRole('region', { name: 'Outside your budgets' }));
+  expect(outside.getByText('€87.65')).toBeDefined();
+  expect(await outside.findByText('Rent')).toBeDefined();
+  expect(outside.getByText('Uncategorized')).toBeDefined();
+  expect(outside.queryByText('Groceries')).toBeNull();
+  expect(outside.queryByText('Transport')).toBeNull();
+});
+
+test("a budget's sheet says what was carried in, and links to its payments", async () => {
   api();
 
   renderAt('/finance/budgets?month=2026-10');
+  await openRow('Food');
 
-  expect(await screen.findByRole('heading', { name: 'October 2026' })).toBeDefined();
-  expect(await screen.findByRole('button', { name: 'Food' })).toBeDefined();
-  expect(screen.getByText('€490.00')).toBeDefined(); // total spent
-  expect(screen.getByText('of €620.00 available')).toBeDefined();
-  expect(screen.getByText('€75.25')).toBeDefined(); // unbudgeted
-  expect(screen.getByText('€12.40')).toBeDefined(); // uncategorized
-
-  const foodRow = within(rowOf('Food'));
-  expect(foodRow.getByText('Rollover')).toBeDefined();
-  expect(foodRow.getByText('+€50.00 carried')).toBeDefined();
-  expect(foodRow.getByText('€500.00')).toBeDefined(); // limit
-  expect(foodRow.getByText('€550.00')).toBeDefined(); // available
-  expect(foodRow.getByText('€450.00')).toBeDefined(); // spent
-  expect(foodRow.getByText('€100.00')).toBeDefined(); // remaining
-  expect(rowOf('Groceries').nextElementSibling).toBe(rowOf('Transport')); // nested under Food
-  expect(rowOf('Food').nextElementSibling).toBe(rowOf('Groceries'));
-  expect(within(rowOf('Transport')).getByText('-€10.00 carried')).toBeDefined();
+  const sheet = within(await screen.findByRole('dialog'));
+  expect(sheet.getByText('€550.00 available in October 2026.')).toBeDefined();
+  expect(sheet.getByText('Left over from last month').nextElementSibling?.textContent).toBe(
+    '€50.00',
+  );
+  expect(sheet.getByRole('link', { name: 'See payments' }).getAttribute('href')).toBe(
+    '/finance/spending/category/g-food?month=2026-10',
+  );
 });
 
 test('marks a budget that is over', async () => {
@@ -102,17 +137,16 @@ test('marks a budget that is over', async () => {
 
   renderAt('/finance/budgets?month=2026-10');
 
-  await screen.findByRole('button', { name: 'Groceries' });
+  await screen.findByRole('button', { name: /^Groceries, / });
   const over = within(rowOf('Groceries'));
-  expect(over.getByText('Over budget')).toBeDefined();
-  expect(over.getByText('-€20.00').className).toContain('text-destructive');
+  expect(over.getByText('€20 over').className).toContain('text-destructive');
   const bar = over.getByRole('progressbar', { name: 'Groceries spent' });
   expect(bar.getAttribute('aria-valuenow')).toBe('100');
   expect(bar.getAttribute('aria-valuetext')).toBe('€320.00 of €300.00, over budget');
   expect(bar.firstElementChild?.className).toContain('bg-destructive');
 
   const fine = within(rowOf('Food'));
-  expect(fine.queryByText('Over budget')).toBeNull();
+  expect(fine.queryByText(/over$/)).toBeNull();
   const foodBar = fine.getByRole('progressbar', { name: 'Food spent' });
   expect(foodBar.getAttribute('aria-valuenow')).toBe('82');
   expect(foodBar.firstElementChild?.className).not.toContain('bg-destructive');
@@ -130,12 +164,11 @@ test('a budget whose repayments exceed its spending shows the net, with an empty
 
   renderAt('/finance/budgets?month=2026-10');
 
-  await screen.findByRole('button', { name: 'Utilities' });
+  await screen.findByRole('button', { name: /^Utilities, / });
   const row = within(rowOf('Utilities'));
-  expect(row.getByText('-€50.00')).toBeDefined(); // spent
-  const remaining = row.getByText('€150.00'); // above the €100.00 limit
+  expect(row.getByText('-€50.00 of €100.00')).toBeDefined();
+  const remaining = row.getByText('€150 left'); // above the €100.00 limit
   expect(remaining.className).not.toContain('text-destructive');
-  expect(row.queryByText('Over budget')).toBeNull();
   const bar = row.getByRole('progressbar', { name: 'Utilities spent' });
   expect(bar.getAttribute('aria-valuenow')).toBe('0');
   expect(bar.firstElementChild?.className).not.toContain('bg-destructive');
@@ -144,17 +177,18 @@ test('a budget whose repayments exceed its spending shows the net, with an empty
 test('says so when the month has no budgets', async () => {
   api({ 'GET /api/finance/budgets': () => budgetsOut([]) });
 
-  renderAt('/finance/budgets?month=2026-10');
+  renderAt('/finance/budgets?month=2025-10');
 
-  expect(await screen.findByText(/No budgets in October 2026/)).toBeDefined();
-  expect(screen.queryByRole('table')).toBeNull();
+  expect(
+    await screen.findByRole('heading', { name: /^No budgets\s*· October 2025$/ }),
+  ).toBeDefined();
 });
 
 test('edits a budget from a month on', async () => {
   const calls = api({ 'PUT /api/finance/budgets/c-transport': () => saved });
 
   renderAt('/finance/budgets?month=2026-10');
-  fireEvent.click(await screen.findByRole('button', { name: 'Transport' }));
+  await openRow('Transport');
   const sheet = await screen.findByRole('dialog');
   const amount = within(sheet).getByLabelText('Amount per month (EUR)') as HTMLInputElement;
   expect(amount.value).toBe('80.00');
@@ -185,7 +219,7 @@ test('turning rollover on takes overspending from next month by default', async 
   const calls = api({ 'PUT /api/finance/budgets/c-transport': () => saved });
 
   renderAt('/finance/budgets?month=2026-10');
-  fireEvent.click(await screen.findByRole('button', { name: 'Transport' }));
+  await openRow('Transport');
   const sheet = await screen.findByRole('dialog');
   const overspend = within(sheet).getByRole('combobox', { name: 'If I overspend' });
   expect(overspend.textContent).toBe('Start fresh next month');
@@ -209,7 +243,7 @@ test('rollover and overspend are set independently', async () => {
   });
 
   renderAt('/finance/budgets?month=2026-10');
-  fireEvent.click(await screen.findByRole('button', { name: 'Food' }));
+  await openRow('Food');
   const sheet = await screen.findByRole('dialog');
   expect(within(sheet).getByRole('combobox', { name: 'If I overspend' }).textContent).toBe(
     'Take it from next month',
@@ -234,7 +268,7 @@ test('removes a budget', async () => {
   });
 
   renderAt('/finance/budgets?month=2026-10');
-  fireEvent.click(await screen.findByRole('button', { name: 'Transport' }));
+  await openRow('Transport');
   fireEvent.click(await screen.findByRole('button', { name: 'Remove budget' }));
 
   await waitFor(() =>
@@ -253,7 +287,7 @@ test('adds a budget for a spending category that has none', async () => {
   });
 
   renderAt('/finance/budgets?month=2026-10');
-  await screen.findByRole('button', { name: 'Food' });
+  await screen.findByRole('button', { name: /^Food, / });
   fireEvent.click(screen.getByRole('button', { name: 'Add budget' }));
   const sheet = await screen.findByRole('dialog');
   const save = within(sheet).getByRole('button', { name: 'Save budget' });
@@ -285,7 +319,7 @@ test("shows the API's reason when a budget can't be saved", async () => {
   });
 
   renderAt('/finance/budgets?month=2026-10');
-  fireEvent.click(await screen.findByRole('button', { name: 'Transport' }));
+  await openRow('Transport');
   fireEvent.click(await screen.findByRole('button', { name: 'Save budget' }));
 
   expect(await screen.findByText('Only spending can be budgeted.')).toBeDefined();
@@ -298,18 +332,24 @@ test('steps between months', async () => {
       budgetsOut([], { month: new URL(request.url).searchParams.get('month') ?? '' }),
   });
 
-  renderAt('/finance/budgets?month=2026-01');
-  expect(await screen.findByRole('heading', { name: 'January 2026' })).toBeDefined();
+  renderAt('/finance/budgets?month=2025-01');
+  expect(
+    await screen.findByRole('heading', { name: /^No budgets\s*· January 2025$/ }),
+  ).toBeDefined();
   expect(calls.find((call) => call.path === '/api/finance/budgets')?.search.get('month')).toBe(
-    '2026-01-01',
+    '2025-01-01',
   );
 
   fireEvent.click(screen.getByRole('button', { name: 'Previous month' }));
-  expect(await screen.findByRole('heading', { name: 'December 2025' })).toBeDefined();
-  await waitFor(() => expect(calls.at(-1)?.search.get('month')).toBe('2025-12-01'));
+  expect(
+    await screen.findByRole('heading', { name: /^No budgets\s*· December 2024$/ }),
+  ).toBeDefined();
+  await waitFor(() => expect(calls.at(-1)?.search.get('month')).toBe('2024-12-01'));
 
   fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
-  expect(await screen.findByRole('heading', { name: 'January 2026' })).toBeDefined();
+  expect(
+    await screen.findByRole('heading', { name: /^No budgets\s*· January 2025$/ }),
+  ).toBeDefined();
 });
 
 test('opens on the current month', async () => {
@@ -317,7 +357,7 @@ test('opens on the current month', async () => {
 
   renderAt('/finance/budgets');
 
-  await screen.findByText(/No budgets in/);
+  await screen.findByRole('heading', { name: /^No budgets/ });
   expect(calls.find((call) => call.path === '/api/finance/budgets')?.search.get('month')).toBe(
     `${currentMonth()}-01`,
   );
@@ -335,43 +375,32 @@ const overall = overallBudget({
   remaining: '300.00',
 });
 const savedOverall = { category_id: null, rollover: false, overspend: 'forgive', limits: [] };
-const headline = async () =>
-  within(
-    (await screen.findByRole('button', { name: 'All spending' })).closest(
-      '[data-slot="card"]',
-    ) as HTMLElement,
-  );
 
-test('shows the overall budget as a headline above the category budgets', async () => {
+test('with a cap on all spending, the figure is what is left of it', async () => {
   api({ 'GET /api/finance/budgets': () => ({ ...month, overall }) });
 
-  renderAt('/finance/budgets?month=2026-10');
+  renderAt('/finance/budgets?month=2025-10');
 
-  const card = await headline();
-  expect(card.getByText('€1,800.00')).toBeDefined();
-  expect(card.getByText('of €2,100.00 available')).toBeDefined();
-  expect(card.getByText('€300.00 remaining')).toBeDefined();
-  expect(card.getByText('Rollover')).toBeDefined();
-  expect(card.getByText('+€100.00 carried')).toBeDefined();
-  expect(card.queryByText('Over budget')).toBeNull();
-  const bar = card.getByRole('progressbar', { name: 'All spending spent' });
-  expect(bar.getAttribute('aria-valuenow')).toBe('86');
-  // The summary below it is the category budgets', under their own name.
-  expect(screen.getByText('Category budgets')).toBeDefined();
-  expect(screen.getByText('of €620.00 available')).toBeDefined();
+  expect(await screen.findByRole('heading', { name: /^Left\s*· October 2025$/ })).toBeDefined();
+  expect(screen.getByText('of €2,100')).toBeDefined();
+  const row = within(rowOf('All spending'));
+  expect(row.getByText('€300 left')).toBeDefined();
+  expect(
+    row.getByRole('progressbar', { name: 'All spending spent' }).getAttribute('aria-valuenow'),
+  ).toBe('86');
 });
 
-test('marks the overall budget when it is over', async () => {
+test('says by how much the cap is over', async () => {
   const over = overallBudget({ available: '1500.00', spent: '1800.00', remaining: '-300.00' });
   api({ 'GET /api/finance/budgets': () => ({ ...month, overall: over }) });
 
-  renderAt('/finance/budgets?month=2026-10');
+  renderAt('/finance/budgets?month=2025-10');
 
-  const card = await headline();
-  expect(card.getByText('Over budget')).toBeDefined();
-  expect(card.getByText('-€300.00 remaining').className).toContain('text-destructive');
+  expect(await screen.findByRole('heading', { name: /^Over\s*· October 2025$/ })).toBeDefined();
+  expect(screen.getByText('€300').className).toContain('text-destructive');
   expect(
-    card.getByRole('progressbar', { name: 'All spending spent' }).firstElementChild?.className,
+    within(rowOf('All spending')).getByRole('progressbar', { name: 'All spending spent' })
+      .firstElementChild?.className,
   ).toContain('bg-destructive');
 });
 
@@ -381,7 +410,7 @@ test('offers to set a monthly cap when there is none', async () => {
   });
 
   renderAt('/finance/budgets?month=2026-10');
-  expect(screen.queryByRole('button', { name: 'All spending' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^All spending/ })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Set a monthly cap' }));
 
   // The sheet has no category to choose, and the amount to fill in.
@@ -413,7 +442,7 @@ test('edits the overall budget from a month on', async () => {
   });
 
   renderAt('/finance/budgets?month=2026-10');
-  fireEvent.click(await screen.findByRole('button', { name: 'All spending' }));
+  await openRow('All spending');
   const sheet = await screen.findByRole('dialog');
   expect(within(sheet).getByText('€2,100.00 available in October 2026.')).toBeDefined();
   expect(within(sheet).queryByLabelText('Category')).toBeNull();
@@ -444,7 +473,7 @@ test('removes the overall budget', async () => {
   });
 
   renderAt('/finance/budgets?month=2026-10');
-  fireEvent.click(await screen.findByRole('button', { name: 'All spending' }));
+  await openRow('All spending');
   fireEvent.click(await screen.findByRole('button', { name: 'Remove budget' }));
 
   await waitFor(() =>

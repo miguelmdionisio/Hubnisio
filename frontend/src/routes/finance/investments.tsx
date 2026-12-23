@@ -1,7 +1,18 @@
 import { keepPreviousData, type UseQueryResult, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { Coins } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { Area, Bar, BarChart, CartesianGrid, ComposedChart, Line, XAxis, YAxis } from 'recharts';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import {
   getInvestmentReturnsOptions,
   getInvestmentsOptions,
@@ -15,14 +26,11 @@ import type {
   ReturnGap,
 } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Chip, hueAt, nameStyle } from '@/components/category-chip';
+import { DetailSheet, Facts } from '@/components/detail-sheet';
+import { Headline } from '@/components/headline';
+import { Segmented } from '@/components/segmented';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   type ChartConfig,
   ChartContainer,
@@ -31,15 +39,7 @@ import {
   ChartTooltip,
   ChartTooltipContent,
 } from '@/components/ui/chart';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   formatCompactMoney,
   formatDate,
@@ -49,10 +49,13 @@ import {
   formatPercent,
   formatQuantity,
   formatRelative,
+  formatShortMonth,
 } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { axisTicks } from '../overview/chart-data';
 import { Note, QueryView } from '../overview/panel';
+import { MoneyRow } from './money-row';
+import { ListPanel, rowClass } from './transaction-rows';
 
 const MONTHS = 12;
 
@@ -66,30 +69,36 @@ const valueConfig = {
   net_deposits: { label: 'Net deposits', color: 'var(--chart-3)' },
 } satisfies ChartConfig;
 
-type Period = 'all' | 'year' | '12m';
+type Period = '1m' | '3m' | 'ytd' | '1y' | 'all';
 
-const PERIODS: { value: Period; label: string }[] = [
-  { value: 'all', label: 'All time' },
-  { value: 'year', label: 'This year' },
-  { value: '12m', label: '12 months' },
+const PERIODS: { value: Period; label: string; said: string }[] = [
+  { value: '1m', label: '1M', said: 'in a month' },
+  { value: '3m', label: '3M', said: 'in 3 months' },
+  { value: 'ytd', label: 'YTD', said: 'this year' },
+  { value: '1y', label: '1Y', said: 'in a year' },
+  { value: 'all', label: 'All', said: 'all time' },
 ];
 
 /** The period's first day; none for all time, which starts at the account's first movement. */
 function periodStart(period: Period, today = new Date()): string | undefined {
-  if (period === 'all') return undefined;
-  const start =
-    period === 'year'
-      ? new Date(today.getFullYear(), 0, 1)
-      : new Date(today.getFullYear() - 1, today.getMonth(), today.getDate() + 1);
-  const month = String(start.getMonth() + 1).padStart(2, '0');
-  return `${start.getFullYear()}-${month}-${String(start.getDate()).padStart(2, '0')}`;
+  const [year, month, day] = [today.getFullYear(), today.getMonth(), today.getDate()];
+  const starts: Record<Period, Date | undefined> = {
+    '1m': new Date(year, month - 1, day + 1),
+    '3m': new Date(year, month - 3, day + 1),
+    ytd: new Date(year, 0, 1),
+    '1y': new Date(year - 1, month, day + 1),
+    all: undefined,
+  };
+  const start = starts[period];
+  if (!start) return undefined;
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`;
 }
 
-/** Investment accounts as of their latest sync (ADR-0008): figures, holdings, income, and
- * returns over a period. */
+/** Investment accounts as of their latest sync (ADR-0008): value, holdings, returns, income. */
 export function InvestmentsPage() {
   const investments = useQuery(getInvestmentsOptions({ query: { months: MONTHS } }));
-  const [period, setPeriod] = useState<Period>('all');
+  const [period, setPeriod] = useState<Period>('1y');
   const returns = useQuery({
     ...getInvestmentReturnsOptions({ query: { date_from: periodStart(period) } }),
     placeholderData: keepPreviousData,
@@ -113,20 +122,15 @@ export function InvestmentsPage() {
               </CardHeader>
             </Card>
           ) : (
-            <div className="space-y-10">
+            <div className="max-w-3xl space-y-12">
               {data.accounts.map((account) => (
                 <AccountSection
                   key={account.id}
                   account={account}
                   months={data.months}
-                  returns={
-                    <ReturnsCard
-                      id={account.id}
-                      query={returns}
-                      period={period}
-                      onPeriod={setPeriod}
-                    />
-                  }
+                  returns={returns}
+                  period={period}
+                  onPeriod={setPeriod}
                 />
               ))}
             </div>
@@ -141,21 +145,20 @@ function AccountSection({
   account,
   months,
   returns,
+  period,
+  onPeriod,
 }: {
   account: InvestmentAccount;
   months: string[];
-  returns: ReactNode;
+  returns: UseQueryResult<InvestmentReturnsOut, unknown>;
+  period: Period;
+  onPeriod: (period: Period) => void;
 }) {
   const money = (amount: string) => formatMoney(amount, account.currency);
+  const shown = returns.data?.accounts.find((other) => other.id === account.id);
   return (
-    <section aria-labelledby={`account-${account.id}`} className="space-y-4">
-      <div className="flex items-baseline justify-between gap-4">
-        <h2 id={`account-${account.id}`} className="text-lg font-semibold">
-          {account.name}
-        </h2>
-        {account.as_of && <Note>Synced {formatRelative(account.as_of)}</Note>}
-      </div>
-      {account.as_of === null && (
+    <section aria-label={account.name} className="space-y-7">
+      {account.as_of === null ? (
         <Card size="sm" className="max-w-xl">
           <CardHeader>
             <CardTitle>No holdings yet</CardTitle>
@@ -167,42 +170,25 @@ function AccountSection({
             </CardDescription>
           </CardHeader>
         </Card>
+      ) : (
+        <>
+          <div>
+            <Headline
+              name={account.name}
+              detail={formatRelative(account.as_of)}
+              amounts={[account.value === null ? '—' : money(account.value)]}
+            >
+              <PeriodResult returns={shown} period={period} />
+            </Headline>
+            {shown ? <ValueTrend returns={shown} /> : <Skeleton className="h-52 w-full" />}
+            <div className="mt-3 flex justify-center md:justify-start">
+              <Segmented label="Period" value={period} onChange={onPeriod} options={PERIODS} />
+            </div>
+          </div>
+          <Holdings account={account} money={money} />
+          <ReturnsCard id={account.id} query={returns} />
+        </>
       )}
-      {account.as_of !== null && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Figure title="Value" note="Cash plus holdings at market value">
-            {account.value === null ? null : money(account.value)}
-          </Figure>
-          <Figure title="Cash" note="Not invested">
-            {account.cash === null ? null : money(account.cash)}
-          </Figure>
-          <Figure title="Cost" note="What the holdings cost">
-            {account.cost === null ? null : money(account.cost)}
-          </Figure>
-          <Figure
-            title="Result"
-            note={
-              account.realised_result !== null
-                ? `${money(account.realised_result)} realised on sales`
-                : 'On the holdings'
-            }
-            tone={account.result}
-          >
-            {account.result === null ? null : (
-              <>
-                {signed(account.result, money)}
-                {account.cost !== null && Number(account.cost) > 0 && (
-                  <span className="ml-2 text-sm font-normal">
-                    {formatPercent(Number(account.result) / Number(account.cost), true)}
-                  </span>
-                )}
-              </>
-            )}
-          </Figure>
-        </div>
-      )}
-      {account.holdings.length > 0 && <Holdings holdings={account.holdings} money={money} />}
-      {account.as_of !== null && returns}
       {account.check && account.value !== null && (
         <CheckCard check={account.check} value={account.value} money={money} />
       )}
@@ -211,86 +197,204 @@ function AccountSection({
   );
 }
 
-function Figure({
-  title,
-  note,
-  tone,
-  children,
-}: {
-  title: string;
-  note: string;
-  tone?: string | null; // a result: green when positive, red when negative
-  children: ReactNode;
-}) {
+/** "+€812.80 · 9.5% in a year": the result over the period and what the money earned. */
+function PeriodResult({ returns, period }: { returns?: InvestmentReturns; period: Period }) {
+  const total = returns?.breakdown?.total;
+  if (!returns || total === undefined) return <>Cash and holdings</>;
+  const rate = returns.money_weighted;
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle>
-          <h3>{title}</h3>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p className={cn('text-2xl font-semibold tabular-nums', toneClass(tone))}>
-          {children ?? '—'}
-        </p>
-        <Note>{note}</Note>
-      </CardContent>
-    </Card>
+    <>
+      <span className={cn('font-semibold', toneClass(total))}>
+        {signed(total, (amount) => formatMoney(amount, returns.currency))}
+        {rate !== null && ` · ${formatPercent(rate, true)}`}
+      </span>
+      {PERIODS.find((option) => option.value === period)?.said}
+    </>
   );
 }
 
-function Holdings({ holdings, money }: { holdings: Holding[]; money: (amount: string) => string }) {
+const trendConfig = { value: { label: 'Value', color: 'var(--primary)' } } satisfies ChartConfig;
+
+/** The account's value each day of the period, in the colour of its result. */
+function ValueTrend({ returns }: { returns: InvestmentReturns }) {
+  const points = returns.points
+    .filter((point) => point.value !== null)
+    .map((point) => ({ on: point.on, value: Number(point.value) }));
+  if (points.length < 2) return null;
+  const color = Number(returns.breakdown?.total ?? 0) < 0 ? 'var(--destructive)' : 'var(--good)';
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead>Holding</TableHead>
-          <TableHead className="text-right">Quantity</TableHead>
-          <TableHead className="text-right">Price</TableHead>
-          <TableHead className="text-right">Value</TableHead>
-          <TableHead className="text-right">Cost</TableHead>
-          <TableHead className="text-right">Result</TableHead>
-          <TableHead className="text-right">Weight</TableHead>
-        </TableRow>
-      </TableHeader>
-      <TableBody>
-        {holdings.map((holding) => (
-          <TableRow key={holding.ticker}>
-            <TableCell>
-              <div className="font-medium">{holding.name}</div>
-              <div className="text-xs text-muted-foreground">
-                {[holding.ticker, holding.type && typeLabel(holding.type)]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </div>
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {formatQuantity(holding.quantity)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {holding.current_price === null
-                ? '—'
-                : holding.instrument_currency
-                  ? formatMoney(holding.current_price, holding.instrument_currency)
-                  : formatQuantity(holding.current_price)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {holding.value === null ? '—' : money(holding.value)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {holding.cost === null ? '—' : money(holding.cost)}
-            </TableCell>
-            <TableCell className={cn('text-right tabular-nums', toneClass(holding.result))}>
-              {holding.result === null ? '—' : signed(holding.result, money)}
-            </TableCell>
-            <TableCell className="text-right tabular-nums">
-              {holding.weight === null ? '—' : formatPercent(holding.weight)}
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+    <ChartContainer config={trendConfig} className="aspect-auto h-52 w-full">
+      <AreaChart data={points} margin={{ top: 8, right: 0, bottom: 0, left: 0 }}>
+        <XAxis dataKey="on" hide />
+        <YAxis
+          orientation="right"
+          width={52}
+          domain={['auto', 'auto']}
+          tickLine={false}
+          axisLine={false}
+          tickCount={3}
+          tickFormatter={(value) => formatCompactMoney(value, returns.currency)}
+        />
+        <ChartTooltip
+          content={
+            <ChartTooltipContent
+              hideIndicator
+              valueFormatter={(value) => formatMoney(Number(value), returns.currency)}
+              labelFormatter={(_, payload) => formatDate(String(payload[0]?.payload.on))}
+            />
+          }
+        />
+        <Area
+          dataKey="value"
+          type="monotone"
+          stroke={color}
+          fill={color}
+          fillOpacity={0.12}
+          strokeWidth={2.4}
+          dot={false}
+          isAnimationActive={false}
+        />
+      </AreaChart>
+    </ChartContainer>
   );
+}
+
+/** What the account is made of: a bar of its shares, then each holding and the cash. */
+function Holdings({
+  account,
+  money,
+}: {
+  account: InvestmentAccount;
+  money: (amount: string) => string;
+}) {
+  const [openTicker, setOpenTicker] = useState<string | null>(null);
+  const opened = account.holdings.find((holding) => holding.ticker === openTicker);
+  const parts = [
+    ...account.holdings.map((holding, index) => ({
+      key: holding.ticker,
+      amount: Number(holding.value ?? 0),
+      color: nameStyle(holding.name, hueAt(index)).color,
+    })),
+    { key: 'cash', amount: Number(account.cash ?? 0), color: 'var(--cat-grey)' },
+  ].filter((part) => part.amount > 0);
+  return (
+    <section aria-label="Holdings">
+      <h2 className="mb-3 text-base font-bold">Holdings</h2>
+      <div aria-hidden className="mb-3 flex h-3 gap-[3px] overflow-hidden rounded-full">
+        {parts.map((part) => (
+          <span key={part.key} style={{ flex: part.amount, background: part.color }} />
+        ))}
+      </div>
+      <ListPanel>
+        <ul>
+          {account.holdings.map((holding, index) => (
+            <li key={holding.ticker}>
+              <MoneyRow
+                chip={<Chip style={nameStyle(holding.name, hueAt(index))} letter={holding.name} />}
+                title={holding.name}
+                sub={
+                  <>
+                    {sharesOf(holding)}
+                    <span className="hidden md:inline">
+                      {holding.current_price !== null && ` · ${priceOf(holding)} each`}
+                      {holding.weight !== null && ` · ${formatPercent(holding.weight)}`}
+                    </span>
+                  </>
+                }
+                value={holding.value === null ? '—' : money(holding.value)}
+                note={gainOf(holding, money)}
+                tone={toneOf(holding.result)}
+                onClick={() => setOpenTicker(holding.ticker)}
+              />
+            </li>
+          ))}
+          {account.cash !== null && (
+            <li className={cn(rowClass, 'hover:bg-transparent')}>
+              <Chip style={{ name: 'Cash', icon: Coins, color: 'var(--cat-grey)' }} />
+              <span className="text-[15px] font-semibold">Cash</span>
+              <span className="text-[15px] font-[650] tabular-nums">{money(account.cash)}</span>
+            </li>
+          )}
+        </ul>
+      </ListPanel>
+      <div className="mt-4 px-3 text-sm">
+        <Facts
+          items={[
+            ['Holdings cost', account.cost === null ? null : money(account.cost)],
+            [
+              'Result on them',
+              account.result === null ? null : (
+                <span key="result" className={toneClass(account.result)}>
+                  {signed(account.result, money)}
+                </span>
+              ),
+            ],
+            [
+              'Realised on sales',
+              account.realised_result === null ? null : signed(account.realised_result, money),
+            ],
+          ]}
+        />
+      </div>
+      <DetailSheet
+        open={opened !== undefined}
+        title={opened?.name}
+        description={
+          opened &&
+          [opened.ticker, opened.type && typeLabel(opened.type)].filter(Boolean).join(' · ')
+        }
+        onClose={() => setOpenTicker(null)}
+      >
+        {opened && (
+          <Facts
+            items={[
+              ['Value', opened.value === null ? '—' : money(opened.value)],
+              ['Quantity', formatQuantity(opened.quantity)],
+              ['Price', priceOf(opened)],
+              ['Cost', opened.cost === null ? '—' : money(opened.cost)],
+              [
+                'Result',
+                opened.result === null ? (
+                  '—'
+                ) : (
+                  <span key="result" className={toneClass(opened.result)}>
+                    {signed(opened.result, money)}
+                  </span>
+                ),
+              ],
+              ['Weight', opened.weight === null ? '—' : formatPercent(opened.weight)],
+            ]}
+          />
+        )}
+      </DetailSheet>
+    </section>
+  );
+}
+
+function sharesOf(holding: Holding): string {
+  return `${formatQuantity(holding.quantity)} ${Number(holding.quantity) === 1 ? 'share' : 'shares'}`;
+}
+
+/** In the instrument's own currency, when it's known. */
+function priceOf(holding: Holding): string {
+  if (holding.current_price === null) return '—';
+  return holding.instrument_currency
+    ? formatMoney(holding.current_price, holding.instrument_currency)
+    : formatQuantity(holding.current_price);
+}
+
+/** The result as a share of the cost; the amount when there's no cost to compare with. */
+function gainOf(holding: Holding, money: (amount: string) => string): string | undefined {
+  if (holding.result === null) return undefined;
+  const cost = Number(holding.cost ?? 0);
+  return cost > 0
+    ? formatPercent(Number(holding.result) / cost, true)
+    : signed(holding.result, money);
+}
+
+function toneOf(amount: string | null): 'good' | 'bad' | undefined {
+  if (amount === null || Number(amount) === 0) return undefined;
+  return Number(amount) > 0 ? 'good' : 'bad';
 }
 
 /** The value rebuilt from trades and daily prices, which net worth uses, against Trading 212's
@@ -376,13 +480,9 @@ const GAPS: Record<ReturnGap, string> = {
 function ReturnsCard({
   id,
   query,
-  period,
-  onPeriod,
 }: {
   id: string;
   query: UseQueryResult<InvestmentReturnsOut, unknown>;
-  period: Period;
-  onPeriod: (period: Period) => void;
 }) {
   const shown = query.data?.accounts.find((account) => account.id === id);
   return (
@@ -396,17 +496,6 @@ function ReturnsCard({
             ? `${formatDate(shown.date_from)} to ${formatDate(shown.date_to)}`
             : 'Over the period'}
         </CardDescription>
-        <CardAction>
-          <Tabs value={period} onValueChange={(value) => onPeriod(value as Period)}>
-            <TabsList>
-              {PERIODS.map((option) => (
-                <TabsTrigger key={option.value} value={option.value}>
-                  {option.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-        </CardAction>
       </CardHeader>
       <CardContent>
         <QueryView query={query} skeleton="h-72">
@@ -570,12 +659,12 @@ function ValueChart({ returns }: { returns: InvestmentReturns }) {
           <CartesianGrid vertical={false} />
           <XAxis
             dataKey="on"
-            ticks={axisTicks(returns.points)}
+            ticks={axisTicks(returns.points).slice(1, -1)}
             interval={0}
             tickLine={false}
             axisLine={false}
             tickMargin={8}
-            tickFormatter={(value) => formatDate(String(value))}
+            tickFormatter={(value) => formatShortMonth(String(value))}
           />
           <YAxis
             width={52}
@@ -601,6 +690,7 @@ function ValueChart({ returns }: { returns: InvestmentReturns }) {
             fillOpacity={0.15}
             strokeWidth={2}
             dot={false}
+            isAnimationActive={false}
           />
           <Line
             dataKey="net_deposits"
@@ -609,6 +699,7 @@ function ValueChart({ returns }: { returns: InvestmentReturns }) {
             strokeWidth={2}
             strokeDasharray="4 3"
             dot={false}
+            isAnimationActive={false}
           />
         </ComposedChart>
       </ChartContainer>
@@ -657,12 +748,18 @@ function IncomeCard({ account, months }: { account: InvestmentAccount; months: s
                 }
               />
               <ChartLegend content={<ChartLegendContent />} />
-              <Bar dataKey="dividends" stackId="income" fill="var(--color-dividends)" />
+              <Bar
+                dataKey="dividends"
+                stackId="income"
+                fill="var(--color-dividends)"
+                isAnimationActive={false}
+              />
               <Bar
                 dataKey="interest"
                 stackId="income"
                 fill="var(--color-interest)"
                 radius={[3, 3, 0, 0]}
+                isAnimationActive={false}
               />
             </BarChart>
           </ChartContainer>

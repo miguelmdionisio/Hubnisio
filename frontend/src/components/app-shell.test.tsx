@@ -57,7 +57,7 @@ test('on a phone, the tab bar holds the main pages and More lists the rest', asy
   expect(tabs.getByRole('link', { name: 'More' }).getAttribute('aria-current')).toBe('page');
 
   fireEvent.click(main.getByRole('link', { name: 'Recurring' }));
-  expect(await screen.findByRole('heading', { name: 'Recurring payments' })).toBeDefined();
+  expect(await screen.findByRole('heading', { name: 'Recurring' })).toBeDefined();
   expect(tabs.getByRole('link', { name: 'More' }).getAttribute('aria-current')).toBe('page');
 });
 

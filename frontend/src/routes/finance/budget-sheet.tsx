@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -9,6 +10,7 @@ import {
   setOverallBudgetMutation,
 } from '@/api/@tanstack/react-query.gen';
 import type { BudgetOut, OverallBudgetOut, Overspend } from '@/api/types.gen';
+import { Facts, useSheetSide } from '@/components/detail-sheet';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -43,7 +45,10 @@ export type BudgetTarget =
   | { type: 'overall'; budget: OverallBudgetOut | null };
 
 /** What the form shows of a budget that exists. */
-type Figures = Pick<BudgetOut, 'rollover' | 'overspend' | 'limit' | 'available'>;
+type Figures = Pick<
+  BudgetOut,
+  'rollover' | 'overspend' | 'limit' | 'available' | 'spent' | 'carried_in'
+>;
 
 const OVERSPEND_OPTIONS: { value: Overspend; label: string }[] = [
   { value: 'forgive', label: 'Start fresh next month' },
@@ -78,9 +83,10 @@ export function BudgetSheet({
   budgeted: Set<string>; // categories and groups that already have a budget
   onClose: () => void;
 }) {
+  const sheet = useSheetSide();
   return (
     <Sheet open={target !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+      <SheetContent {...sheet}>
         {target && (
           <BudgetForm
             key={target.type === 'edit' ? target.budget.category_id : target.type}
@@ -158,6 +164,30 @@ function BudgetForm({
       </SheetHeader>
 
       <div className="space-y-5 px-4 text-sm">
+        {budget && (
+          <Facts
+            items={[
+              ['Spent', formatMoney(budget.spent, 'EUR')],
+              [
+                Number(budget.carried_in) < 0
+                  ? 'Overspent last month'
+                  : 'Left over from last month',
+                Number(budget.carried_in) === 0 ? null : formatMoney(budget.carried_in, 'EUR'),
+              ],
+            ]}
+          />
+        )}
+        {target.type === 'edit' && (
+          <Button variant="outline" className="w-full" asChild>
+            <Link
+              to="/finance/spending/category/$id"
+              params={{ id: target.budget.category_id }}
+              search={{ month }}
+            >
+              See payments
+            </Link>
+          </Button>
+        )}
         {target.type === 'new' && (
           <CategoryField value={categoryId} onChange={setCategoryId} taken={budgeted} />
         )}
