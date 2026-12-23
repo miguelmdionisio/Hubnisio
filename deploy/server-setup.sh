@@ -249,6 +249,12 @@ EOF
     chown -R 10001:10001 "$secrets"
 
     # Two at a time: Caddy and restic are compiled here, and all at once could run out of memory.
+    cat >/usr/local/sbin/hub-cli <<EOF
+#!/bin/sh
+# The hub's admin commands, as in the README: sudo hub-cli --help
+cd $app && exec docker compose --env-file .env.prod -f compose.prod.yaml exec api python -m hubnisio.cli "\$@"
+EOF
+    chmod 755 /usr/local/sbin/hub-cli
     cd "$app"
     local compose=(docker compose --env-file .env.prod -f compose.prod.yaml) web
     "${compose[@]}" build -q web &

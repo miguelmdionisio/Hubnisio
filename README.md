@@ -95,6 +95,12 @@ After every reboot the data stays locked and the hub off until you unlock it:
 ssh -t ubuntu@hubnisio "sudo hub-unlock"
 ```
 
+Admin commands run through `hub-cli`, such as a sign-in link (`ai-login` and `app-login` make roles, so they run in the `migrate` service instead):
+
+```bash
+ssh -t ubuntu@hubnisio "sudo hub-cli enrol-link --email you@example.com"
+```
+
 ### A public address
 
 Not switched on until the penetration test has passed (M5, S6). [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives the hub a normal web address with nothing to install, through a second port (`HUBNISIO_PUBLIC_PORT`, 8081) that answers only when Funnel says who the visitor is:

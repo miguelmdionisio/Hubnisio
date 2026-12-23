@@ -133,6 +133,11 @@ On the real server with made-up data, before anything real is on it: two indepen
 
 **Done when:** the re-test is clean, and bank, Trading 212 and Garmin syncs and a push alert all arrive with the PC off for a day. The PC's database is kept until the user says to delete it; development then uses made-up data.
 
+**Moved (2026-12-23), ahead of the second part of S6, as the user chose.** So the hub stays on the tailnet: no Funnel until that part passes, and its tests on the server then run beside real data, read-only where they can.
+
+- The PC's `worker`, `api` and `phone` are stopped; its database is kept as it was, with a dump in `secrets/backups/`. All 62 tables matched in row counts, every provider secret opens and a Garmin sync from the server worked.
+- Left: the user's passkey, the iPhone app and notifications at the new address; the callback address at Enable Banking (needed only to link a bank again); Claude's MCP server and AI login; **backups, which have no repository yet: until then the PC's copy is the only other one**.
+
 ## What the user does
 
 1. **Now:** create the Oracle account. It asks for a card to verify. Stay on the free plan.
