@@ -195,9 +195,63 @@ export function Splits({ splits, group }: { splits: ActivitySplits; group: Group
   const unit = group === 'swim' ? 100 : 1000;
   const hasPower = splits.rows.some((row) => row.avg_power !== null);
   const color = SPORTS[group].color;
+  const paceOf = (speed: number) =>
+    speed === 0 ? '–' : group === 'bike' ? number(speed * KM_PER_H, 1) : formatPace(unit / speed);
+  const paceUnit = group === 'bike' ? 'km/h' : unit === 100 ? '/100 m' : '/km';
+  const climb = (metres: number | null) =>
+    metres === null
+      ? null
+      : `${metres > 0 ? '+' : metres < 0 ? '−' : ''}${number(Math.abs(metres))} m`;
   return (
     <Section title={km ? 'Splits' : 'Laps'} aside={km ? 'per km' : undefined}>
-      <Table label={km ? 'Splits per kilometre' : 'Laps'}>
+      {/* The phone gets two-line rows, not a table wider than the screen; display: none keeps
+          the hidden one out of the accessibility tree, so a screen reader meets one of them. */}
+      <ol className="flex flex-col md:hidden" aria-label={km ? 'Splits per kilometre' : 'Laps'}>
+        {splits.rows.map((row, index) => {
+          const speed = speeds[index] ?? 0;
+          const details = [
+            !km && formatDistance(row.distance_m),
+            !km && formatDuration(row.duration_s),
+            row.avg_hr !== null && `${number(row.avg_hr)} bpm`,
+            hasPower && row.avg_power !== null && `${number(row.avg_power)} W`,
+            climb(row.elevation_change_m),
+          ].filter(Boolean);
+          return (
+            <li
+              key={row.index}
+              className="grid grid-cols-[2.25rem_minmax(0,1fr)] items-center gap-x-2 border-t py-2 first:border-t-0 tabular-nums"
+            >
+              <span className="row-span-2 text-[13px] font-semibold text-muted-foreground">
+                {row.index}
+              </span>
+              <span className="flex items-center gap-2.5">
+                <span className="text-[15px] font-semibold">
+                  {paceOf(speed)}
+                  <small className="ml-1 text-xs font-medium text-muted-foreground">
+                    {paceUnit}
+                  </small>
+                </span>
+                {km && (
+                  <span aria-hidden className="h-2 min-w-12 flex-1 rounded-full bg-surface-2">
+                    <span
+                      className="block h-2 rounded-full"
+                      style={{
+                        width: `${fastest > 0 ? Math.max(8, (speed / fastest) * 100) : 0}%`,
+                        background: color,
+                      }}
+                    />
+                  </span>
+                )}
+              </span>
+              <span className="text-[13px] text-muted-foreground">
+                {km && row.distance_m < 1000 && `${formatDistance(row.distance_m)} · `}
+                {details.join(' · ') || '–'}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <Table label={km ? 'Splits per kilometre' : 'Laps'} className="hidden md:block">
         <thead>
           <tr>
             <th className={th}>{km ? 'Km' : 'Lap'}</th>
@@ -225,13 +279,7 @@ export function Splits({ splits, group }: { splits: ActivitySplits; group: Group
                 {!km && <td className={td}>{formatDuration(row.duration_s)}</td>}
                 <td className={td}>
                   <span className="flex min-w-36 items-center gap-2">
-                    <span className="w-10 text-right font-semibold">
-                      {speed === 0
-                        ? '–'
-                        : group === 'bike'
-                          ? number(speed * KM_PER_H, 1)
-                          : formatPace(unit / speed)}
-                    </span>
+                    <span className="w-10 text-right font-semibold">{paceOf(speed)}</span>
                     {km && (
                       <span aria-hidden className="h-2 min-w-12 flex-1 rounded-full bg-surface-2">
                         <span
@@ -249,11 +297,7 @@ export function Splits({ splits, group }: { splits: ActivitySplits; group: Group
                 {hasPower && (
                   <td className={td}>{row.avg_power === null ? '–' : number(row.avg_power)}</td>
                 )}
-                <td className={td}>
-                  {row.elevation_change_m === null
-                    ? '–'
-                    : `${row.elevation_change_m > 0 ? '+' : row.elevation_change_m < 0 ? '−' : ''}${number(Math.abs(row.elevation_change_m))} m`}
-                </td>
+                <td className={td}>{climb(row.elevation_change_m) ?? '–'}</td>
               </tr>
             );
           })}

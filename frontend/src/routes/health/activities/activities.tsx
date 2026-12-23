@@ -1,6 +1,6 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { CalendarDays, Search } from 'lucide-react';
+import { Activity, CalendarDays, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { listActivitiesInfiniteQueryKey } from '@/api/@tanstack/react-query.gen';
 import { listActivities } from '@/api/sdk.gen';
@@ -14,7 +14,7 @@ import { formatDistance, formatDuration, formatPace } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { dayHeading, ListPanel, rowClass } from '../../finance/transaction-rows';
 import { type ActivitiesSearch, PERIODS, type Period, periodRange, SPORT_PILLS } from './search';
-import { activityTitle, SPORTS, SportChip } from './sport';
+import { activityTitle, type Group, SPORTS, SportChip } from './sport';
 
 const PAGE_SIZE = 30;
 const SEARCH_DELAY_MS = 300;
@@ -84,6 +84,23 @@ export function ActivitiesPage() {
           />
         </label>
         <MenuPill
+          icon={Activity}
+          ariaLabel="Sport"
+          on={search.sport !== undefined}
+          label={
+            SPORT_PILLS.find((pill) => pill.value && pill.value === search.sport)?.label ??
+            'All sports'
+          }
+          value={search.sport ?? 'all'}
+          onChange={(value) => setSearch({ sport: value === 'all' ? undefined : (value as Group) })}
+          align="end"
+          options={SPORT_PILLS.map((pill) => ({
+            value: pill.value ?? 'all',
+            label: pill.value ? pill.label : 'All sports',
+            leading: pill.value ? <SportChip group={pill.value} size="xs" /> : undefined,
+          }))}
+        />
+        <MenuPill
           icon={CalendarDays}
           ariaLabel="Period"
           on={search.period !== undefined}
@@ -96,19 +113,6 @@ export function ActivitiesPage() {
           options={PERIODS.map((p) => ({ value: p.value, label: p.label }))}
         />
       </div>
-      <div className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:px-0">
-        {SPORT_PILLS.map((pill) => (
-          <Pill
-            key={pill.label}
-            on={search.sport === pill.value}
-            aria-pressed={search.sport === pill.value}
-            onClick={() => setSearch({ sport: pill.value })}
-          >
-            {pill.label}
-          </Pill>
-        ))}
-      </div>
-
       {activities.isError ? (
         <Alert variant="destructive" className="mt-4">
           <AlertTitle>Couldn't load activities</AlertTitle>

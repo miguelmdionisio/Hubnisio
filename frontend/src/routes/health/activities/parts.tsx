@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Card } from '@/components/ui/card';
+import { cn } from '@/lib/utils';
 
 /** A card with a title and, at the right, short facts about it. */
 export function Section({
@@ -89,9 +90,17 @@ export const th =
   'px-2 py-1.5 text-left text-xs font-medium whitespace-nowrap text-muted-foreground';
 export const td = 'px-2 py-2 whitespace-nowrap tabular-nums';
 
-export function Table({ children, label }: { children: ReactNode; label: string }) {
+export function Table({
+  children,
+  label,
+  className,
+}: {
+  children: ReactNode;
+  label: string;
+  className?: string;
+}) {
   return (
-    <div className="-mx-1 overflow-x-auto px-1">
+    <div className={cn('-mx-1 overflow-x-auto px-1', className)}>
       <table className="w-full min-w-[420px] text-[13.5px]" aria-label={label}>
         {children}
       </table>

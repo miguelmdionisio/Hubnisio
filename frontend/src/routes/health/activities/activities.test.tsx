@@ -56,19 +56,23 @@ test('a multisport activity is one row naming its legs', async () => {
   expect(rows.map((link) => link.getAttribute('href'))).toEqual(['/health/activities/200']);
 });
 
-test('sport pills narrow the list and All clears them', async () => {
+test('the sport menu narrows the list and All sports clears it', async () => {
   const calls = mockApi({ 'GET /api/health/activities': () => activityList() });
   const { router } = renderAt('/health/activities');
   await screen.findByRole('region', { name: 'Sun 8 Nov' });
+  expect(screen.getByRole('button', { name: 'Sport' }).textContent).toBe('All sports');
 
-  fireEvent.click(screen.getByRole('button', { name: 'Run' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sport' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Run' }));
   await waitFor(() => expect(pageCalls(calls).at(-1)?.search.get('sport')).toBe('run'));
   expect(router.state.location.search).toMatchObject({ sport: 'run' });
-  expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Sport' }).textContent).toBe('Run');
 
-  fireEvent.click(screen.getByRole('button', { name: 'All' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Sport' }));
+  const all = await screen.findByRole('button', { name: 'All sports' });
+  fireEvent.click(all);
   await waitFor(() => expect(router.state.location.search).not.toHaveProperty('sport', 'run'));
-  expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByRole('button', { name: 'Sport' }).textContent).toBe('All sports');
 });
 
 test('a period sets the first day, and last year bounds both ends', async () => {
