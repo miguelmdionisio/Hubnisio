@@ -121,10 +121,17 @@ async def announce(user_id: uuid.UUID, title: str, body: str) -> None:
 
 
 async def _failed(
-    session: AsyncSession, client: str, detail: str, user_id: uuid.UUID | None = None
+    session: AsyncSession,
+    client: str,
+    detail: str,
+    user_id: uuid.UUID | None = None,
+    *,
+    member: uuid.UUID | None = None,
 ) -> HTTPException:
-    """Record a failed attempt (committed: the request fails after this)."""
-    await sessions.record(session, sessions.FAILED, client=client, user_id=user_id, detail=detail)
+    """Record a failed attempt (committed: the request fails after this). `member`: who was
+    signed in when it failed, as in `sessions.refuse_if_limited`."""
+    event = sessions.FAILED if member is None else sessions.MEMBER_FAILED
+    await sessions.record(session, event, client=client, user_id=member or user_id, detail=detail)
     await session.commit()
     return HTTPException(status.HTTP_400_BAD_REQUEST, "That didn't work. Try again.")
 
@@ -147,18 +154,23 @@ async def login_options(request: Request, session: DbSession) -> Ceremony:
 
 
 async def _verify_assertion(
-    session: AsyncSession, client: str, answer: Answer, challenge: bytes | None
+    session: AsyncSession,
+    client: str,
+    answer: Answer,
+    challenge: bytes | None,
+    *,
+    member: uuid.UUID | None = None,
 ) -> Passkey:
     """The passkey that signed the answer to `challenge`, its counter noted."""
     if challenge is None:
-        raise await _failed(session, client, "unknown challenge")
+        raise await _failed(session, client, "unknown challenge", member=member)
     try:
         credential_id = base64url_to_bytes(str(answer.credential["rawId"]))
     except (KeyError, ValueError) as exc:
-        raise await _failed(session, client, "malformed answer") from exc
+        raise await _failed(session, client, "malformed answer", member=member) from exc
     passkey = await session.scalar(select(Passkey).where(Passkey.credential_id == credential_id))
     if passkey is None:
-        raise await _failed(session, client, "unknown passkey")
+        raise await _failed(session, client, "unknown passkey", member=member)
     try:
         verified = verify_authentication_response(
             credential=answer.credential,
@@ -170,7 +182,9 @@ async def _verify_assertion(
             require_user_verification=True,
         )
     except (WebAuthnException, ValueError, KeyError) as exc:
-        raise await _failed(session, client, "rejected passkey", passkey.user_id) from exc
+        raise await _failed(
+            session, client, "rejected passkey", passkey.user_id, member=member
+        ) from exc
     passkey.sign_count = verified.new_sign_count
     passkey.last_used_at = datetime.now(UTC)
     return passkey
@@ -231,7 +245,7 @@ async def reauth_options(
     request: Request, session: DbSession, principal: CurrentPrincipal
 ) -> Ceremony:
     client = sessions.client_of(request)
-    await sessions.refuse_if_limited(session, client)
+    await sessions.refuse_if_limited(session, client, member=principal.user_id)
     options = generate_authentication_options(
         rp_id=_rp_id(),
         allow_credentials=await _descriptors(session, principal.user_id),
@@ -257,15 +271,16 @@ async def reauth_verify(
     login: CurrentLogin,
 ) -> None:
     client = sessions.client_of(request)
-    await sessions.refuse_if_limited(session, client)
+    await sessions.refuse_if_limited(session, client, member=principal.user_id)
     if login is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "There is no signed-in device to confirm.")
     challenge = await sessions.take_challenge(
         session, body.challenge_id, purpose="reauth", user_id=principal.user_id
     )
-    passkey = await _verify_assertion(session, client, body, challenge)
-    if passkey.user_id != principal.user_id:
-        raise await _failed(session, client, "another member's passkey", principal.user_id)
+    member = principal.user_id
+    passkey = await _verify_assertion(session, client, body, challenge, member=member)
+    if passkey.user_id != member:
+        raise await _failed(session, client, "another member's passkey", member=member)
     login.verified_at = datetime.now(UTC)
     login.passkey_id = passkey.id
     session.add(login)
@@ -312,11 +327,13 @@ async def _register(
     purpose: str,
 ) -> Passkey:
     client = sessions.client_of(request)
+    # Adding a passkey takes a session; enrolling is a visitor's.
+    member = user_id if purpose == "add" else None
     challenge = await sessions.take_challenge(
         session, answer.challenge_id, purpose=purpose, user_id=user_id
     )
     if challenge is None:
-        raise await _failed(session, client, "unknown challenge", user_id)
+        raise await _failed(session, client, "unknown challenge", user_id, member=member)
     try:
         verified = verify_registration_response(
             credential=answer.credential,
@@ -326,10 +343,12 @@ async def _register(
             require_user_verification=True,
         )
     except (WebAuthnException, ValueError, KeyError) as exc:
-        raise await _failed(session, client, "rejected registration", user_id) from exc
+        raise await _failed(
+            session, client, "rejected registration", user_id, member=member
+        ) from exc
     taken = select(Passkey.id).where(Passkey.credential_id == verified.credential_id)
     if await session.scalar(taken) is not None:
-        raise await _failed(session, client, "passkey already registered", user_id)
+        raise await _failed(session, client, "passkey already registered", user_id, member=member)
     passkey = Passkey(
         user_id=user_id,
         credential_id=verified.credential_id,

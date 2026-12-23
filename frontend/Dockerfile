@@ -23,10 +23,10 @@ FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20f
 # The distribution's security fixes published since the base image was built.
 RUN apk upgrade --no-cache
 # A plain copy, without the image's capability to bind low ports, which a container without
-# capabilities can't start. It listens on 8080.
+# capabilities can't start. It listens on 8080 and 8081.
 RUN rm /usr/bin/caddy
 COPY --from=caddy /caddy /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /app/dist /srv
 USER 1000:1000
-EXPOSE 8080
+EXPOSE 8080 8081

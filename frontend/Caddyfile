@@ -1,18 +1,42 @@
 # The production web server (M5 S2): the built app, and /api passed on to the API. Plain HTTP on
-# the machine's loopback only; `tailscale serve` adds HTTPS in front.
+# the machine's loopback only; Tailscale adds HTTPS in front. Two doors to the same hub:
+#   :8080  `tailscale serve`, for our own devices
+#   :8081  `tailscale funnel`, for the internet (M10 U7)
 {
 	admin off
 	auto_https off
 	persist_config off
-	servers {
+	servers :8080 {
 		# `tailscale serve` and Docker reach this from private addresses; believe what they say
 		# about the client, so sign-in limits count each device apart.
 		trusted_proxies static private_ranges
 		trusted_proxies_strict
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+		max_header_size 32KB
+	}
+	servers :8081 {
+		# Funnel puts the visitor's address before the request (the PROXY protocol). Without it
+		# nothing is answered: every visitor would look the same to the sign-in limits. No proxy
+		# is trusted here, so an address a visitor writes in a header is ignored.
+		listener_wrappers {
+			proxy_protocol {
+				fallback_policy require
+			}
+		}
+		timeouts {
+			read_header 10s
+			read_body 60s
+			idle 2m
+		}
+		max_header_size 32KB
 	}
 }
 
-:8080 {
+(hub) {
 	header {
 		# Scripts only from the hub itself. Styles may be inline (charts and menus set them), and
 		# Enable Banking serves the bank logos on the linking page.
@@ -20,6 +44,7 @@
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
+		X-Robots-Tag "noindex, nofollow"
 		# Not no-referrer: browsers then send "Origin: null" on writes, which the API refuses.
 		Referrer-Policy same-origin
 		Cross-Origin-Opener-Policy same-origin
@@ -33,6 +58,8 @@
 		max_size 1MB
 	}
 	handle /api/* {
+		# Somebody's data: no browser or proxy keeps a copy.
+		header Cache-Control no-store
 		reverse_proxy api:8000 {
 			header_up X-Forwarded-For {client_ip}
 		}
@@ -47,4 +74,12 @@
 		try_files {path} /index.html
 		file_server
 	}
+}
+
+:8080 {
+	import hub
+}
+
+:8081 {
+	import hub
 }

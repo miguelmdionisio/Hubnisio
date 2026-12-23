@@ -77,6 +77,22 @@ The API and worker log in to Postgres as `hubnisio_app`, which can change rows b
 
 The containers run as non-root with read-only filesystems, no capabilities and memory limits; Postgres has no way out to the internet. Safari sends the session cookie only over HTTPS, so try it locally in Chrome or Edge. CI builds the images for ARM and fails on a known high or critical vulnerability that has a fix, in them or in the locked dependencies.
 
+### A public address
+
+Not switched on until the penetration test has passed (M5, S6). [Tailscale Funnel](https://tailscale.com/kb/1223/funnel) gives the hub a normal web address with nothing to install, through a second port (`HUBNISIO_PUBLIC_PORT`, 8081) that answers only when Funnel says who the visitor is:
+
+```bash
+tailscale funnel --bg --proxy-protocol=2 --tls-terminated-tcp=443 tcp://127.0.0.1:8081
+```
+
+Never point Funnel at port 8080. That one is for `tailscale serve`, and trusts what it's told about the visitor.
+
+Sign-in limits count each visitor apart: ten failures in 15 minutes and that address waits, nobody else. To see what a stranger gets, run this against a stack with made-up data (it fails sign-ins on purpose):
+
+```bash
+cd backend && uv run python scripts/check_public.py --port 8081 --origin <HUBNISIO_PUBLIC_ORIGIN>
+```
+
 ## Backups
 
 The production stack's `backup` service takes a `pg_dump` every night at 02:00 UTC (or when the machine is next on), and [restic](https://restic.net) encrypts it before it leaves. The hub alerts your devices when the last good backup is over 48 hours old. It keeps 7 daily, 4 weekly and 12 monthly backups.

@@ -1,6 +1,6 @@
 # Production stack (M5, ADR-0010). Settings come from .env.prod (copy .env.prod.example):
 #   docker compose --env-file .env.prod -f compose.prod.yaml up -d --build
-# Only the web server has a port, on this machine's loopback; `tailscale serve` adds HTTPS.
+# Only the web server has ports, on this machine's loopback; Tailscale adds HTTPS.
 name: hubnisio-prod
 
 x-hardened: &hardened
@@ -139,6 +139,8 @@ services:
     tmpfs: [/tmp, "/config:uid=1000,gid=1000", "/data:uid=1000,gid=1000"]
     ports:
       - "127.0.0.1:${HUBNISIO_PORT:-8080}:8080"
+      # For `tailscale funnel` only: it answers nothing without the PROXY protocol.
+      - "127.0.0.1:${HUBNISIO_PUBLIC_PORT:-8081}:8081"
     networks: [proxy, publish]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/api/health"]

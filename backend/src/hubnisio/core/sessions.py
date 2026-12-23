@@ -5,6 +5,7 @@ for `session_idle_days`, and in any case after `session_max_days`.
 """
 
 import hashlib
+import ipaddress
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -29,15 +30,18 @@ REAUTH_HEADER = "X-Hubnisio-Reauth"
 TOUCH_EVERY = timedelta(minutes=1)
 CHALLENGE_TTL = timedelta(minutes=5)
 
-# Failed sign-ins and enrolments in a window before more are refused: from one client, and in all.
+# Limits are per visitor, or per member once signed in, and never for the whole hub: on a public
+# address, a stranger could use those up and lock everybody out.
+# Failures in a window before more attempts are refused.
 FAILURE_WINDOW = timedelta(minutes=15)
 FAILURES_PER_CLIENT = 10
-FAILURES_IN_ALL = 100
-# Challenges waiting at once: from one client, and in all.
+# Challenges waiting at once.
 CHALLENGES_PER_CLIENT = 30
-CHALLENGES_IN_ALL = 200
+# Sign-ins waiting from everybody. Past this the oldest go, so a flood can't fill the table.
+SIGN_INS_KEPT = 5000
 
-FAILED = "login_failed"
+FAILED = "login_failed"  # by a visitor: counted by address
+MEMBER_FAILED = "confirm_failed"  # by somebody signed in: counted by member
 
 
 def hash_token(token: str) -> bytes:
@@ -49,7 +53,20 @@ def new_token() -> str:
 
 
 def client_of(request: Request) -> str:
-    return (request.client.host if request.client else "unknown")[:64]
+    """The visitor's address, as limits count it. An internet IPv6 one is its /64 network: a
+    home or a phone has all of those addresses, and could use a new one for each attempt."""
+    host = request.client.host if request.client else "unknown"
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host[:64]
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        # Not for private ones: a whole tailnet shares a /64.
+        if address.is_global:
+            return str(ipaddress.ip_network((address.packed, 64), strict=False))
+    return str(address)
 
 
 def device_of(request: Request) -> str:
@@ -77,16 +94,29 @@ async def record(
     session.add(AuditEvent(event=event, client=client, user_id=user_id, detail=detail[:100]))
 
 
-async def refuse_if_limited(session: AsyncSession, client: str) -> None:
-    since = datetime.now(UTC) - FAILURE_WINDOW
-    failures = select(func.count()).select_from(AuditEvent)
-    failures = failures.where(AuditEvent.event == FAILED, AuditEvent.at > since)
-    if (await session.scalar(failures.where(AuditEvent.client == client)) or 0) >= (
-        FAILURES_PER_CLIENT
-    ) or (await session.scalar(failures) or 0) >= FAILURES_IN_ALL:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Wait a while and try again."
-        )
+def _too_many() -> HTTPException:
+    return HTTPException(
+        status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Wait a while and try again."
+    )
+
+
+async def refuse_if_limited(
+    session: AsyncSession, client: str, *, member: uuid.UUID | None = None
+) -> None:
+    """`member`: who is signed in, if anybody. Only their own failures count then, not those of
+    a stranger behind the same address."""
+    whose = (
+        (AuditEvent.event == FAILED, AuditEvent.client == client)
+        if member is None
+        else (AuditEvent.event == MEMBER_FAILED, AuditEvent.user_id == member)
+    )
+    failures = await session.scalar(
+        select(func.count())
+        .select_from(AuditEvent)
+        .where(*whose, AuditEvent.at > datetime.now(UTC) - FAILURE_WINDOW)
+    )
+    if (failures or 0) >= FAILURES_PER_CLIENT:
+        raise _too_many()
 
 
 async def new_challenge(
@@ -97,15 +127,28 @@ async def new_challenge(
     client: str,
     user_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
+    """`user_id`: whose ceremony it is, when known. Their waiting ones are counted by member."""
     now = datetime.now(UTC)
-    await session.execute(delete(AuthChallenge).where(AuthChallenge.expires_at <= now))
-    waiting = select(func.count()).select_from(AuthChallenge)
-    if (await session.scalar(waiting.where(AuthChallenge.client == client)) or 0) >= (
-        CHALLENGES_PER_CLIENT
-    ) or (await session.scalar(waiting) or 0) >= CHALLENGES_IN_ALL:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "Too many attempts. Wait a while and try again."
+    expired = select(AuthChallenge.id).where(AuthChallenge.expires_at <= now)
+    kept = (
+        select(AuthChallenge.id)
+        .where(AuthChallenge.purpose == "login")
+        .order_by(AuthChallenge.expires_at.desc())
+        .offset(SIGN_INS_KEPT - 1)
+    )
+    for ids in (expired, kept):
+        # Skipping what another request is deleting: many at once would block each other.
+        await session.execute(
+            delete(AuthChallenge).where(AuthChallenge.id.in_(ids.with_for_update(skip_locked=True)))
         )
+    whose = (
+        (AuthChallenge.user_id.is_(None), AuthChallenge.client == client)
+        if user_id is None
+        else (AuthChallenge.user_id == user_id,)
+    )
+    waiting = await session.scalar(select(func.count()).select_from(AuthChallenge).where(*whose))
+    if (waiting or 0) >= CHALLENGES_PER_CLIENT:
+        raise _too_many()
     row = AuthChallenge(
         purpose=purpose,
         challenge=challenge,

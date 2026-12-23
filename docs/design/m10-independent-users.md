@@ -135,6 +135,13 @@ One at a time, each committed once its checks pass. U2 to U5 end with a security
 - Without a session, nothing answers except the sign-in and invite pages and their API. Errors never say whether an email exists. Search engines are told to stay away.
 - **Done when:** the production stack on the PC passes these tests, still private.
 
+- **Built** on 2026-12-23 (no migration), with these details:
+  - Caddy has two doors: `:8080` for `tailscale serve`, and `:8081` for Funnel, which requires the PROXY protocol and trusts no forwarding header.
+  - Limits have no total for the whole hub any more, neither for failures nor for waiting challenges: either let a stranger lock everybody out. Somebody signed in is counted by member (`confirm_failed` in the audit log). An IPv6 visitor is their /64 network. Past 5,000 waiting sign-ins the oldest go.
+  - Every page says `noindex`, `robots.txt` refuses everything, and API replies are `no-store`. The app's own files (its code, no data) still load without a session: the sign-in page is part of them.
+  - `backend/scripts/check_public.py` plays Funnel and strangers. It passed on a throwaway production stack on the PC, and failed as it should with the protection taken out.
+  - **Not tested:** Funnel itself, which would have made the hub public. S6 checks that the real one sends each visitor's address.
+
 ### U8: Close
 
 - Update the README, CLAUDE.md, the ADR statuses, and M5:

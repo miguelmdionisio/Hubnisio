@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from fastapi.routing import iter_route_contexts
 from passkeys import Authenticator
 from sqlalchemy import delete, func, select, update
@@ -60,8 +60,10 @@ async def clean(migrated_database: str) -> None:
 
 
 @asynccontextmanager
-async def browser(origin: str | None = ORIGIN) -> AsyncIterator[httpx.AsyncClient]:
-    transport = httpx.ASGITransport(app=app)
+async def browser(
+    origin: str | None = ORIGIN, address: str = "127.0.0.1"
+) -> AsyncIterator[httpx.AsyncClient]:
+    transport = httpx.ASGITransport(app=app, client=(address, 123))
     headers = {"user-agent": "Mozilla/5.0 (iPhone) Safari/604.1"}
     if origin:
         headers["origin"] = origin
@@ -278,6 +280,91 @@ async def test_failed_attempts_are_rate_limited(clean: None, production: None) -
             await client.post("/api/auth/enrol/options", json={"token": "guess"})
         ).status_code == 429
         assert (await client.post("/api/auth/login/options")).status_code == 429
+
+
+@pytest.mark.anyio
+async def test_a_stranger_locks_out_nobody_else(
+    clean: None, production: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = await link_token(await member(), capsys)
+    async with browser(address="203.0.113.9") as phone, browser(address="198.51.100.7") as other:
+        device = await enrol(phone, token)
+        # Failures from everywhere, more than any limit, and from the phone's own address too.
+        async with get_sessionmaker()() as session, session.begin():
+            for number in range(300):
+                await sessions.record(session, sessions.FAILED, client=f"192.0.2.{number % 250}")
+            for _ in range(sessions.FAILURES_PER_CLIENT):
+                await sessions.record(session, sessions.FAILED, client="203.0.113.9")
+        # Another visitor still signs in.
+        assert (await sign_in(other, device)).status_code == 204
+        # The signed-in phone still confirms it's them.
+        ceremony = await phone.post("/api/auth/reauth/options")
+        assert ceremony.status_code == 200
+        started = ceremony.json()
+        answer = {
+            "challenge_id": started["challenge_id"],
+            "credential": device.get(started["options"]),
+        }
+        assert (await phone.post("/api/auth/reauth/verify", json=answer)).status_code == 204
+
+
+@pytest.mark.anyio
+async def test_somebody_signed_in_is_limited_by_their_own_failures(
+    clean: None, production: None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    token = await link_token(await member(), capsys)
+    async with browser(address="203.0.113.9") as phone, browser(address="203.0.113.9") as visitor:
+        device = await enrol(phone, token)
+        wrong = {"challenge_id": str(uuid.uuid4()), "credential": {}}
+        for _ in range(sessions.FAILURES_PER_CLIENT):
+            assert (await phone.post("/api/auth/reauth/verify", json=wrong)).status_code == 400
+        assert (await phone.post("/api/auth/reauth/verify", json=wrong)).status_code == 429
+        assert (await phone.post("/api/auth/reauth/options")).status_code == 429
+        assert (await sign_in(visitor, device)).status_code == 204
+
+
+@pytest.mark.anyio
+async def test_a_flood_of_sign_ins_pushes_out_the_oldest(
+    clean: None,
+    production: None,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(sessions, "SIGN_INS_KEPT", 20)
+    token = await link_token(await member(), capsys)
+    async with browser(address="203.0.113.9") as phone:
+        device = await enrol(phone, token)
+        confirming = (await phone.post("/api/auth/reauth/options")).json()
+        for number in range(40):
+            async with browser(address=f"192.0.2.{number}") as stranger:
+                assert (await stranger.post("/api/auth/login/options")).status_code == 200
+        async with get_sessionmaker()() as session:
+            waiting = await session.scalar(
+                select(func.count())
+                .select_from(AuthChallenge)
+                .where(AuthChallenge.purpose == "login")
+            )
+        assert waiting == 20
+        assert (await sign_in(phone, device)).status_code == 204
+        # A member's own ceremony is never pushed out.
+        async with get_sessionmaker()() as session:
+            assert await session.get(AuthChallenge, uuid.UUID(confirming["challenge_id"]))
+
+
+@pytest.mark.parametrize(
+    ("address", "counted_as"),
+    [
+        ("203.0.113.9", "203.0.113.9"),
+        ("::ffff:81.2.69.142", "81.2.69.142"),
+        ("2a02:8084:1:2:aaaa::1", "2a02:8084:1:2::/64"),
+        ("2a02:8084:1:2:bbbb::9", "2a02:8084:1:2::/64"),
+        ("fd7a:115c:a1e0::5", "fd7a:115c:a1e0::5"),
+        ("testclient", "testclient"),
+    ],
+)
+def test_how_limits_tell_visitors_apart(address: str, counted_as: str) -> None:
+    request = Request({"type": "http", "client": (address, 1), "headers": []})
+    assert sessions.client_of(request) == counted_as
 
 
 @pytest.mark.anyio
