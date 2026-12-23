@@ -39,6 +39,7 @@ pytestmark = pytest.mark.anyio
 EXEMPT = {
     "/api/health": "the liveness check",
     "/api/auth": "by session, not user: tests/test_auth.py",
+    "/api/people": "for the administrator, about people, not data: tests/test_people.py",
     "/api/push": "by session, not user: tests/test_push.py",
     "/api/finance/banks": "asks the bank provider, not the database",
     "/api/finance/connections POST": "starts a link at the bank: tests/test_finance_flow.py",

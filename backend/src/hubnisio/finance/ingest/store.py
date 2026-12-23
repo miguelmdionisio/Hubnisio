@@ -122,8 +122,9 @@ async def _known_by_another_name(
 
     A stored one that this fetch lists by its own reference is never taken: through one
     person's connection alone, a second equal payment is always a second payment."""
+    # A removed person's connection is nobody's, and still somebody else's.
     people = await session.scalar(
-        select(func.count(Connection.user_id.distinct()))
+        select(func.count(func.coalesce(Connection.user_id, Connection.id).distinct()))
         .select_from(SyncRun)
         .join(Connection, Connection.id == SyncRun.connection_id)
         .where(SyncRun.account_id == account_id)

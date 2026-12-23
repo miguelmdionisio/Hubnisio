@@ -3,8 +3,8 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { addPasskey, agreeJointRequest, approveSuggestions, completeConnection, createCategory, createCounterparty, createRule, declineJointRequest, deleteAccount, deleteBudget, deleteCategory, deleteConnection, deleteOverallBudget, deleteRule, downloadActivityFile, getAccountContributions, getActivity, getBody, getCashFlow, getEnrolOptions, getHealth, getHealthConnection, getInvestmentReturns, getInvestments, getLoginOptions, getMe, getNetWorth, getPasskeyOptions, getPerformance, getPushSettings, getReauthOptions, getRecovery, getSleepNight, getSleepTrends, getSpending, getSpendingMonth, getToday, getTraining, joinAccount, linkTransfer, listAccounts, listActivities, listBanks, listBudgets, listCategories, listConnections, listCounterparties, listDevices, listJointRequests, listPasskeys, listRecurring, listRules, listTransactions, listUpcomingPayments, logout, mergeCounterparty, type Options, previewRule, removeDevice, removePasskey, reorderRules, runRules, sendTestPush, setAlert, setBudget, setOverallBudget, startConnection, subscribePush, syncConnection, syncHealth, unlinkTransfer, unsubscribePush, updateAccount, updateCategory, updateCounterparty, updateRecurring, updateRule, updateTransaction, verifyEnrol, verifyLogin, verifyReauth } from '../sdk.gen';
-import type { AddPasskeyData, AddPasskeyError, AddPasskeyResponse, AgreeJointRequestData, AgreeJointRequestError, AgreeJointRequestResponse, ApproveSuggestionsData, ApproveSuggestionsError, ApproveSuggestionsResponse, CompleteConnectionData, CompleteConnectionError, CompleteConnectionResponse, CreateCategoryData, CreateCategoryError, CreateCategoryResponse, CreateCounterpartyData, CreateCounterpartyError, CreateCounterpartyResponse, CreateRuleData, CreateRuleError, CreateRuleResponse, DeclineJointRequestData, DeclineJointRequestError, DeclineJointRequestResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteBudgetData, DeleteBudgetError, DeleteBudgetResponse, DeleteCategoryData, DeleteCategoryError, DeleteCategoryResponse, DeleteConnectionData, DeleteConnectionError, DeleteConnectionResponse, DeleteOverallBudgetData, DeleteOverallBudgetResponse, DeleteRuleData, DeleteRuleError, DeleteRuleResponse, DownloadActivityFileData, DownloadActivityFileError, GetAccountContributionsData, GetAccountContributionsError, GetAccountContributionsResponse, GetActivityData, GetActivityError, GetActivityResponse, GetBodyData, GetBodyError, GetBodyResponse, GetCashFlowData, GetCashFlowError, GetCashFlowResponse, GetEnrolOptionsData, GetEnrolOptionsError, GetEnrolOptionsResponse, GetHealthConnectionData, GetHealthConnectionResponse, GetHealthData, GetHealthError, GetHealthResponse, GetInvestmentReturnsData, GetInvestmentReturnsError, GetInvestmentReturnsResponse, GetInvestmentsData, GetInvestmentsError, GetInvestmentsResponse, GetLoginOptionsData, GetLoginOptionsResponse, GetMeData, GetMeResponse, GetNetWorthData, GetNetWorthError, GetNetWorthResponse, GetPasskeyOptionsData, GetPasskeyOptionsResponse, GetPerformanceData, GetPerformanceError, GetPerformanceResponse, GetPushSettingsData, GetPushSettingsResponse, GetReauthOptionsData, GetReauthOptionsResponse, GetRecoveryData, GetRecoveryError, GetRecoveryResponse, GetSleepNightData, GetSleepNightError, GetSleepNightResponse, GetSleepTrendsData, GetSleepTrendsError, GetSleepTrendsResponse, GetSpendingData, GetSpendingError, GetSpendingMonthData, GetSpendingMonthError, GetSpendingMonthResponse, GetSpendingResponse, GetTodayData, GetTodayResponse, GetTrainingData, GetTrainingError, GetTrainingResponse, JoinAccountData, JoinAccountError, JoinAccountResponse, LinkTransferData, LinkTransferError, LinkTransferResponse, ListAccountsData, ListAccountsError, ListAccountsResponse, ListActivitiesData, ListActivitiesError, ListActivitiesResponse, ListBanksData, ListBanksError, ListBanksResponse, ListBudgetsData, ListBudgetsError, ListBudgetsResponse, ListCategoriesData, ListCategoriesResponse, ListConnectionsData, ListConnectionsResponse, ListCounterpartiesData, ListCounterpartiesError, ListCounterpartiesResponse, ListDevicesData, ListDevicesResponse, ListJointRequestsData, ListJointRequestsResponse, ListPasskeysData, ListPasskeysResponse, ListRecurringData, ListRecurringError, ListRecurringResponse, ListRulesData, ListRulesResponse, ListTransactionsData, ListTransactionsError, ListTransactionsResponse, ListUpcomingPaymentsData, ListUpcomingPaymentsError, ListUpcomingPaymentsResponse, LogoutData, LogoutResponse, MergeCounterpartyData, MergeCounterpartyError, MergeCounterpartyResponse, PreviewRuleData, PreviewRuleError, PreviewRuleResponse, RemoveDeviceData, RemoveDeviceError, RemoveDeviceResponse, RemovePasskeyData, RemovePasskeyError, RemovePasskeyResponse, ReorderRulesData, ReorderRulesError, ReorderRulesResponse, RunRulesData, RunRulesResponse, SendTestPushData, SendTestPushResponse, SetAlertData, SetAlertError, SetAlertResponse, SetBudgetData, SetBudgetError, SetBudgetResponse, SetOverallBudgetData, SetOverallBudgetError, SetOverallBudgetResponse, StartConnectionData, StartConnectionError, StartConnectionResponse, SubscribePushData, SubscribePushError, SubscribePushResponse, SyncConnectionData, SyncConnectionError, SyncConnectionResponse, SyncHealthData, SyncHealthResponse, UnlinkTransferData, UnlinkTransferError, UnlinkTransferResponse, UnsubscribePushData, UnsubscribePushError, UnsubscribePushResponse, UpdateAccountData, UpdateAccountError, UpdateAccountResponse, UpdateCategoryData, UpdateCategoryError, UpdateCategoryResponse, UpdateCounterpartyData, UpdateCounterpartyError, UpdateCounterpartyResponse, UpdateRecurringData, UpdateRecurringError, UpdateRecurringResponse, UpdateRuleData, UpdateRuleError, UpdateRuleResponse, UpdateTransactionData, UpdateTransactionError, UpdateTransactionResponse, VerifyEnrolData, VerifyEnrolError, VerifyEnrolResponse, VerifyLoginData, VerifyLoginError, VerifyLoginResponse, VerifyReauthData, VerifyReauthError, VerifyReauthResponse } from '../types.gen';
+import { addPasskey, addPerson, agreeJointRequest, approveSuggestions, completeConnection, createCategory, createCounterparty, createRule, declineJointRequest, deleteAccount, deleteBudget, deleteCategory, deleteConnection, deleteOverallBudget, deleteRule, downloadActivityFile, getAccountContributions, getActivity, getBody, getCashFlow, getEnrolOptions, getHealth, getHealthConnection, getInvestmentReturns, getInvestments, getLoginOptions, getMe, getNetWorth, getPasskeyOptions, getPerformance, getPushSettings, getReauthOptions, getRecovery, getSleepNight, getSleepTrends, getSpending, getSpendingMonth, getToday, getTraining, joinAccount, linkTransfer, listAccounts, listActivities, listBanks, listBudgets, listCategories, listConnections, listCounterparties, listDevices, listJointRequests, listPasskeys, listPeople, listRecurring, listRules, listTransactions, listUpcomingPayments, logout, makePersonLink, mergeCounterparty, type Options, previewRule, removeDevice, removePasskey, removePerson, reorderRules, runRules, sendTestPush, setAlert, setBudget, setOverallBudget, startConnection, subscribePush, syncConnection, syncHealth, unlinkTransfer, unsubscribePush, updateAccount, updateCategory, updateCounterparty, updateRecurring, updateRule, updateTransaction, verifyEnrol, verifyLogin, verifyReauth } from '../sdk.gen';
+import type { AddPasskeyData, AddPasskeyError, AddPasskeyResponse, AddPersonData, AddPersonError, AddPersonResponse, AgreeJointRequestData, AgreeJointRequestError, AgreeJointRequestResponse, ApproveSuggestionsData, ApproveSuggestionsError, ApproveSuggestionsResponse, CompleteConnectionData, CompleteConnectionError, CompleteConnectionResponse, CreateCategoryData, CreateCategoryError, CreateCategoryResponse, CreateCounterpartyData, CreateCounterpartyError, CreateCounterpartyResponse, CreateRuleData, CreateRuleError, CreateRuleResponse, DeclineJointRequestData, DeclineJointRequestError, DeclineJointRequestResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteBudgetData, DeleteBudgetError, DeleteBudgetResponse, DeleteCategoryData, DeleteCategoryError, DeleteCategoryResponse, DeleteConnectionData, DeleteConnectionError, DeleteConnectionResponse, DeleteOverallBudgetData, DeleteOverallBudgetResponse, DeleteRuleData, DeleteRuleError, DeleteRuleResponse, DownloadActivityFileData, DownloadActivityFileError, GetAccountContributionsData, GetAccountContributionsError, GetAccountContributionsResponse, GetActivityData, GetActivityError, GetActivityResponse, GetBodyData, GetBodyError, GetBodyResponse, GetCashFlowData, GetCashFlowError, GetCashFlowResponse, GetEnrolOptionsData, GetEnrolOptionsError, GetEnrolOptionsResponse, GetHealthConnectionData, GetHealthConnectionResponse, GetHealthData, GetHealthError, GetHealthResponse, GetInvestmentReturnsData, GetInvestmentReturnsError, GetInvestmentReturnsResponse, GetInvestmentsData, GetInvestmentsError, GetInvestmentsResponse, GetLoginOptionsData, GetLoginOptionsResponse, GetMeData, GetMeResponse, GetNetWorthData, GetNetWorthError, GetNetWorthResponse, GetPasskeyOptionsData, GetPasskeyOptionsResponse, GetPerformanceData, GetPerformanceError, GetPerformanceResponse, GetPushSettingsData, GetPushSettingsResponse, GetReauthOptionsData, GetReauthOptionsResponse, GetRecoveryData, GetRecoveryError, GetRecoveryResponse, GetSleepNightData, GetSleepNightError, GetSleepNightResponse, GetSleepTrendsData, GetSleepTrendsError, GetSleepTrendsResponse, GetSpendingData, GetSpendingError, GetSpendingMonthData, GetSpendingMonthError, GetSpendingMonthResponse, GetSpendingResponse, GetTodayData, GetTodayResponse, GetTrainingData, GetTrainingError, GetTrainingResponse, JoinAccountData, JoinAccountError, JoinAccountResponse, LinkTransferData, LinkTransferError, LinkTransferResponse, ListAccountsData, ListAccountsError, ListAccountsResponse, ListActivitiesData, ListActivitiesError, ListActivitiesResponse, ListBanksData, ListBanksError, ListBanksResponse, ListBudgetsData, ListBudgetsError, ListBudgetsResponse, ListCategoriesData, ListCategoriesResponse, ListConnectionsData, ListConnectionsResponse, ListCounterpartiesData, ListCounterpartiesError, ListCounterpartiesResponse, ListDevicesData, ListDevicesResponse, ListJointRequestsData, ListJointRequestsResponse, ListPasskeysData, ListPasskeysResponse, ListPeopleData, ListPeopleResponse, ListRecurringData, ListRecurringError, ListRecurringResponse, ListRulesData, ListRulesResponse, ListTransactionsData, ListTransactionsError, ListTransactionsResponse, ListUpcomingPaymentsData, ListUpcomingPaymentsError, ListUpcomingPaymentsResponse, LogoutData, LogoutResponse, MakePersonLinkData, MakePersonLinkError, MakePersonLinkResponse, MergeCounterpartyData, MergeCounterpartyError, MergeCounterpartyResponse, PreviewRuleData, PreviewRuleError, PreviewRuleResponse, RemoveDeviceData, RemoveDeviceError, RemoveDeviceResponse, RemovePasskeyData, RemovePasskeyError, RemovePasskeyResponse, RemovePersonData, RemovePersonError, RemovePersonResponse, ReorderRulesData, ReorderRulesError, ReorderRulesResponse, RunRulesData, RunRulesResponse, SendTestPushData, SendTestPushResponse, SetAlertData, SetAlertError, SetAlertResponse, SetBudgetData, SetBudgetError, SetBudgetResponse, SetOverallBudgetData, SetOverallBudgetError, SetOverallBudgetResponse, StartConnectionData, StartConnectionError, StartConnectionResponse, SubscribePushData, SubscribePushError, SubscribePushResponse, SyncConnectionData, SyncConnectionError, SyncConnectionResponse, SyncHealthData, SyncHealthResponse, UnlinkTransferData, UnlinkTransferError, UnlinkTransferResponse, UnsubscribePushData, UnsubscribePushError, UnsubscribePushResponse, UpdateAccountData, UpdateAccountError, UpdateAccountResponse, UpdateCategoryData, UpdateCategoryError, UpdateCategoryResponse, UpdateCounterpartyData, UpdateCounterpartyError, UpdateCounterpartyResponse, UpdateRecurringData, UpdateRecurringError, UpdateRecurringResponse, UpdateRuleData, UpdateRuleError, UpdateRuleResponse, UpdateTransactionData, UpdateTransactionError, UpdateTransactionResponse, VerifyEnrolData, VerifyEnrolError, VerifyEnrolResponse, VerifyLoginData, VerifyLoginError, VerifyLoginResponse, VerifyReauthData, VerifyReauthError, VerifyReauthResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -388,6 +388,83 @@ export const sendTestPushMutation = (options?: Partial<Options<SendTestPushData>
     const mutationOptions: UseMutationOptions<SendTestPushResponse, DefaultError, Options<SendTestPushData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await sendTestPush({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listPeopleQueryKey = (options?: Options<ListPeopleData>) => createQueryKey('listPeople', options);
+
+/**
+ * List People
+ */
+export const listPeopleOptions = (options?: Options<ListPeopleData>) => queryOptions<ListPeopleResponse, DefaultError, ListPeopleResponse, ReturnType<typeof listPeopleQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listPeople({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listPeopleQueryKey(options)
+});
+
+/**
+ * Add
+ *
+ * Add somebody, and make the link they sign in with the first time.
+ */
+export const addPersonMutation = (options?: Partial<Options<AddPersonData>>): UseMutationOptions<AddPersonResponse, AddPersonError, Options<AddPersonData>> => {
+    const mutationOptions: UseMutationOptions<AddPersonResponse, AddPersonError, Options<AddPersonData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await addPerson({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * New Link
+ *
+ * A new link, replacing an unused one. Whoever opens it gets in as them, so their devices
+ * are told.
+ */
+export const makePersonLinkMutation = (options?: Partial<Options<MakePersonLinkData>>): UseMutationOptions<MakePersonLinkResponse, MakePersonLinkError, Options<MakePersonLinkData>> => {
+    const mutationOptions: UseMutationOptions<MakePersonLinkResponse, MakePersonLinkError, Options<MakePersonLinkData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await makePersonLink({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Remove
+ *
+ * Remove somebody and delete all their data. Accounts they share stay with the other
+ * owner. Backups keep it until they expire.
+ */
+export const removePersonMutation = (options?: Partial<Options<RemovePersonData>>): UseMutationOptions<RemovePersonResponse, RemovePersonError, Options<RemovePersonData>> => {
+    const mutationOptions: UseMutationOptions<RemovePersonResponse, RemovePersonError, Options<RemovePersonData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await removePerson({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

@@ -1,7 +1,16 @@
 import { Link } from '@tanstack/react-router';
-import { Bell, Check, ChevronRight, type LucideIcon, Palette, Search, Shield } from 'lucide-react';
+import {
+  Bell,
+  Check,
+  ChevronRight,
+  type LucideIcon,
+  Palette,
+  Search,
+  Shield,
+  Users,
+} from 'lucide-react';
 import type { ReactNode } from 'react';
-import { DomainMark, PageHeader } from '@/components/app-shell';
+import { DomainMark, PageHeader, useIsAdmin } from '@/components/app-shell';
 import { DOMAINS, type Domain } from '@/components/domains';
 import { useOpenSearch } from '@/components/search';
 import { ThemeSwitch } from '@/components/theme-switch';
@@ -32,6 +41,7 @@ function Group({ label, children }: { label?: string; children: ReactNode }) {
  */
 export function DomainMore({ domain }: { domain: Domain }) {
   const openSearch = useOpenSearch();
+  const isAdmin = useIsAdmin();
   return (
     <>
       <PageHeader title="More" />
@@ -83,6 +93,15 @@ export function DomainMore({ domain }: { domain: Domain }) {
               <ChevronRight className="size-4 text-faint" aria-hidden />
             </Link>
           </li>
+          {isAdmin && (
+            <li>
+              <Link to="/settings/people" className={`${rowClass} hover:bg-surface-2`}>
+                <Chip icon={Users} />
+                People
+                <ChevronRight className="size-4 text-faint" aria-hidden />
+              </Link>
+            </li>
+          )}
           <li>
             <button type="button" onClick={openSearch} className={`${rowClass} hover:bg-surface-2`}>
               <Chip icon={Search} />

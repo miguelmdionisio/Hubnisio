@@ -1,7 +1,8 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router';
-import { Check, ChevronDown, Ellipsis, Search, Shield, WifiOff } from 'lucide-react';
+import { Check, ChevronDown, Ellipsis, Search, Shield, Users, WifiOff } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { getMeOptions } from '@/api/@tanstack/react-query.gen';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Toaster } from '@/components/ui/sonner';
 import { handleSignedOut } from '@/lib/auth';
@@ -135,8 +136,14 @@ export function useCurrentDomain(): Domain {
   return domainForPath(useRouterState({ select: (state) => state.location.pathname }));
 }
 
+/** Whether to show the way to the People page. The API decides who may use it. */
+export function useIsAdmin(): boolean {
+  return useQuery(getMeOptions()).data?.is_admin ?? false;
+}
+
 function Sidebar({ domain }: { domain: Domain }) {
   const openSearch = useOpenSearch();
+  const isAdmin = useIsAdmin();
   return (
     <aside className="sticky top-0 hidden h-dvh w-[200px] shrink-0 flex-col overflow-y-auto border-r bg-sidebar px-2 py-3 text-[13.5px] text-sidebar-foreground md:flex">
       <DomainSwitcher domain={domain} />
@@ -175,6 +182,15 @@ function Sidebar({ domain }: { domain: Domain }) {
           <Shield className="size-4" aria-hidden />
           Security
         </Link>
+        {isAdmin && (
+          <Link
+            to="/settings/people"
+            className="flex items-center gap-2.5 rounded-lg px-[9px] py-[7px] transition-colors hover:text-sidebar-accent-foreground"
+          >
+            <Users className="size-4" aria-hidden />
+            People
+          </Link>
+        )}
         <button
           type="button"
           onClick={openSearch}

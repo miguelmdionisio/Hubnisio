@@ -51,6 +51,7 @@ name = "Entrypoints on top, domain modules in the middle (never importing each o
 type = "layers"
 layers = [
     "main | worker | cli | ai",
+    "people",
     "jobs",
     "finance | health",
     "core",

@@ -173,7 +173,10 @@ class Connection(Base):
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
-    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
+    # Null once they're removed, if an account they shared was fetched through it.
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("core.users.id", ondelete="CASCADE")
+    )
     provider: Mapped[ProviderName] = mapped_column(_enum(ProviderName, "provider"))
     institution_name: Mapped[str] = mapped_column(String(100))
     institution_country: Mapped[str | None] = mapped_column(String(2))  # null: not a bank

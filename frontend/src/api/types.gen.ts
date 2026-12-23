@@ -2219,6 +2219,32 @@ export type LastNight = {
 };
 
 /**
+ * LinkIn
+ */
+export type LinkIn = {
+    /**
+     * Reset
+     */
+    reset?: boolean;
+};
+
+/**
+ * LinkOut
+ *
+ * Shown once: the hub keeps only a hash of it.
+ */
+export type LinkOut = {
+    /**
+     * Url
+     */
+    url: string;
+    /**
+     * Expires At
+     */
+    expires_at: string;
+};
+
+/**
  * MarathonShape
  */
 export type MarathonShape = {
@@ -2268,6 +2294,10 @@ export type Me = {
      * Signed In
      */
     signed_in: boolean;
+    /**
+     * Is Admin
+     */
+    is_admin: boolean;
 };
 
 /**
@@ -2630,6 +2660,54 @@ export type PerformanceRecords = {
      * Triathlon
      */
     triathlon: Array<TriathlonResult>;
+};
+
+/**
+ * PersonIn
+ */
+export type PersonIn = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Email
+     */
+    email: string;
+};
+
+/**
+ * PersonOut
+ */
+export type PersonOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Email
+     */
+    email: string;
+    /**
+     * Is Admin
+     */
+    is_admin: boolean;
+    /**
+     * Is You
+     */
+    is_you: boolean;
+    /**
+     * Last Sign In
+     */
+    last_sign_in: string | null;
+    /**
+     * Link Expires At
+     */
+    link_expires_at: string | null;
 };
 
 /**
@@ -5200,6 +5278,109 @@ export type SendTestPushResponses = {
 };
 
 export type SendTestPushResponse = SendTestPushResponses[keyof SendTestPushResponses];
+
+export type ListPeopleData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/people';
+};
+
+export type ListPeopleResponses = {
+    /**
+     * Response Listpeople
+     *
+     * Successful Response
+     */
+    200: Array<PersonOut>;
+};
+
+export type ListPeopleResponse = ListPeopleResponses[keyof ListPeopleResponses];
+
+export type AddPersonData = {
+    body: PersonIn;
+    path?: never;
+    query?: never;
+    url: '/api/people';
+};
+
+export type AddPersonErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AddPersonError = AddPersonErrors[keyof AddPersonErrors];
+
+export type AddPersonResponses = {
+    /**
+     * Successful Response
+     */
+    201: LinkOut;
+};
+
+export type AddPersonResponse = AddPersonResponses[keyof AddPersonResponses];
+
+export type MakePersonLinkData = {
+    body: LinkIn;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/people/{user_id}/link';
+};
+
+export type MakePersonLinkErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type MakePersonLinkError = MakePersonLinkErrors[keyof MakePersonLinkErrors];
+
+export type MakePersonLinkResponses = {
+    /**
+     * Successful Response
+     */
+    200: LinkOut;
+};
+
+export type MakePersonLinkResponse = MakePersonLinkResponses[keyof MakePersonLinkResponses];
+
+export type RemovePersonData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/people/{user_id}';
+};
+
+export type RemovePersonErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RemovePersonError = RemovePersonErrors[keyof RemovePersonErrors];
+
+export type RemovePersonResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type RemovePersonResponse = RemovePersonResponses[keyof RemovePersonResponses];
 
 export type ListBanksData = {
     body?: never;

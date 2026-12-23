@@ -184,7 +184,7 @@ async def test_enrol_sign_out_and_sign_in_again(
     async with browser() as client:
         device = await enrol(client, token)
         me = await client.get("/api/auth/me")
-        assert me.json() == {"name": "Pat", "email": email, "signed_in": True}
+        assert me.json() == {"name": "Pat", "email": email, "signed_in": True, "is_admin": True}
         cookie = client.cookies[sessions.COOKIE]
 
         assert (await client.post("/api/auth/logout")).status_code == 204

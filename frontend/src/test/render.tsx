@@ -36,6 +36,10 @@ export function mockApi(handlers: Record<string, Handler>): ApiCall[] {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = input instanceof Request ? input : new Request(input, init);
       const url = new URL(request.url);
+      // The shell asks who's signed in on every page: only a test about that wants to know.
+      if (url.pathname === '/api/auth/me' && !handlers['GET /api/auth/me']) {
+        return Response.json({ detail: 'Not mocked' }, { status: 404 });
+      }
       const text = await request.clone().text();
       calls.push({
         method: request.method,

@@ -46,7 +46,9 @@ After that, `docker compose up` starts everything.
 
 The hub signs you in with a passkey (Face ID, fingerprint or PIN): there is no password. In development nothing changes, since a request without a session still acts as `HUBNISIO_DEV_USER_EMAIL`; any other environment refuses to start with it set, and asks for the passkey.
 
-Make your first passkey, or get back in after losing a device, with a one-time link that lasts 15 minutes:
+The administrator adds other people on the **People** page (More, or the sidebar) and sends each their link: it works once, for 24 hours. The same page makes a new link for somebody who lost a device (15 minutes), and removes a person with all their data.
+
+The administrator's own first passkey, and way back in after losing a device, is a one-time link that lasts 15 minutes:
 
 ```bash
 docker compose exec api python -m hubnisio.cli enrol-link --email you@example.com
@@ -57,7 +59,7 @@ Add `--reset` for a lost device: it removes all your passkeys, signs every devic
 - Passkeys belong to one hostname, the one in `HUBNISIO_PUBLIC_ORIGIN` (default `https://localhost:5173`): those made on `localhost` don't work on another name, so enrol again there.
 - A device is signed out after 7 days unused, and after 30 days in any case.
 - The **Security** page lists your passkeys and signed-in devices. Changing them, linking a bank and deleting an account ask for the passkey again.
-- A new sign-in or passkey sends a notification to your devices, and sign-ins, failures and passkey changes are kept in `core.audit_log`.
+- A new sign-in, passkey or link sends a notification to your devices, and sign-ins, people added and removed, failures and passkey changes are kept in `core.audit_log`.
 
 ## Production stack
 

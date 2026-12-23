@@ -144,6 +144,8 @@ async def sync_connection(
             connection.status = ConnectionStatus.EXPIRED
             return SyncOutcome(provider, session_ended=True)
         user_id = connection.user_id
+        if user_id is None:  # its person was removed, which revoked it too
+            return SyncOutcome()
         links = (
             await session.execute(
                 select(

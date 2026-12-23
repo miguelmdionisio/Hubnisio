@@ -41,6 +41,7 @@ import { validateTrainingSearch } from './routes/health/training/search';
 import { TrainingPage } from './routes/health/training/training';
 import { HomePage } from './routes/home';
 import { NotificationsPage } from './routes/settings/notifications';
+import { PeoplePage } from './routes/settings/people';
 import { SecurityPage } from './routes/settings/security';
 
 const rootRoute = createRootRoute({
@@ -172,6 +173,11 @@ const routeTree = rootRoute.addChildren([
     getParentRoute: () => rootRoute,
     path: '/settings/security',
     component: SecurityPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/settings/people',
+    component: PeoplePage,
   }),
   // Passkey login (M5): these two stand outside the app's shell.
   createRoute({

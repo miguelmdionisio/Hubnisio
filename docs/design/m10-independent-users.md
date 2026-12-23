@@ -90,6 +90,12 @@ One at a time, each committed once its checks pass. U2 to U5 end with a security
 - The administrator sees names, emails and last sign-in, never anyone's data.
 - New people start with the default categories and rules.
 - **Done when:** a second, made-up person enrols from a link and lands in an empty hub.
+- **Built** on 2026-12-23 (migration 0027, `hubnisio/people.py`), with these details:
+  - A link lasts 24 hours only for somebody who has never signed in, whose hub is empty; any other lasts 15 minutes. Making one tells that person's devices.
+  - The administrator can't reset or remove themselves here; `cli enrol-link` stays their way back in.
+  - Removing somebody also ends their consents at the banks, as far as the bank answers. Accounts they shared stay whole with the other owner; the connection they came through stays as nobody's, revoked and emptied, because those accounts are rebuilt from its raw replies.
+  - Their AI login shows nothing from that moment; in production its Postgres role goes at the next start (`cli app-login`).
+  - Trading 212 and Garmin key files placed by hand stay in `secrets/` until U5 moves keys into the database.
 
 ### U5: Keys entered in the app
 

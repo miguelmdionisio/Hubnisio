@@ -18,27 +18,22 @@ from cryptography.exceptions import InvalidTag
 from psycopg import sql
 from psycopg.rows import TupleRow
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from hubnisio.core import push, sessions
+from hubnisio.core import push
 from hubnisio.core.auth import Principal
-from hubnisio.core.auth_api import ENROLMENT_TTL
 from hubnisio.core.crypto import get_secret_box
 from hubnisio.core.db import get_engine, get_sessionmaker
+from hubnisio.core.enrolment import make_link
 from hubnisio.core.models import (
     AiLogin,
-    EnrolmentLink,
-    LoginSession,
-    Passkey,
-    PushSubscription,
     User,
 )
 from hubnisio.core.settings import get_settings
 from hubnisio.finance import linking, tasks
 from hubnisio.finance.categorize.run import run_all
-from hubnisio.finance.defaults import seed_user
 from hubnisio.finance.fx.sources import FxClient
 from hubnisio.finance.fx.store import earliest_transaction_day, rate_summary, refresh_rates
 from hubnisio.finance.ingest.renormalize import renormalize_account
@@ -66,6 +61,7 @@ from hubnisio.health.providers.garmin.client import GarminClient
 from hubnisio.health.providers.garmin.normalize import normalize as garmin_normalize
 from hubnisio.health.scoping import of_member
 from hubnisio.jobs import app as job_app
+from hubnisio.people import add_person
 
 
 async def bootstrap(email: str, name: str) -> int:
@@ -75,10 +71,7 @@ async def bootstrap(email: str, name: str) -> int:
         if await session.scalar(select(User.id).where(User.email == email)) is not None:
             print(f"A user with email {email} already exists.", file=sys.stderr)
             return 1
-        user = User(email=email, display_name=name, is_admin=True)
-        session.add(user)
-        await session.flush()
-        await seed_user(session, user.id)
+        await add_person(session, email, name, is_admin=True)
     print(f"Created {email}, the hub's administrator.")
     return 0
 
@@ -352,35 +345,14 @@ async def enrol_link(email: str, *, reset: bool) -> int:
     if user_id is None:
         print(f"No user has the email {email}.", file=sys.stderr)
         return 1
-    token = sessions.new_token()
     async with get_sessionmaker()() as session, session.begin():
-        if reset:
-            await session.execute(
-                delete(PushSubscription).where(PushSubscription.user_id == user_id)
-            )
-            await session.execute(delete(LoginSession).where(LoginSession.user_id == user_id))
-            await session.execute(delete(Passkey).where(Passkey.user_id == user_id))
-        # A new link replaces the member's earlier one.
-        await session.execute(delete(EnrolmentLink).where(EnrolmentLink.user_id == user_id))
-        session.add(
-            EnrolmentLink(
-                user_id=user_id,
-                token_hash=sessions.hash_token(token),
-                expires_at=datetime.now(UTC) + ENROLMENT_TTL,
-            )
-        )
-        await sessions.record(
-            session,
-            "enrolment_link",
-            client="cli",
-            user_id=user_id,
-            detail="passkeys and devices removed" if reset else "",
-        )
+        url, expires_at = await make_link(session, user_id, reset=reset, client="cli")
     if reset:
         print(f"Removed every passkey of {email} and signed their devices out.")
-    minutes = int(ENROLMENT_TTL.total_seconds() // 60)
-    print(f"Open this on the device to enrol, within {minutes} minutes. It works once:")
-    print(f"{get_settings().public_origin}/enrol#{token}")
+    minutes = round((expires_at - datetime.now(UTC)).total_seconds() / 60)
+    within = f"{minutes} minutes" if minutes < 60 else f"{minutes // 60} hours"
+    print(f"Open this on the device to enrol, within {within}. It works once:")
+    print(url)
     return 0
 
 
@@ -485,8 +457,29 @@ async def app_login() -> int:
         )
         for login, group, password in logins:
             await _set_login(session, driver, login, group, password)
+        await _drop_unowned_ai_logins(session, driver)
     print(f"Ready: {', '.join(login for login, _, _ in logins)}.")
     return 0
+
+
+async def _drop_unowned_ai_logins(
+    session: AsyncSession, driver: psycopg.AsyncConnection[TupleRow]
+) -> None:
+    """The AI logins of people since removed. The API can't drop a role; without its row in
+    `core.ai_logins`, the views already show it nothing."""
+    unowned = await session.scalars(
+        text(
+            "SELECT r.rolname FROM pg_roles r JOIN pg_auth_members m ON m.member = r.oid"
+            " JOIN pg_roles g ON g.oid = m.roleid AND g.rolname = :group"
+            " WHERE r.rolname ~ :name"
+            " AND NOT EXISTS (SELECT FROM core.ai_logins l WHERE l.role_name = r.rolname)"
+        ),
+        {"group": AI_GROUP, "name": f"^{AI_GROUP}_[0-9a-f]{{12}}$"},
+    )
+    for role in unowned.all():
+        await driver.execute(sql.SQL("DROP ROLE {}").format(sql.Identifier(role)))
+        (get_settings().ai_secrets_dir / role).unlink(missing_ok=True)
+        print(f"Dropped the AI login {role}: its person was removed.")
 
 
 async def _set_login(

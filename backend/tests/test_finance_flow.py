@@ -22,7 +22,7 @@ from hubnisio.core.crypto import SecretBox
 from hubnisio.core.db import get_sessionmaker
 from hubnisio.core.models import User
 from hubnisio.finance import api as finance_api
-from hubnisio.finance import sync
+from hubnisio.finance import leaving, sync
 from hubnisio.finance.alerts import joint_alerts
 from hubnisio.finance.ingest.apply import APPLY_FAILED
 from hubnisio.finance.ingest.renormalize import renormalize_account
@@ -984,3 +984,48 @@ async def test_the_joint_account_alert_goes_to_whose_turn_it_is(hub: Hub, people
     assert await alerts() == [["Rui linked Conta à Ordem too. Share it?"], []]
     await answer(hub, people.owner, "agree")
     assert await alerts() == [[], ["Ana agreed to share Conta à Ordem."]]
+
+
+async def test_removing_a_person_leaves_a_joint_account_whole(
+    hub: Hub, people: People, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Even one mostly fetched through their connection, which stays as nobody's."""
+    joint = await both_link(hub, people, ruis=[tx("OLD", "7.00", 200, text="ANTIGA"), *SHARED])
+    await share(hub, people)
+    hub.bank.requests.clear()
+
+    def client(_settings: object) -> EnableBankingClient:
+        return hub.client()
+
+    monkeypatch.setattr(leaving.EnableBankingClient, "from_settings", client)
+    monkeypatch.setattr(leaving, "get_secret_box", lambda: BOX)
+    async with hub.api(people.owner) as api:
+        removed = await api.delete(f"/api/people/{people.member.user_id}")
+    assert removed.status_code == 204, removed.text
+    assert [call.method for call in hub.bank.calls("/sessions/.+")] == ["DELETE"]
+
+    assert len(await items_on(hub, people.owner, joint.account)) == 4
+    async with get_sessionmaker()() as session:
+        connection = await session.get_one(Connection, uuid.UUID(joint.rui["id"]))
+        kinds = set(
+            await session.scalars(
+                select(ProviderPayload.kind).where(ProviderPayload.connection_id == connection.id)
+            )
+        )
+        account = await session.get_one(Account, uuid.UUID(joint.account))
+        assert (connection.user_id, connection.session_id_encrypted) == (None, None)
+        assert connection.status is ConnectionStatus.REVOKED
+        # What the bank listed at linking named all of Rui's accounts.
+        assert kinds == {"balances", "transactions"}
+        assert account.iban is not None
+
+    # Ana's connection takes over, even where the bank names things differently for her.
+    hub.bank.transactions["ana-1"] = [
+        {**item, "entry_reference": f"ANA-{item['entry_reference']}"} for item in SHARED
+    ]
+    outcome = await hub.sync(joint.ana)
+    assert (outcome.succeeded, outcome.failed) == (1, 0)
+    assert len(await items_on(hub, people.owner, joint.account)) == 4
+    async with get_sessionmaker()() as session, session.begin():
+        result = await renormalize_account(session, uuid.UUID(joint.account))
+    assert (result.transactions, result.removed) == (4, 0)

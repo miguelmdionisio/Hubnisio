@@ -82,7 +82,7 @@ class LoginSession(Base):
 
 
 class EnrolmentLink(Base):
-    """A one-time link from `cli enrol-link` that lets its member add a passkey."""
+    """A one-time link that lets its member add a passkey (core/enrolment.py)."""
 
     __tablename__ = "enrolment_links"
     __table_args__ = {"schema": SCHEMA}  # noqa: RUF012

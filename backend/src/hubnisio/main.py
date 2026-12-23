@@ -28,6 +28,7 @@ from hubnisio.health.sleep_api import router as sleep_router
 from hubnisio.health.today_api import router as today_router
 from hubnisio.health.training_api import router as training_router
 from hubnisio.jobs import app as job_app
+from hubnisio.people import router as people_router
 
 
 @asynccontextmanager
@@ -57,6 +58,7 @@ PUBLIC_ROUTERS = (core_router, sign_in_router)
 ROUTERS = (
     auth_router,
     push_router,
+    people_router,
     # Finance
     finance_router,
     transactions_router,

@@ -45,7 +45,6 @@ from hubnisio.core.settings import get_settings
 logger = logging.getLogger(__name__)
 
 RP_NAME = "Hubnisio"
-ENROLMENT_TTL = timedelta(minutes=15)
 
 public_router = APIRouter(prefix="/auth", tags=["auth"])
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -83,6 +82,7 @@ class Me(BaseModel):
     email: str
     # False for the development user, who has no session to sign out of.
     signed_in: bool
+    is_admin: bool
 
 
 class PasskeyOut(BaseModel):
@@ -108,7 +108,7 @@ def _options(options: Any, challenge_id: uuid.UUID) -> Ceremony:
     return Ceremony(challenge_id=challenge_id, options=json.loads(options_to_json(options)))
 
 
-async def _announce(user_id: uuid.UUID, title: str, body: str) -> None:
+async def announce(user_id: uuid.UUID, title: str, body: str) -> None:
     """Tell the member's devices about a new sign-in or passkey, whatever the hour."""
     try:
         async with get_sessionmaker()() as session:
@@ -197,7 +197,7 @@ async def login_verify(
         session, "login", client=client, user_id=passkey.user_id, detail=login.device
     )
     await session.commit()
-    background.add_task(_announce, passkey.user_id, "New sign-in", f"Signed in: {login.device}.")
+    background.add_task(announce, passkey.user_id, "New sign-in", f"Signed in: {login.device}.")
 
 
 @router.post("/logout", operation_id="logout", status_code=status.HTTP_204_NO_CONTENT)
@@ -215,7 +215,12 @@ async def logout(
 @router.get("/me", operation_id="getMe")
 async def me(session: DbSession, principal: CurrentPrincipal, login: CurrentLogin) -> Me:
     user = await session.get_one(User, principal.user_id)
-    return Me(name=user.display_name, email=user.email, signed_in=login is not None)
+    return Me(
+        name=user.display_name,
+        email=user.email,
+        signed_in=login is not None,
+        is_admin=user.is_admin,
+    )
 
 
 # Confirming it's you again
@@ -387,7 +392,7 @@ async def enrol_verify(
     await session.delete(link)
     await sessions.start_session(session, request, response, user_id=user_id, passkey_id=passkey.id)
     await session.commit()
-    background.add_task(_announce, user_id, "New passkey", f"Added on {passkey.name}.")
+    background.add_task(announce, user_id, "New passkey", f"Added on {passkey.name}.")
 
 
 @router.post("/passkeys/options", operation_id="getPasskeyOptions", dependencies=Recent)
@@ -415,7 +420,7 @@ async def add_passkey(
 ) -> None:
     passkey = await _register(session, request, principal.user_id, body, purpose="add")
     await session.commit()
-    background.add_task(_announce, principal.user_id, "New passkey", f"Added on {passkey.name}.")
+    background.add_task(announce, principal.user_id, "New passkey", f"Added on {passkey.name}.")
 
 
 # The member's passkeys and signed-in devices
