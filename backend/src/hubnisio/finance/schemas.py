@@ -692,6 +692,7 @@ class SplitsOverview(BaseModel):
     owed_to_you: Decimal
     you_owe: Decimal
     people: list[SplitPersonOut]
+    groups: list[SplitGroupOut]
 
 
 class SplitEntryOut(BaseModel):
@@ -703,11 +704,12 @@ class SplitEntryOut(BaseModel):
     split_id: uuid.UUID | None
     transaction_id: uuid.UUID | None  # null on a split or a bank settlement: payment gone
     refund: bool  # money back for a split payment
+    paid_by_them: bool  # they paid, and `total` is the user's part
     total: Decimal | None  # the whole payment, in its currency
     currency: str | None
     settlement_id: uuid.UUID | None
     method: SettlementMethod | None
-    category_id: uuid.UUID | None  # a write-off's
+    category_id: uuid.UUID | None  # a write-off's, or of what they paid
 
 
 class SplitPersonDetail(BaseModel):
@@ -766,3 +768,52 @@ class SettlementSuggestion(BaseModel):
 class DismissalIn(BaseModel):
     transaction_id: uuid.UUID
     person_id: uuid.UUID
+
+
+class SplitGroupMemberIn(BaseModel):
+    person_id: uuid.UUID
+    parts: int = Field(default=1, ge=1, le=99)
+
+
+class SplitGroupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+    own_parts: int = Field(default=1, ge=0, le=99)
+    members: list[SplitGroupMemberIn] = Field(min_length=1, max_length=30)
+
+
+class SplitGroupMemberOut(BaseModel):
+    person_id: uuid.UUID
+    name: str
+    parts: int
+
+
+class SplitGroupOut(BaseModel):
+    """People the user often splits with, and each one's parts."""
+
+    id: uuid.UUID
+    name: str
+    own_parts: int
+    members: list[SplitGroupMemberOut]  # by name, archived people left out
+
+
+class PaidByOtherIn(BaseModel):
+    """What somebody else paid for the user."""
+
+    person_id: uuid.UUID
+    title: str = Field(min_length=1, max_length=200)
+    on: date
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)  # the user's part, in euros
+    category_id: uuid.UUID
+
+
+class OtherSpendingOut(BaseModel):
+    """Spending with no bank transaction: the user's part of what somebody else paid, or a debt
+    written off."""
+
+    id: uuid.UUID
+    on: date
+    title: str | None  # null for a write-off
+    person_id: uuid.UUID
+    person: str
+    category_id: uuid.UUID | None
+    amount: Decimal  # euros

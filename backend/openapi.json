@@ -2563,6 +2563,307 @@
         }
       }
     },
+    "/api/finance/splits/paid-by-others": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Add Paid By Other",
+        "description": "Somebody else paid: the user's part is spending on that day, and they owe it.",
+        "operationId": "addPaidByOther",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaidByOtherIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPersonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/paid-by-others/{split_id}": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Update Paid By Other",
+        "operationId": "updatePaidByOther",
+        "parameters": [
+          {
+            "name": "split_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Split Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaidByOtherIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPersonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/other-spending": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "List Other Spending",
+        "description": "Spending with no bank transaction, both days included, newest first.",
+        "operationId": "listOtherSpending",
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A group takes in its own",
+              "title": "Category Id"
+            },
+            "description": "A group takes in its own"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OtherSpendingOut"
+                  },
+                  "title": "Response Listotherspending"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/groups": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Add Split Group",
+        "operationId": "addSplitGroup",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitGroupIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitGroupOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/groups/{group_id}": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Update Split Group",
+        "operationId": "updateSplitGroup",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitGroupIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitGroupOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Delete Split Group",
+        "description": "Its people and what was split with them stay.",
+        "operationId": "deleteSplitGroup",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Group Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/finance/categories": {
       "get": {
         "tags": [
@@ -9716,6 +10017,68 @@
         ],
         "title": "Nights"
       },
+      "OtherSpendingOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "title": "On"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "person": {
+            "type": "string",
+            "title": "Person"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "on",
+          "title",
+          "person_id",
+          "person",
+          "category_id",
+          "amount"
+        ],
+        "title": "OtherSpendingOut",
+        "description": "Spending with no bank transaction: the user's part of what somebody else paid, or a debt\nwritten off."
+      },
       "OverallBudgetOut": {
         "properties": {
           "rollover": {
@@ -9773,6 +10136,53 @@
         ],
         "title": "Overspend",
         "description": "What overspending a budget does to the next month (ADR-0007, \"Budgets\")."
+      },
+      "PaidByOtherIn": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "title": "On"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "category_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Category Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "title",
+          "on",
+          "amount",
+          "category_id"
+        ],
+        "title": "PaidByOtherIn",
+        "description": "What somebody else paid for the user."
       },
       "PasskeyOut": {
         "properties": {
@@ -12138,6 +12548,10 @@
             "type": "boolean",
             "title": "Refund"
           },
+          "paid_by_them": {
+            "type": "boolean",
+            "title": "Paid By Them"
+          },
           "total": {
             "anyOf": [
               {
@@ -12203,6 +12617,7 @@
           "split_id",
           "transaction_id",
           "refund",
+          "paid_by_them",
           "total",
           "currency",
           "settlement_id",
@@ -12211,6 +12626,116 @@
         ],
         "title": "SplitEntryOut",
         "description": "A line of a person's history: a split payment, or a settlement."
+      },
+      "SplitGroupIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "own_parts": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 0.0,
+            "title": "Own Parts",
+            "default": 1
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/SplitGroupMemberIn"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Members"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "members"
+        ],
+        "title": "SplitGroupIn"
+      },
+      "SplitGroupMemberIn": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "parts": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Parts",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id"
+        ],
+        "title": "SplitGroupMemberIn"
+      },
+      "SplitGroupMemberOut": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "parts": {
+            "type": "integer",
+            "title": "Parts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "name",
+          "parts"
+        ],
+        "title": "SplitGroupMemberOut"
+      },
+      "SplitGroupOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "own_parts": {
+            "type": "integer",
+            "title": "Own Parts"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/SplitGroupMemberOut"
+            },
+            "type": "array",
+            "title": "Members"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "own_parts",
+          "members"
+        ],
+        "title": "SplitGroupOut",
+        "description": "People the user often splits with, and each one's parts."
       },
       "SplitIn": {
         "properties": {
@@ -12440,6 +12965,13 @@
             },
             "type": "array",
             "title": "People"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/SplitGroupOut"
+            },
+            "type": "array",
+            "title": "Groups"
           }
         },
         "type": "object",
@@ -12447,7 +12979,8 @@
           "net",
           "owed_to_you",
           "you_owe",
-          "people"
+          "people",
+          "groups"
         ],
         "title": "SplitsOverview"
       },

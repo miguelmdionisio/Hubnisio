@@ -16,6 +16,7 @@ import { formatMoney, formatWholeMoney } from '@/lib/format';
 import { currentMonth, monthStart } from '@/lib/months';
 import { cn } from '@/lib/utils';
 import { QueryView } from '@/routes/overview/panel';
+import { OtherSpending } from '../splits/paid-by-other';
 import { TransactionDays } from '../transaction-rows';
 import { DayBars, RunningTotal } from './charts';
 import {
@@ -27,7 +28,7 @@ import {
   SpendingControls,
   Total,
 } from './parts';
-import { type SpendingSearch, useSpendingMonth, useSpendingTransactions } from './search';
+import { monthEnd, type SpendingSearch, useSpendingMonth, useSpendingTransactions } from './search';
 import { useSetSpendingSearch } from './spending';
 
 const eur = (amount: string | number) => formatMoney(amount, 'EUR');
@@ -146,8 +147,6 @@ function DetailFigures({
     narrowed,
   );
   const month = search.month ?? currentMonth();
-  const [year = 1970, number = 1] = month.split('-').map(Number);
-  const last = new Date(year, number, 0).getDate();
   return (
     <>
       {day ? (
@@ -184,7 +183,7 @@ function DetailFigures({
                 counterparty: narrowed.counterparty_id,
                 account: search.account,
                 from: day ? day.day : monthStart(month),
-                to: day ? day.day : `${month}-${String(last).padStart(2, '0')}`,
+                to: day ? day.day : monthEnd(month),
               }}
             >
               See all
@@ -195,6 +194,13 @@ function DetailFigures({
         Transactions
       </SectionTitle>
       <TransactionDays items={transactions.items} pending={transactions.isPending} />
+      {transactions.allAccounts && narrowed.category_id && (
+        <OtherSpending
+          from={day ? day.day : monthStart(month)}
+          to={day ? day.day : monthEnd(month)}
+          categoryId={narrowed.category_id}
+        />
+      )}
     </>
   );
 }

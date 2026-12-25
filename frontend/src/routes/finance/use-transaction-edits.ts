@@ -38,7 +38,12 @@ export function invalidateUserLayer(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: getSplitsQueryKey() });
   queryClient.invalidateQueries({ queryKey: listSettlementSuggestionsQueryKey() });
   // Whoever or whatever is open.
-  for (const _id of ['getSplitPerson', 'findPersonPayments', 'listRefundableSplits']) {
+  for (const _id of [
+    'getSplitPerson',
+    'findPersonPayments',
+    'listRefundableSplits',
+    'listOtherSpending',
+  ]) {
     queryClient.invalidateQueries({ queryKey: [{ _id }] });
   }
 }

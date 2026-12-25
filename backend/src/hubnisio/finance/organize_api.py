@@ -36,6 +36,7 @@ from hubnisio.finance.models import (
     CounterpartyAlias,
     Rule,
     Settlement,
+    Split,
     Transaction,
     TransactionAnnotation,
 )
@@ -206,6 +207,9 @@ async def delete_category(
             select(func.count())
             .select_from(Settlement)
             .where(Settlement.category_id == category.id)
+        )
+        or await session.scalar(
+            select(func.count()).select_from(Split).where(Split.category_id == category.id)
         )
         or any(
             isinstance(action, SetCategory) and action.category_id == category.id

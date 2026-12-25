@@ -38,6 +38,8 @@ from hubnisio.finance.models import (
     SettlementMethod,
     Source,
     Split,
+    SplitGroup,
+    SplitGroupMember,
     SplitMethod,
     SplitShare,
     TransactionAnnotation,
@@ -337,6 +339,19 @@ async def populate(home: Home) -> Data:
         settled(rita, SettlementMethod.CASH, "1.00"),
         settled(rita, SettlementMethod.WRITE_OFF, "2.22", groceries),
         settled(hugo, SettlementMethod.WRITE_OFF, "0.75", her_groceries),
+    )
+    # What somebody else paid, and a group.
+    taxi = split(owner, private_big, "8.50")
+    taxi.transaction_id, taxi.paid_by, taxi.category_id = None, rita.id, groceries
+    theirs_too = split(member, hers_one, "3.10")
+    theirs_too.transaction_id, theirs_too.paid_by = None, hugo.id
+    theirs_too.category_id = home.member_categories["Groceries"]
+    home_group = SplitGroup(user_id=owner, name="Home")
+    await save(taxi, theirs_too, home_group)
+    await save(
+        SplitShare(split_id=taxi.id, person_id=rita.id, amount=Decimal("8.50")),
+        SplitShare(split_id=theirs_too.id, person_id=hugo.id, amount=Decimal("3.10")),
+        SplitGroupMember(group_id=home_group.id, person_id=rita.id),
     )
     # Bank payments that settle: all of one, part of one with a category, one in
     # another currency, and one to the person. And money back for a split payment.

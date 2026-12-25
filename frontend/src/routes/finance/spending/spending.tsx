@@ -10,6 +10,7 @@ import { useIsDesktop } from '@/lib/media';
 import { currentMonth, monthStart } from '@/lib/months';
 import { cn } from '@/lib/utils';
 import { QueryView } from '@/routes/overview/panel';
+import { OtherSpending } from '../splits/paid-by-other';
 import { TransactionDays } from '../transaction-rows';
 import { useAccounts } from '../use-accounts';
 import { DayBars, Donut, RunningTotal, type Slice } from './charts';
@@ -185,7 +186,16 @@ function formatMonthLong(isoDate: string) {
 function DayTransactions({ search }: { search: SpendingSearch }) {
   const transactions = useSpendingTransactions(search);
   return (
-    <TransactionDays items={transactions.items} pending={transactions.isPending} showDays={false} />
+    <>
+      <TransactionDays
+        items={transactions.items}
+        pending={transactions.isPending}
+        showDays={false}
+      />
+      {transactions.allAccounts && search.day && (
+        <OtherSpending from={search.day} to={search.day} />
+      )}
+    </>
   );
 }
 

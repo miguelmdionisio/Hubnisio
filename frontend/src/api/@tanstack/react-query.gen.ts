@@ -3,8 +3,8 @@
 import { type DefaultError, type InfiniteData, infiniteQueryOptions, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 
 import { client } from '../client.gen';
-import { addPasskey, addPerson, addSettlement, addSplitPerson, agreeJointRequest, approveSuggestions, completeConnection, createCategory, createCounterparty, createRule, declineJointRequest, deleteAccount, deleteBudget, deleteCategory, deleteConnection, deleteOverallBudget, deleteRule, deleteSettlement, deleteSplit, deleteSplitPerson, dismissSettlement, downloadActivityFile, findPersonPayments, getAccountContributions, getActivity, getBankApp, getBody, getCashFlow, getEnrolOptions, getHealth, getHealthConnection, getInvestmentReturns, getInvestments, getLoginOptions, getMe, getNetWorth, getPasskeyOptions, getPerformance, getPushSettings, getReauthOptions, getRecovery, getSleepNight, getSleepTrends, getSpending, getSpendingMonth, getSplitPerson, getSplits, getToday, getTraining, joinAccount, linkGarmin, linkTrading212, linkTransfer, listAccounts, listActivities, listBankCountries, listBanks, listBudgets, listCategories, listConnections, listCounterparties, listDevices, listJointRequests, listPasskeys, listPeople, listRecurring, listRefundableSplits, listRules, listSettlementSuggestions, listTransactions, listUpcomingPayments, logout, makePersonLink, mergeCounterparty, type Options, orderAccounts, previewRule, refundSplit, removeDevice, removePasskey, removePerson, reorderRules, runRules, saveBankApp, sendTestPush, setAlert, setBudget, setOverallBudget, settleWithTransaction, splitTransaction, startConnection, subscribePush, syncBanks, syncConnection, syncHealth, unlinkTransfer, unsubscribePush, updateAccount, updateCategory, updateCounterparty, updateRecurring, updateRule, updateSplitPerson, updateTransaction, verifyEnrol, verifyLogin, verifyReauth } from '../sdk.gen';
-import type { AddPasskeyData, AddPasskeyError, AddPasskeyResponse, AddPersonData, AddPersonError, AddPersonResponse, AddSettlementData, AddSettlementError, AddSettlementResponse, AddSplitPersonData, AddSplitPersonError, AddSplitPersonResponse, AgreeJointRequestData, AgreeJointRequestError, AgreeJointRequestResponse, ApproveSuggestionsData, ApproveSuggestionsError, ApproveSuggestionsResponse, CompleteConnectionData, CompleteConnectionError, CompleteConnectionResponse, CreateCategoryData, CreateCategoryError, CreateCategoryResponse, CreateCounterpartyData, CreateCounterpartyError, CreateCounterpartyResponse, CreateRuleData, CreateRuleError, CreateRuleResponse, DeclineJointRequestData, DeclineJointRequestError, DeclineJointRequestResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteBudgetData, DeleteBudgetError, DeleteBudgetResponse, DeleteCategoryData, DeleteCategoryError, DeleteCategoryResponse, DeleteConnectionData, DeleteConnectionError, DeleteConnectionResponse, DeleteOverallBudgetData, DeleteOverallBudgetResponse, DeleteRuleData, DeleteRuleError, DeleteRuleResponse, DeleteSettlementData, DeleteSettlementError, DeleteSettlementResponse, DeleteSplitData, DeleteSplitError, DeleteSplitPersonData, DeleteSplitPersonError, DeleteSplitPersonResponse, DeleteSplitResponse, DismissSettlementData, DismissSettlementError, DismissSettlementResponse, DownloadActivityFileData, DownloadActivityFileError, FindPersonPaymentsData, FindPersonPaymentsError, FindPersonPaymentsResponse, GetAccountContributionsData, GetAccountContributionsError, GetAccountContributionsResponse, GetActivityData, GetActivityError, GetActivityResponse, GetBankAppData, GetBankAppResponse, GetBodyData, GetBodyError, GetBodyResponse, GetCashFlowData, GetCashFlowError, GetCashFlowResponse, GetEnrolOptionsData, GetEnrolOptionsError, GetEnrolOptionsResponse, GetHealthConnectionData, GetHealthConnectionResponse, GetHealthData, GetHealthError, GetHealthResponse, GetInvestmentReturnsData, GetInvestmentReturnsError, GetInvestmentReturnsResponse, GetInvestmentsData, GetInvestmentsError, GetInvestmentsResponse, GetLoginOptionsData, GetLoginOptionsResponse, GetMeData, GetMeResponse, GetNetWorthData, GetNetWorthError, GetNetWorthResponse, GetPasskeyOptionsData, GetPasskeyOptionsResponse, GetPerformanceData, GetPerformanceError, GetPerformanceResponse, GetPushSettingsData, GetPushSettingsResponse, GetReauthOptionsData, GetReauthOptionsResponse, GetRecoveryData, GetRecoveryError, GetRecoveryResponse, GetSleepNightData, GetSleepNightError, GetSleepNightResponse, GetSleepTrendsData, GetSleepTrendsError, GetSleepTrendsResponse, GetSpendingData, GetSpendingError, GetSpendingMonthData, GetSpendingMonthError, GetSpendingMonthResponse, GetSpendingResponse, GetSplitPersonData, GetSplitPersonError, GetSplitPersonResponse, GetSplitsData, GetSplitsResponse, GetTodayData, GetTodayResponse, GetTrainingData, GetTrainingError, GetTrainingResponse, JoinAccountData, JoinAccountError, JoinAccountResponse, LinkGarminData, LinkGarminError, LinkGarminResponse, LinkTrading212Data, LinkTrading212Error, LinkTrading212Response, LinkTransferData, LinkTransferError, LinkTransferResponse, ListAccountsData, ListAccountsError, ListAccountsResponse, ListActivitiesData, ListActivitiesError, ListActivitiesResponse, ListBankCountriesData, ListBankCountriesResponse, ListBanksData, ListBanksError, ListBanksResponse, ListBudgetsData, ListBudgetsError, ListBudgetsResponse, ListCategoriesData, ListCategoriesResponse, ListConnectionsData, ListConnectionsResponse, ListCounterpartiesData, ListCounterpartiesError, ListCounterpartiesResponse, ListDevicesData, ListDevicesResponse, ListJointRequestsData, ListJointRequestsResponse, ListPasskeysData, ListPasskeysResponse, ListPeopleData, ListPeopleResponse, ListRecurringData, ListRecurringError, ListRecurringResponse, ListRefundableSplitsData, ListRefundableSplitsError, ListRefundableSplitsResponse, ListRulesData, ListRulesResponse, ListSettlementSuggestionsData, ListSettlementSuggestionsResponse, ListTransactionsData, ListTransactionsError, ListTransactionsResponse, ListUpcomingPaymentsData, ListUpcomingPaymentsError, ListUpcomingPaymentsResponse, LogoutData, LogoutResponse, MakePersonLinkData, MakePersonLinkError, MakePersonLinkResponse, MergeCounterpartyData, MergeCounterpartyError, MergeCounterpartyResponse, OrderAccountsData, OrderAccountsError, OrderAccountsResponse, PreviewRuleData, PreviewRuleError, PreviewRuleResponse, RefundSplitData, RefundSplitError, RefundSplitResponse, RemoveDeviceData, RemoveDeviceError, RemoveDeviceResponse, RemovePasskeyData, RemovePasskeyError, RemovePasskeyResponse, RemovePersonData, RemovePersonError, RemovePersonResponse, ReorderRulesData, ReorderRulesError, ReorderRulesResponse, RunRulesData, RunRulesResponse, SaveBankAppData, SaveBankAppError, SaveBankAppResponse, SendTestPushData, SendTestPushResponse, SetAlertData, SetAlertError, SetAlertResponse, SetBudgetData, SetBudgetError, SetBudgetResponse, SetOverallBudgetData, SetOverallBudgetError, SetOverallBudgetResponse, SettleWithTransactionData, SettleWithTransactionError, SettleWithTransactionResponse, SplitTransactionData, SplitTransactionError, SplitTransactionResponse, StartConnectionData, StartConnectionError, StartConnectionResponse, SubscribePushData, SubscribePushError, SubscribePushResponse, SyncBanksData, SyncBanksResponse, SyncConnectionData, SyncConnectionError, SyncConnectionResponse, SyncHealthData, SyncHealthResponse, UnlinkTransferData, UnlinkTransferError, UnlinkTransferResponse, UnsubscribePushData, UnsubscribePushError, UnsubscribePushResponse, UpdateAccountData, UpdateAccountError, UpdateAccountResponse, UpdateCategoryData, UpdateCategoryError, UpdateCategoryResponse, UpdateCounterpartyData, UpdateCounterpartyError, UpdateCounterpartyResponse, UpdateRecurringData, UpdateRecurringError, UpdateRecurringResponse, UpdateRuleData, UpdateRuleError, UpdateRuleResponse, UpdateSplitPersonData, UpdateSplitPersonError, UpdateSplitPersonResponse, UpdateTransactionData, UpdateTransactionError, UpdateTransactionResponse, VerifyEnrolData, VerifyEnrolError, VerifyEnrolResponse, VerifyLoginData, VerifyLoginError, VerifyLoginResponse, VerifyReauthData, VerifyReauthError, VerifyReauthResponse } from '../types.gen';
+import { addPaidByOther, addPasskey, addPerson, addSettlement, addSplitGroup, addSplitPerson, agreeJointRequest, approveSuggestions, completeConnection, createCategory, createCounterparty, createRule, declineJointRequest, deleteAccount, deleteBudget, deleteCategory, deleteConnection, deleteOverallBudget, deleteRule, deleteSettlement, deleteSplit, deleteSplitGroup, deleteSplitPerson, dismissSettlement, downloadActivityFile, findPersonPayments, getAccountContributions, getActivity, getBankApp, getBody, getCashFlow, getEnrolOptions, getHealth, getHealthConnection, getInvestmentReturns, getInvestments, getLoginOptions, getMe, getNetWorth, getPasskeyOptions, getPerformance, getPushSettings, getReauthOptions, getRecovery, getSleepNight, getSleepTrends, getSpending, getSpendingMonth, getSplitPerson, getSplits, getToday, getTraining, joinAccount, linkGarmin, linkTrading212, linkTransfer, listAccounts, listActivities, listBankCountries, listBanks, listBudgets, listCategories, listConnections, listCounterparties, listDevices, listJointRequests, listOtherSpending, listPasskeys, listPeople, listRecurring, listRefundableSplits, listRules, listSettlementSuggestions, listTransactions, listUpcomingPayments, logout, makePersonLink, mergeCounterparty, type Options, orderAccounts, previewRule, refundSplit, removeDevice, removePasskey, removePerson, reorderRules, runRules, saveBankApp, sendTestPush, setAlert, setBudget, setOverallBudget, settleWithTransaction, splitTransaction, startConnection, subscribePush, syncBanks, syncConnection, syncHealth, unlinkTransfer, unsubscribePush, updateAccount, updateCategory, updateCounterparty, updatePaidByOther, updateRecurring, updateRule, updateSplitGroup, updateSplitPerson, updateTransaction, verifyEnrol, verifyLogin, verifyReauth } from '../sdk.gen';
+import type { AddPaidByOtherData, AddPaidByOtherError, AddPaidByOtherResponse, AddPasskeyData, AddPasskeyError, AddPasskeyResponse, AddPersonData, AddPersonError, AddPersonResponse, AddSettlementData, AddSettlementError, AddSettlementResponse, AddSplitGroupData, AddSplitGroupError, AddSplitGroupResponse, AddSplitPersonData, AddSplitPersonError, AddSplitPersonResponse, AgreeJointRequestData, AgreeJointRequestError, AgreeJointRequestResponse, ApproveSuggestionsData, ApproveSuggestionsError, ApproveSuggestionsResponse, CompleteConnectionData, CompleteConnectionError, CompleteConnectionResponse, CreateCategoryData, CreateCategoryError, CreateCategoryResponse, CreateCounterpartyData, CreateCounterpartyError, CreateCounterpartyResponse, CreateRuleData, CreateRuleError, CreateRuleResponse, DeclineJointRequestData, DeclineJointRequestError, DeclineJointRequestResponse, DeleteAccountData, DeleteAccountError, DeleteAccountResponse, DeleteBudgetData, DeleteBudgetError, DeleteBudgetResponse, DeleteCategoryData, DeleteCategoryError, DeleteCategoryResponse, DeleteConnectionData, DeleteConnectionError, DeleteConnectionResponse, DeleteOverallBudgetData, DeleteOverallBudgetResponse, DeleteRuleData, DeleteRuleError, DeleteRuleResponse, DeleteSettlementData, DeleteSettlementError, DeleteSettlementResponse, DeleteSplitData, DeleteSplitError, DeleteSplitGroupData, DeleteSplitGroupError, DeleteSplitGroupResponse, DeleteSplitPersonData, DeleteSplitPersonError, DeleteSplitPersonResponse, DeleteSplitResponse, DismissSettlementData, DismissSettlementError, DismissSettlementResponse, DownloadActivityFileData, DownloadActivityFileError, FindPersonPaymentsData, FindPersonPaymentsError, FindPersonPaymentsResponse, GetAccountContributionsData, GetAccountContributionsError, GetAccountContributionsResponse, GetActivityData, GetActivityError, GetActivityResponse, GetBankAppData, GetBankAppResponse, GetBodyData, GetBodyError, GetBodyResponse, GetCashFlowData, GetCashFlowError, GetCashFlowResponse, GetEnrolOptionsData, GetEnrolOptionsError, GetEnrolOptionsResponse, GetHealthConnectionData, GetHealthConnectionResponse, GetHealthData, GetHealthError, GetHealthResponse, GetInvestmentReturnsData, GetInvestmentReturnsError, GetInvestmentReturnsResponse, GetInvestmentsData, GetInvestmentsError, GetInvestmentsResponse, GetLoginOptionsData, GetLoginOptionsResponse, GetMeData, GetMeResponse, GetNetWorthData, GetNetWorthError, GetNetWorthResponse, GetPasskeyOptionsData, GetPasskeyOptionsResponse, GetPerformanceData, GetPerformanceError, GetPerformanceResponse, GetPushSettingsData, GetPushSettingsResponse, GetReauthOptionsData, GetReauthOptionsResponse, GetRecoveryData, GetRecoveryError, GetRecoveryResponse, GetSleepNightData, GetSleepNightError, GetSleepNightResponse, GetSleepTrendsData, GetSleepTrendsError, GetSleepTrendsResponse, GetSpendingData, GetSpendingError, GetSpendingMonthData, GetSpendingMonthError, GetSpendingMonthResponse, GetSpendingResponse, GetSplitPersonData, GetSplitPersonError, GetSplitPersonResponse, GetSplitsData, GetSplitsResponse, GetTodayData, GetTodayResponse, GetTrainingData, GetTrainingError, GetTrainingResponse, JoinAccountData, JoinAccountError, JoinAccountResponse, LinkGarminData, LinkGarminError, LinkGarminResponse, LinkTrading212Data, LinkTrading212Error, LinkTrading212Response, LinkTransferData, LinkTransferError, LinkTransferResponse, ListAccountsData, ListAccountsError, ListAccountsResponse, ListActivitiesData, ListActivitiesError, ListActivitiesResponse, ListBankCountriesData, ListBankCountriesResponse, ListBanksData, ListBanksError, ListBanksResponse, ListBudgetsData, ListBudgetsError, ListBudgetsResponse, ListCategoriesData, ListCategoriesResponse, ListConnectionsData, ListConnectionsResponse, ListCounterpartiesData, ListCounterpartiesError, ListCounterpartiesResponse, ListDevicesData, ListDevicesResponse, ListJointRequestsData, ListJointRequestsResponse, ListOtherSpendingData, ListOtherSpendingError, ListOtherSpendingResponse, ListPasskeysData, ListPasskeysResponse, ListPeopleData, ListPeopleResponse, ListRecurringData, ListRecurringError, ListRecurringResponse, ListRefundableSplitsData, ListRefundableSplitsError, ListRefundableSplitsResponse, ListRulesData, ListRulesResponse, ListSettlementSuggestionsData, ListSettlementSuggestionsResponse, ListTransactionsData, ListTransactionsError, ListTransactionsResponse, ListUpcomingPaymentsData, ListUpcomingPaymentsError, ListUpcomingPaymentsResponse, LogoutData, LogoutResponse, MakePersonLinkData, MakePersonLinkError, MakePersonLinkResponse, MergeCounterpartyData, MergeCounterpartyError, MergeCounterpartyResponse, OrderAccountsData, OrderAccountsError, OrderAccountsResponse, PreviewRuleData, PreviewRuleError, PreviewRuleResponse, RefundSplitData, RefundSplitError, RefundSplitResponse, RemoveDeviceData, RemoveDeviceError, RemoveDeviceResponse, RemovePasskeyData, RemovePasskeyError, RemovePasskeyResponse, RemovePersonData, RemovePersonError, RemovePersonResponse, ReorderRulesData, ReorderRulesError, ReorderRulesResponse, RunRulesData, RunRulesResponse, SaveBankAppData, SaveBankAppError, SaveBankAppResponse, SendTestPushData, SendTestPushResponse, SetAlertData, SetAlertError, SetAlertResponse, SetBudgetData, SetBudgetError, SetBudgetResponse, SetOverallBudgetData, SetOverallBudgetError, SetOverallBudgetResponse, SettleWithTransactionData, SettleWithTransactionError, SettleWithTransactionResponse, SplitTransactionData, SplitTransactionError, SplitTransactionResponse, StartConnectionData, StartConnectionError, StartConnectionResponse, SubscribePushData, SubscribePushError, SubscribePushResponse, SyncBanksData, SyncBanksResponse, SyncConnectionData, SyncConnectionError, SyncConnectionResponse, SyncHealthData, SyncHealthResponse, UnlinkTransferData, UnlinkTransferError, UnlinkTransferResponse, UnsubscribePushData, UnsubscribePushError, UnsubscribePushResponse, UpdateAccountData, UpdateAccountError, UpdateAccountResponse, UpdateCategoryData, UpdateCategoryError, UpdateCategoryResponse, UpdateCounterpartyData, UpdateCounterpartyError, UpdateCounterpartyResponse, UpdatePaidByOtherData, UpdatePaidByOtherError, UpdatePaidByOtherResponse, UpdateRecurringData, UpdateRecurringError, UpdateRecurringResponse, UpdateRuleData, UpdateRuleError, UpdateRuleResponse, UpdateSplitGroupData, UpdateSplitGroupError, UpdateSplitGroupResponse, UpdateSplitPersonData, UpdateSplitPersonError, UpdateSplitPersonResponse, UpdateTransactionData, UpdateTransactionError, UpdateTransactionResponse, VerifyEnrolData, VerifyEnrolError, VerifyEnrolResponse, VerifyLoginData, VerifyLoginError, VerifyLoginResponse, VerifyReauthData, VerifyReauthError, VerifyReauthResponse } from '../types.gen';
 
 export type QueryKey<TOptions extends Options> = [
     Pick<TOptions, 'baseUrl' | 'body' | 'headers' | 'path' | 'query'> & {
@@ -1301,6 +1301,115 @@ export const refundSplitMutation = (options?: Partial<Options<RefundSplitData>>)
     const mutationOptions: UseMutationOptions<RefundSplitResponse, RefundSplitError, Options<RefundSplitData>> = {
         mutationFn: async (fnOptions) => {
             const { data } = await refundSplit({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Add Paid By Other
+ *
+ * Somebody else paid: the user's part is spending on that day, and they owe it.
+ */
+export const addPaidByOtherMutation = (options?: Partial<Options<AddPaidByOtherData>>): UseMutationOptions<AddPaidByOtherResponse, AddPaidByOtherError, Options<AddPaidByOtherData>> => {
+    const mutationOptions: UseMutationOptions<AddPaidByOtherResponse, AddPaidByOtherError, Options<AddPaidByOtherData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await addPaidByOther({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Update Paid By Other
+ */
+export const updatePaidByOtherMutation = (options?: Partial<Options<UpdatePaidByOtherData>>): UseMutationOptions<UpdatePaidByOtherResponse, UpdatePaidByOtherError, Options<UpdatePaidByOtherData>> => {
+    const mutationOptions: UseMutationOptions<UpdatePaidByOtherResponse, UpdatePaidByOtherError, Options<UpdatePaidByOtherData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updatePaidByOther({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+export const listOtherSpendingQueryKey = (options: Options<ListOtherSpendingData>) => createQueryKey('listOtherSpending', options);
+
+/**
+ * List Other Spending
+ *
+ * Spending with no bank transaction, both days included, newest first.
+ */
+export const listOtherSpendingOptions = (options: Options<ListOtherSpendingData>) => queryOptions<ListOtherSpendingResponse, ListOtherSpendingError, ListOtherSpendingResponse, ReturnType<typeof listOtherSpendingQueryKey>>({
+    queryFn: async ({ queryKey, signal }) => {
+        const { data } = await listOtherSpending({
+            ...options,
+            ...queryKey[0],
+            signal,
+            throwOnError: true
+        });
+        return data;
+    },
+    queryKey: listOtherSpendingQueryKey(options)
+});
+
+/**
+ * Add Split Group
+ */
+export const addSplitGroupMutation = (options?: Partial<Options<AddSplitGroupData>>): UseMutationOptions<AddSplitGroupResponse, AddSplitGroupError, Options<AddSplitGroupData>> => {
+    const mutationOptions: UseMutationOptions<AddSplitGroupResponse, AddSplitGroupError, Options<AddSplitGroupData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await addSplitGroup({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Delete Split Group
+ *
+ * Its people and what was split with them stay.
+ */
+export const deleteSplitGroupMutation = (options?: Partial<Options<DeleteSplitGroupData>>): UseMutationOptions<DeleteSplitGroupResponse, DeleteSplitGroupError, Options<DeleteSplitGroupData>> => {
+    const mutationOptions: UseMutationOptions<DeleteSplitGroupResponse, DeleteSplitGroupError, Options<DeleteSplitGroupData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await deleteSplitGroup({
+                ...options,
+                ...fnOptions,
+                throwOnError: true
+            });
+            return data;
+        }
+    };
+    return mutationOptions;
+};
+
+/**
+ * Update Split Group
+ */
+export const updateSplitGroupMutation = (options?: Partial<Options<UpdateSplitGroupData>>): UseMutationOptions<UpdateSplitGroupResponse, UpdateSplitGroupError, Options<UpdateSplitGroupData>> => {
+    const mutationOptions: UseMutationOptions<UpdateSplitGroupResponse, UpdateSplitGroupError, Options<UpdateSplitGroupData>> = {
+        mutationFn: async (fnOptions) => {
+            const { data } = await updateSplitGroup({
                 ...options,
                 ...fnOptions,
                 throwOnError: true

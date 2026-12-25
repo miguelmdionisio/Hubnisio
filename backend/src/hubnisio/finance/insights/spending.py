@@ -44,8 +44,6 @@ from hubnisio.finance.models import (
     Category,
     CategoryAssignment,
     CategoryKind,
-    Settlement,
-    SettlementMethod,
     Transaction,
     TransactionAnnotation,
     TransactionKind,
@@ -59,7 +57,7 @@ from hubnisio.finance.scoping import (
     own_transfer,
     visible_account_ids,
 )
-from hubnisio.finance.splits import others_amounts
+from hubnisio.finance.splits import other_spending, others_amounts
 
 CENT = Decimal("0.01")
 
@@ -217,21 +215,6 @@ async def _grouped_rows(
     return [tuple(row) for row in rows]
 
 
-async def _write_offs(
-    session: AsyncSession, principal: Principal, first: date, end: date
-) -> Sequence[tuple[date, uuid.UUID | None, Decimal]]:
-    """Debts written off from `first` up to `end` (exclusive): day, category, signed euros."""
-    rows = await session.execute(
-        select(Settlement.on, Settlement.category_id, -Settlement.amount).where(
-            Settlement.user_id == principal.user_id,
-            Settlement.method == SettlementMethod.WRITE_OFF,
-            Settlement.on >= first,
-            Settlement.on < end,
-        )
-    )
-    return [(on, category_id, amount) for on, category_id, amount in rows]
-
-
 def _kind(override: TransactionKind | None, is_positive: bool) -> TransactionKind:
     return override or (TransactionKind.INCOME if is_positive else TransactionKind.EXPENSE)
 
@@ -247,8 +230,9 @@ async def monthly_sums(
     sums = MonthlySums()
     for month_, category_id, override, is_positive, total, unconverted, _ in rows:
         sums.add(month_, category_id, _kind(override, is_positive), total, unconverted)
-    for on, category_id, amount in await _write_offs(session, principal, start, end):
-        sums.add(month_start(on), category_id, TransactionKind.EXPENSE, amount, 0)
+    for entry in await other_spending(session, principal.user_id, start, end):
+        month_ = month_start(entry.on)
+        sums.add(month_, entry.category_id, TransactionKind.EXPENSE, -entry.amount, 0)
     return sums
 
 
@@ -290,8 +274,8 @@ async def daily_rows(
     ]
     if account_id is None:
         found += [
-            DayRow(on, category_id, None, TransactionKind.EXPENSE, amount, 1)
-            for on, category_id, amount in await _write_offs(session, principal, first, end)
+            DayRow(entry.on, entry.category_id, None, TransactionKind.EXPENSE, -entry.amount, 1)
+            for entry in await other_spending(session, principal.user_id, first, end)
         ]
     return found
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_DOWN, Decimal
 
-from sqlalchemy import Subquery, case, func, select, union_all
+from sqlalchemy import Subquery, and_, case, func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.finance.fx.convert import eur_amount
@@ -95,8 +95,11 @@ def refund_shares(
     return result
 
 
-# Signed as what it does to a debt: a refund's shares lower it.
-_SHARE = case((Split.refund_of.is_(None), SplitShare.amount), else_=-SplitShare.amount)
+# Signed as what it does to a debt: a refund's shares lower it, and so does what they paid.
+_SHARE = case(
+    (and_(Split.refund_of.is_(None), Split.paid_by.is_(None)), SplitShare.amount),
+    else_=-SplitShare.amount,
+)
 
 
 def others_amounts(user_id: uuid.UUID) -> Subquery:
@@ -220,6 +223,7 @@ class Entry:
     settlement_id: uuid.UUID | None = None
     method: SettlementMethod | None = None
     refund: bool = False  # money back for a split payment
+    paid_by_them: bool = False  # and `total` is the user's part
     category_id: uuid.UUID | None = None
 
 
@@ -278,6 +282,8 @@ async def history(session: AsyncSession, user_id: uuid.UUID, person_id: uuid.UUI
                 total=split.total,
                 currency=split.currency,
                 refund=split.refund_of is not None,
+                paid_by_them=split.paid_by is not None,
+                category_id=split.category_id,
             ),
         )
         for split, amount in rows
@@ -302,3 +308,50 @@ async def history(session: AsyncSession, user_id: uuid.UUID, person_id: uuid.UUI
     ]
     entries.sort(key=lambda item: (item[1].on, item[0]), reverse=True)
     return [entry for _, entry in entries]
+
+
+@dataclass(frozen=True)
+class OtherSpending:
+    """Spending with no bank transaction: a debt written off, or the user's part of what somebody
+    else paid. In euros, above zero."""
+
+    id: uuid.UUID
+    on: date
+    title: str | None  # None for a write-off
+    person_id: uuid.UUID
+    person: str
+    category_id: uuid.UUID | None
+    amount: Decimal
+
+
+async def other_spending(
+    session: AsyncSession, user_id: uuid.UUID, first: date, end: date
+) -> list[OtherSpending]:
+    """From `first` up to `end` (exclusive), newest first."""
+    paid = await session.execute(
+        select(Split, Person.name)
+        .join(Person, Person.id == Split.paid_by)
+        .where(Split.user_id == user_id, Split.on >= first, Split.on < end)
+    )
+    found = [
+        OtherSpending(
+            split.id, split.on, split.title, person_id, name, split.category_id, split.total
+        )
+        for split, name in paid
+        if (person_id := split.paid_by) is not None
+    ]
+    written_off = await session.execute(
+        select(Settlement, Person.name)
+        .join(Person, Person.id == Settlement.person_id)
+        .where(
+            Settlement.user_id == user_id,
+            Settlement.method == SettlementMethod.WRITE_OFF,
+            Settlement.on >= first,
+            Settlement.on < end,
+        )
+    )
+    found += [
+        OtherSpending(row.id, row.on, None, row.person_id, name, row.category_id, row.amount)
+        for row, name in written_off
+    ]
+    return sorted(found, key=lambda entry: (entry.on, entry.id), reverse=True)

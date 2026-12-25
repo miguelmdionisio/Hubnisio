@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 
-export function CopyButton({ text, label = 'Copy' }: { text: string; label?: string }) {
+export function CopyButton({
+  text,
+  label = 'Copy',
+  variant,
+}: {
+  text: string;
+  label?: string;
+  variant?: 'secondary';
+}) {
   const [copied, setCopied] = useState<string>();
   const copy = async () => {
     try {
@@ -12,7 +20,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
     }
   };
   return (
-    <Button type="button" onClick={() => void copy()}>
+    <Button type="button" variant={variant} onClick={() => void copy()}>
       {copied === text ? 'Copied' : label}
     </Button>
   );

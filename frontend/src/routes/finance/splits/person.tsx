@@ -6,30 +6,27 @@ import { getSplitPersonOptions } from '@/api/@tanstack/react-query.gen';
 import type { SettlementMethod, SplitEntryOut, SplitPersonOut } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
 import { Chip, nameStyle, useCategoryStyles } from '@/components/category-chip';
+import { CopyButton } from '@/components/copy-button';
 import { DetailSheet, Facts } from '@/components/detail-sheet';
 import { Headline } from '@/components/headline';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDate, formatMoney, today } from '@/lib/format';
 import { QueryView } from '@/routes/overview/panel';
 import { CategoryPicker, categoryNames, useCategories } from '../category-picker';
 import { MoneyRow } from '../money-row';
 import { dayHeading, ListPanel } from '../transaction-rows';
 import { toCents } from './divide';
 import { FindPayment } from './money-back';
+import { PaidByOtherSheet } from './paid-by-other';
 import { balanceLabel, eur } from './splits';
+import { summaryOf } from './summary';
 import { useSplitEdits } from './use-splits';
 
 /** "+€5.00": how an entry moved what they owe. Null without an exchange rate. */
 const moved = (amount: string | null) =>
   amount === null ? '—' : `${Number(amount) < 0 ? '−' : '+'}${eur(amount)}`;
-
-function today(): string {
-  const now = new Date();
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
-}
 
 function entryTitle(entry: SplitEntryOut): string {
   if (entry.title) return entry.refund ? `Refund, ${entry.title}` : entry.title;
@@ -97,6 +94,11 @@ export function SplitPersonPage() {
                 <Button variant="secondary" onClick={() => setFinding(true)}>
                   Find payment
                 </Button>
+                <CopyButton
+                  variant="secondary"
+                  label="Copy summary"
+                  text={summaryOf(data.person, data.entries)}
+                />
                 {Number(data.person.balance) > 0 && (
                   <Button variant="secondary" onClick={() => setSettling('write_off')}>
                     Write off
@@ -120,8 +122,12 @@ export function SplitPersonPage() {
                 onDeleted={() => navigate({ to: '/finance/splits', replace: true })}
               />
             )}
-            {open && (
-              <EntrySheet entry={open} name={data.person.name} onClose={() => setOpen(null)} />
+            {open?.paid_by_them ? (
+              <PaidByOtherSheet entry={open} personId={id} onClose={() => setOpen(null)} />
+            ) : (
+              open && (
+                <EntrySheet entry={open} name={data.person.name} onClose={() => setOpen(null)} />
+              )
             )}
           </div>
         )}
@@ -172,11 +178,13 @@ function History({
                 }
                 title={entryTitle(entry)}
                 sub={
-                  entry.total && entry.currency
-                    ? `of ${formatMoney(entry.total, entry.currency)}${entry.transaction_id ? '' : ' · payment missing'}`
-                    : entry.method === 'bank' && !entry.transaction_id
-                      ? 'payment missing'
-                      : undefined
+                  entry.paid_by_them
+                    ? 'They paid'
+                    : entry.total && entry.currency
+                      ? `of ${formatMoney(entry.total, entry.currency)}${entry.transaction_id ? '' : ' · payment missing'}`
+                      : entry.method === 'bank' && !entry.transaction_id
+                        ? 'payment missing'
+                        : undefined
                 }
                 value={moved(entry.amount)}
                 onClick={() => onOpen(entry)}

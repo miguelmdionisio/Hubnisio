@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
+  addPaidByOtherMutation,
   addSettlementMutation,
+  addSplitGroupMutation,
   addSplitPersonMutation,
   deleteSettlementMutation,
+  deleteSplitGroupMutation,
   deleteSplitMutation,
   deleteSplitPersonMutation,
   dismissSettlementMutation,
@@ -11,6 +14,8 @@ import {
   refundSplitMutation,
   settleWithTransactionMutation,
   splitTransactionMutation,
+  updatePaidByOtherMutation,
+  updateSplitGroupMutation,
   updateSplitPersonMutation,
 } from '@/api/@tanstack/react-query.gen';
 import { errorMessage } from '@/lib/errors';
@@ -37,6 +42,11 @@ export function useSplitEdits() {
     settleWith: useMutation({ ...settleWithTransactionMutation(), ...changed }),
     refund: useMutation({ ...refundSplitMutation(), ...changed }),
     dismiss: useMutation({ ...dismissSettlementMutation(), ...changed }),
+    addPaidByOther: useMutation({ ...addPaidByOtherMutation(), ...changed }),
+    updatePaidByOther: useMutation({ ...updatePaidByOtherMutation(), ...changed }),
+    addGroup: useMutation({ ...addSplitGroupMutation(), ...changed }),
+    updateGroup: useMutation({ ...updateSplitGroupMutation(), ...changed }),
+    deleteGroup: useMutation({ ...deleteSplitGroupMutation(), ...changed }),
     undoSettlement: useMutation({ ...deleteSettlementMutation(), ...changed }),
   };
 }

@@ -86,6 +86,8 @@ async def test_a_new_person_lands_in_an_empty_hub(capsys: pytest.CaptureFixture[
             params = {"month": "2026-10-01"} if path.endswith("spending/month") else {}
             if path.endswith("sleep/night"):
                 params = {"date": date.today().isoformat()}
+            if path.endswith("other-spending"):
+                params = {"date_from": "2026-10-01", "date_to": "2026-10-31"}
             response = await theirs.get(path, params=params)
             assert response.status_code in (200, 404), (path, response.text)
         assert (await theirs.get("/api/finance/accounts")).json() == []

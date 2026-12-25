@@ -900,12 +900,20 @@ class Person(Base):
 
 class Split(Base):
     """A payment the user made for others too. The user's own part is what the shares leave.
-    It keeps what the payment was, so the debts outlive it if its account goes."""
+    It keeps what the payment was, so the debts outlive it if its account goes.
+
+    With `paid_by`, somebody else paid instead: it's entered by hand, in euros, `total` is the
+    user's part, and the one share is that same amount, which the user owes them."""
 
     __tablename__ = "splits"
     __table_args__ = (
         UniqueConstraint("user_id", "transaction_id", name="uq_splits_user_id_transaction_id"),
         CheckConstraint("total > 0", name="ck_splits_total"),
+        CheckConstraint(
+            "paid_by IS NULL OR (transaction_id IS NULL AND refund_of IS NULL"
+            " AND currency = 'EUR')",
+            name="ck_splits_paid_by",
+        ),
         {"schema": SCHEMA},
     )
 
@@ -924,6 +932,13 @@ class Split(Base):
     # Set on money back for a split payment: its shares lower what each person owes.
     refund_of: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.splits.id", ondelete="CASCADE"), index=True
+    )
+    paid_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("finance.people.id", ondelete="CASCADE"), index=True
+    )
+    # Only what somebody else paid has its own: a payment's is its transaction's.
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("finance.categories.id", ondelete="SET NULL")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -945,6 +960,34 @@ class SplitShare(Base):
         ForeignKey("finance.people.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     amount: Mapped[Decimal] = mapped_column(Money)
+    parts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class SplitGroup(Base):
+    """People the user often splits with, and how: only a shortcut, nothing depends on it."""
+
+    __tablename__ = "split_groups"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_split_groups_user_id_name"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(60))
+    own_parts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class SplitGroupMember(Base):
+    __tablename__ = "split_group_members"
+    __table_args__ = ({"schema": SCHEMA},)
+
+    group_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.split_groups.id", ondelete="CASCADE"), primary_key=True
+    )
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.people.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
     parts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
 
 

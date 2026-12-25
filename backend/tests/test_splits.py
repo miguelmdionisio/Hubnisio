@@ -259,3 +259,95 @@ async def test_a_pot_cannot_be_split(home: Home) -> None:
     async with api(home.owner) as client:
         ana = await person(client, "Ana")
         assert await refused(client, "PUT", f"transactions/{payment}/split", equally(ana)) == 422
+
+
+def paid(who: str, amount: str, category: object, **more: str) -> dict[str, str]:
+    entry = {"person_id": who, "title": "Taxi", "on": "2026-10-08", "amount": amount}
+    return entry | {"category_id": str(category)} | more
+
+
+async def test_what_somebody_else_paid(home: Home) -> None:
+    """The user's part is spending on its day, and paying it back isn't spending again."""
+    shop = await add(home, "-30.00", 3, account=home.private)
+    back = await add(home, "-8.50", 20, account=home.private)
+    groceries, food = home.categories["Groceries"], home.categories["Food"]
+    async with api(home.owner) as client:
+        ana = await person(client, "Ana")
+        await send(client, "PATCH", f"transactions/{shop}", {"category_id": str(groceries)})
+        settles = {"person_id": ana, "amount": "8.50"}
+        await send(client, "POST", f"transactions/{back}/settlements", settles)
+        assert (await the_month(client))[1] == 30
+        owed = await send(client, "POST", "splits/paid-by-others", paid(ana, "8.50", groceries))
+        assert Decimal(owed["balance"]) == 0
+        assert (await the_month(client))[1] == Decimal("38.50")
+
+        # A category's rows add up to its total, and so do its group's.
+        [split] = [e for e in (await get(client, f"splits/people/{ana}"))["entries"] if e["title"]]
+        assert (split["paid_by_them"], Decimal(split["amount"])) == (True, Decimal("-8.50"))
+        lent = {"method": "cash", "amount": "-2.00", "on": "2026-10-09"}
+        await send(client, "POST", f"splits/people/{ana}/settlements", lent)
+        write_off = {"method": "write_off", "amount": "2.00", "on": "2026-10-31"}
+        write_off["category_id"] = str(groceries)
+        await send(client, "POST", f"splits/people/{ana}/settlements", write_off)
+        days = {"date_from": "2026-10-01", "date_to": "2026-10-31"}
+        for category in (groceries, food):
+            query = {"category_id": str(category)}
+            month = await get(client, "insights/spending/month", month="2026-10-01", **query)
+            rows = (await get(client, "transactions", **days, **query))["items"]
+            others = await get(client, "splits/other-spending", **days, **query)
+            assert [(o["title"], o["person"]) for o in others] == [(None, "Ana"), ("Taxi", "Ana")]
+            total = sum(Decimal(o["amount"]) for o in others)
+            total -= sum(Decimal(row["own_amount"]) for row in rows)
+            assert Decimal(month["total"]) == total == Decimal("40.50")
+            assert month["count"] == len(rows) + len(others)
+        elsewhere = {"category_id": str(home.categories["Rent & mortgage"])}
+        assert await get(client, "splits/other-spending", **days, **elsewhere) == []
+        # One account's spending has no place for it.
+        month = await get(
+            client, "insights/spending/month", month="2026-10-01", account_id=str(home.private)
+        )
+        assert Decimal(month["total"]) == 30
+
+        # Changed, then removed.
+        path = f"splits/paid-by-others/{split['split_id']}"
+        changed = await send(client, "PUT", path, paid(ana, "10.00", groceries, title="Uber"))
+        assert Decimal(changed["balance"]) == Decimal("-1.50")
+        assert await refused(client, "DELETE", f"categories/{groceries}") == 409
+        await send(client, "DELETE", f"splits/{split['split_id']}")
+        assert (await the_month(client))[1] == 32
+
+        salary = home.categories["Salary"]
+        for bad in (
+            paid(ana, "1", salary),
+            paid(ana, "0", groceries),
+            paid(ana, "1", groceries, title="  "),
+        ):
+            assert await refused(client, "POST", "splits/paid-by-others", bad) == 422
+        assert await refused(client, "PUT", path, paid(ana, "1", groceries)) == 404
+
+
+async def test_groups_are_only_a_shortcut(home: Home) -> None:
+    async with api(home.owner) as client:
+        ana, rui = await person(client, "Ana"), await person(client, "Rui")
+
+        def group(name: str, *members: tuple[str, int], own: int = 1) -> dict[str, Any]:
+            who = [{"person_id": id_, "parts": parts} for id_, parts in members]
+            return {"name": name, "own_parts": own, "members": who}
+
+        house = await send(client, "POST", "splits/groups", group(" House ", (rui, 2), (ana, 1)))
+        assert [(m["name"], m["parts"]) for m in house["members"]] == [("Ana", 1), ("Rui", 2)]
+        assert (await get(client, "splits"))["groups"] == [house]
+        assert await refused(client, "POST", "splits/groups", group("house", (ana, 1))) == 409
+        assert await refused(client, "POST", "splits/groups", group("X", (ana, 1), (ana, 1))) == 422
+        assert await refused(client, "POST", "splits/groups", group(" ", (ana, 1))) == 422
+        path = f"splits/groups/{house['id']}"
+        changed = await send(client, "PUT", path, group("House", (rui, 1), own=0))
+        assert (changed["own_parts"], len(changed["members"])) == (0, 1)
+        # Without anybody left it doesn't show, and its name is free.
+        await send(client, "PATCH", f"splits/people/{rui}", {"archived": True})
+        assert (await get(client, "splits"))["groups"] == []
+        assert await refused(client, "POST", "splits/groups", group("X", (rui, 1))) == 422
+        again = await send(client, "POST", "splits/groups", group("House", (ana, 1)))
+        await send(client, "DELETE", f"splits/groups/{again['id']}")
+        overview = await get(client, "splits")
+        assert (overview["groups"], len(overview["people"])) == ([], 2)

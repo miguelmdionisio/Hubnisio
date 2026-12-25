@@ -4,12 +4,13 @@ Everything here is the caller's own: `user_id` is on every query.
 """
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
-from typing import NoReturn
+from itertools import groupby
+from typing import Annotated, NoReturn
 
-from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import delete, func, literal, select
+from fastapi import APIRouter, HTTPException, Query, Response, status
+from sqlalchemy import delete, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,6 +30,8 @@ from hubnisio.finance.models import (
     SettlementMethod,
     Source,
     Split,
+    SplitGroup,
+    SplitGroupMember,
     SplitMethod,
     SplitShare,
     Transaction,
@@ -43,6 +46,7 @@ from hubnisio.finance.splits import (
     balances,
     divide,
     history,
+    other_spending,
     refund_shares,
     settled_by,
     splits_of,
@@ -62,6 +66,7 @@ async def get_splits(session: DbSession, principal: CurrentPrincipal) -> schemas
         owed_to_you=sum((entry.amount for entry in found if entry.amount > 0), Decimal()),
         you_owe=sum((-entry.amount for entry in found if entry.amount < 0), Decimal()),
         people=[_person_out(entry) for entry in found],
+        groups=await _groups(session, principal),
     )
 
 
@@ -386,6 +391,7 @@ async def list_refundable_splits(
         .where(
             Split.user_id == principal.user_id,
             Split.refund_of.is_(None),
+            Split.paid_by.is_(None),
             Split.currency == transaction.currency,
             Split.on <= transaction.occurred_on,
             Split.total >= transaction.amount,
@@ -425,7 +431,7 @@ async def refund_split(
     )
     if split is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such split.")
-    if transaction.amount <= 0 or split.refund_of is not None:
+    if transaction.amount <= 0 or split.refund_of is not None or split.paid_by is not None:
         _refuse("Only money in can be a refund, and only of a payment.")
     await _check_can_settle(session, principal, transaction)
     if await settled_by(session, principal.user_id, [transaction.id]):
@@ -458,7 +464,185 @@ async def refund_split(
     return out
 
 
+@router.post(
+    "/splits/paid-by-others",
+    operation_id="addPaidByOther",
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_paid_by_other(
+    body: schemas.PaidByOtherIn, session: DbSession, principal: CurrentPrincipal
+) -> schemas.SplitPersonOut:
+    """Somebody else paid: the user's part is spending on that day, and they owe it."""
+    if (await _own_person(session, principal, body.person_id)).archived_at is not None:
+        _refuse("They're archived.")
+    return await _save_paid_by_other(session, principal, Split(user_id=principal.user_id), body)
+
+
+@router.put("/splits/paid-by-others/{split_id}", operation_id="updatePaidByOther")
+async def update_paid_by_other(
+    split_id: uuid.UUID,
+    body: schemas.PaidByOtherIn,
+    session: DbSession,
+    principal: CurrentPrincipal,
+) -> schemas.SplitPersonOut:
+    split = await session.get(Split, split_id)
+    if split is None or split.user_id != principal.user_id or split.paid_by is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such split.")
+    await _own_person(session, principal, body.person_id)
+    return await _save_paid_by_other(session, principal, split, body)
+
+
+@router.get("/splits/other-spending", operation_id="listOtherSpending")
+async def list_other_spending(
+    session: DbSession,
+    principal: CurrentPrincipal,
+    date_from: date,
+    date_to: date,
+    category_id: Annotated[uuid.UUID | None, Query(description="A group takes in its own")] = None,
+) -> list[schemas.OtherSpendingOut]:
+    """Spending with no bank transaction, both days included, newest first."""
+    end = date_to + timedelta(days=1)
+    found = await other_spending(session, principal.user_id, date_from, end)
+    if category_id is not None:
+        inside = set(
+            await session.scalars(
+                select(Category.id).where(
+                    Category.user_id == principal.user_id,
+                    or_(Category.id == category_id, Category.parent_id == category_id),
+                )
+            )
+        )
+        found = [entry for entry in found if entry.category_id in inside]
+    return [schemas.OtherSpendingOut.model_validate(entry, from_attributes=True) for entry in found]
+
+
+@router.post("/splits/groups", operation_id="addSplitGroup", status_code=status.HTTP_201_CREATED)
+async def add_split_group(
+    body: schemas.SplitGroupIn, session: DbSession, principal: CurrentPrincipal
+) -> schemas.SplitGroupOut:
+    return await _save_group(session, principal, SplitGroup(user_id=principal.user_id), body)
+
+
+@router.put("/splits/groups/{group_id}", operation_id="updateSplitGroup")
+async def update_split_group(
+    group_id: uuid.UUID,
+    body: schemas.SplitGroupIn,
+    session: DbSession,
+    principal: CurrentPrincipal,
+) -> schemas.SplitGroupOut:
+    group = await _own_group(session, principal, group_id)
+    return await _save_group(session, principal, group, body)
+
+
+@router.delete(
+    "/splits/groups/{group_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    operation_id="deleteSplitGroup",
+)
+async def delete_split_group(
+    group_id: uuid.UUID, session: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """Its people and what was split with them stay."""
+    await session.delete(await _own_group(session, principal, group_id))
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 # Helpers
+
+
+async def _save_paid_by_other(
+    session: AsyncSession, principal: Principal, split: Split, body: schemas.PaidByOtherIn
+) -> schemas.SplitPersonOut:
+    title = body.title.strip()
+    if not title:
+        _refuse("Say what it was for.")
+    # A category archived since stays on what already had it.
+    if body.category_id != split.category_id:
+        split.category_id = await _expense_category(session, principal, body.category_id)
+    split.title, split.on, split.paid_by = title, body.on, body.person_id
+    split.total, split.currency, split.method = body.amount, "EUR", SplitMethod.AMOUNTS
+    session.add(split)
+    await session.flush()
+    await session.execute(delete(SplitShare).where(SplitShare.split_id == split.id))
+    session.add(SplitShare(split_id=split.id, person_id=body.person_id, amount=body.amount))
+    await session.commit()
+    return _person_out(await _balance(session, principal, body.person_id))
+
+
+async def _own_group(
+    session: AsyncSession, principal: Principal, group_id: uuid.UUID
+) -> SplitGroup:
+    group = await session.get(SplitGroup, group_id)
+    if group is None or group.user_id != principal.user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such group.")
+    return group
+
+
+async def _groups(
+    session: AsyncSession, principal: Principal, group_id: uuid.UUID | None = None
+) -> list[schemas.SplitGroupOut]:
+    query = (
+        select(SplitGroup, SplitGroupMember, Person.name)
+        .join(SplitGroupMember, SplitGroupMember.group_id == SplitGroup.id)
+        .join(Person, Person.id == SplitGroupMember.person_id)
+        .where(SplitGroup.user_id == principal.user_id, Person.archived_at.is_(None))
+        .order_by(SplitGroup.name, SplitGroup.id, Person.name, Person.id)
+    )
+    if group_id is not None:
+        query = query.where(SplitGroup.id == group_id)
+    rows = (await session.execute(query)).tuples().all()
+    return [
+        schemas.SplitGroupOut(
+            id=group.id,
+            name=group.name,
+            own_parts=group.own_parts,
+            members=[
+                schemas.SplitGroupMemberOut(
+                    person_id=member.person_id, name=name, parts=member.parts
+                )
+                for _, member, name in members
+            ],
+        )
+        for group, members in groupby(rows, key=lambda row: row[0])
+    ]
+
+
+async def _save_group(
+    session: AsyncSession, principal: Principal, group: SplitGroup, body: schemas.SplitGroupIn
+) -> schemas.SplitGroupOut:
+    name = body.name.strip()
+    if not name:
+        _refuse("A group needs a name.")
+    ids = [member.person_id for member in body.members]
+    if len(set(ids)) != len(ids):
+        _refuse("Each person is in a group once.")
+    for person_id in ids:
+        if (await _own_person(session, principal, person_id)).archived_at is not None:
+            _refuse("An archived person can't be in a group.")
+    taken = await session.scalar(
+        select(SplitGroup.id).where(
+            SplitGroup.user_id == principal.user_id,
+            func.lower(SplitGroup.name) == name.lower(),
+            SplitGroup.id.is_distinct_from(group.id),
+        )
+    )
+    if taken and await _groups(session, principal, taken):
+        raise HTTPException(status.HTTP_409_CONFLICT, f"There's already a group {name}.")
+    if taken:  # everybody in it is archived or gone, so it no longer shows
+        await session.execute(delete(SplitGroup).where(SplitGroup.id == taken))
+    group.name, group.own_parts = name, body.own_parts
+    session.add(group)
+    await session.flush()
+    await session.execute(delete(SplitGroupMember).where(SplitGroupMember.group_id == group.id))
+    session.add_all(
+        SplitGroupMember(group_id=group.id, person_id=member.person_id, parts=member.parts)
+        for member in body.members
+    )
+    await session.commit()
+    (saved,) = await _groups(session, principal, group.id)
+    return saved
+
 
 FIND_LIMIT = 30
 
@@ -612,7 +796,7 @@ async def _expense_category(
         or category.archived_at is not None
         or category.kind is not CategoryKind.EXPENSE
     ):
-        _refuse("A write-off needs one of your expense categories.")
+        _refuse("Pick one of your expense categories.")
     return category.id
 
 

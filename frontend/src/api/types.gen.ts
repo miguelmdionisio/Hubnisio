@@ -2601,6 +2601,43 @@ export type NightPointOut = {
 export type Nights = 30 | 90 | 365;
 
 /**
+ * OtherSpendingOut
+ *
+ * Spending with no bank transaction: the user's part of what somebody else paid, or a debt
+ * written off.
+ */
+export type OtherSpendingOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * On
+     */
+    on: string;
+    /**
+     * Title
+     */
+    title: string | null;
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Person
+     */
+    person: string;
+    /**
+     * Category Id
+     */
+    category_id: string | null;
+    /**
+     * Amount
+     */
+    amount: string;
+};
+
+/**
  * OverallBudgetOut
  *
  * The cap on all spending, uncategorized included: cash flow's figure for the month.
@@ -2643,6 +2680,34 @@ export type OverallBudgetOut = {
  * What overspending a budget does to the next month (ADR-0007, "Budgets").
  */
 export type Overspend = 'forgive' | 'carry';
+
+/**
+ * PaidByOtherIn
+ *
+ * What somebody else paid for the user.
+ */
+export type PaidByOtherIn = {
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * On
+     */
+    on: string;
+    /**
+     * Amount
+     */
+    amount: number | string;
+    /**
+     * Category Id
+     */
+    category_id: string;
+};
 
 /**
  * PasskeyOut
@@ -3883,6 +3948,10 @@ export type SplitEntryOut = {
      */
     refund: boolean;
     /**
+     * Paid By Them
+     */
+    paid_by_them: boolean;
+    /**
      * Total
      */
     total: string | null;
@@ -3899,6 +3968,80 @@ export type SplitEntryOut = {
      * Category Id
      */
     category_id: string | null;
+};
+
+/**
+ * SplitGroupIn
+ */
+export type SplitGroupIn = {
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Own Parts
+     */
+    own_parts?: number;
+    /**
+     * Members
+     */
+    members: Array<SplitGroupMemberIn>;
+};
+
+/**
+ * SplitGroupMemberIn
+ */
+export type SplitGroupMemberIn = {
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Parts
+     */
+    parts?: number;
+};
+
+/**
+ * SplitGroupMemberOut
+ */
+export type SplitGroupMemberOut = {
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Parts
+     */
+    parts: number;
+};
+
+/**
+ * SplitGroupOut
+ *
+ * People the user often splits with, and each one's parts.
+ */
+export type SplitGroupOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Own Parts
+     */
+    own_parts: number;
+    /**
+     * Members
+     */
+    members: Array<SplitGroupMemberOut>;
 };
 
 /**
@@ -4048,6 +4191,10 @@ export type SplitsOverview = {
      * People
      */
     people: Array<SplitPersonOut>;
+    /**
+     * Groups
+     */
+    groups: Array<SplitGroupOut>;
 };
 
 /**
@@ -6957,6 +7104,188 @@ export type RefundSplitResponses = {
 };
 
 export type RefundSplitResponse = RefundSplitResponses[keyof RefundSplitResponses];
+
+export type AddPaidByOtherData = {
+    body: PaidByOtherIn;
+    path?: never;
+    query?: never;
+    url: '/api/finance/splits/paid-by-others';
+};
+
+export type AddPaidByOtherErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AddPaidByOtherError = AddPaidByOtherErrors[keyof AddPaidByOtherErrors];
+
+export type AddPaidByOtherResponses = {
+    /**
+     * Successful Response
+     */
+    201: SplitPersonOut;
+};
+
+export type AddPaidByOtherResponse = AddPaidByOtherResponses[keyof AddPaidByOtherResponses];
+
+export type UpdatePaidByOtherData = {
+    body: PaidByOtherIn;
+    path: {
+        /**
+         * Split Id
+         */
+        split_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/paid-by-others/{split_id}';
+};
+
+export type UpdatePaidByOtherErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdatePaidByOtherError = UpdatePaidByOtherErrors[keyof UpdatePaidByOtherErrors];
+
+export type UpdatePaidByOtherResponses = {
+    /**
+     * Successful Response
+     */
+    200: SplitPersonOut;
+};
+
+export type UpdatePaidByOtherResponse = UpdatePaidByOtherResponses[keyof UpdatePaidByOtherResponses];
+
+export type ListOtherSpendingData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Date From
+         */
+        date_from: string;
+        /**
+         * Date To
+         */
+        date_to: string;
+        /**
+         * Category Id
+         *
+         * A group takes in its own
+         */
+        category_id?: string | null;
+    };
+    url: '/api/finance/splits/other-spending';
+};
+
+export type ListOtherSpendingErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListOtherSpendingError = ListOtherSpendingErrors[keyof ListOtherSpendingErrors];
+
+export type ListOtherSpendingResponses = {
+    /**
+     * Response Listotherspending
+     *
+     * Successful Response
+     */
+    200: Array<OtherSpendingOut>;
+};
+
+export type ListOtherSpendingResponse = ListOtherSpendingResponses[keyof ListOtherSpendingResponses];
+
+export type AddSplitGroupData = {
+    body: SplitGroupIn;
+    path?: never;
+    query?: never;
+    url: '/api/finance/splits/groups';
+};
+
+export type AddSplitGroupErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AddSplitGroupError = AddSplitGroupErrors[keyof AddSplitGroupErrors];
+
+export type AddSplitGroupResponses = {
+    /**
+     * Successful Response
+     */
+    201: SplitGroupOut;
+};
+
+export type AddSplitGroupResponse = AddSplitGroupResponses[keyof AddSplitGroupResponses];
+
+export type DeleteSplitGroupData = {
+    body?: never;
+    path: {
+        /**
+         * Group Id
+         */
+        group_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/groups/{group_id}';
+};
+
+export type DeleteSplitGroupErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteSplitGroupError = DeleteSplitGroupErrors[keyof DeleteSplitGroupErrors];
+
+export type DeleteSplitGroupResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteSplitGroupResponse = DeleteSplitGroupResponses[keyof DeleteSplitGroupResponses];
+
+export type UpdateSplitGroupData = {
+    body: SplitGroupIn;
+    path: {
+        /**
+         * Group Id
+         */
+        group_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/groups/{group_id}';
+};
+
+export type UpdateSplitGroupErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateSplitGroupError = UpdateSplitGroupErrors[keyof UpdateSplitGroupErrors];
+
+export type UpdateSplitGroupResponses = {
+    /**
+     * Successful Response
+     */
+    200: SplitGroupOut;
+};
+
+export type UpdateSplitGroupResponse = UpdateSplitGroupResponses[keyof UpdateSplitGroupResponses];
 
 export type ListCategoriesData = {
     body?: never;

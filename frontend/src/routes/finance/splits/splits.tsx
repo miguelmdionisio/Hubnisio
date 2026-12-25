@@ -1,15 +1,19 @@
 import { Link } from '@tanstack/react-router';
+import { useState } from 'react';
 import type { SplitPersonOut } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
 import { Chip, nameStyle } from '@/components/category-chip';
 import { Headline } from '@/components/headline';
+import { Pill } from '@/components/pills';
 import { Button } from '@/components/ui/button';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { QueryView } from '@/routes/overview/panel';
 import { SectionTitle } from '../spending/parts';
 import { ListPanel, rowClass } from '../transaction-rows';
+import { Groups } from './groups';
 import { Suggestion } from './money-back';
+import { PaidByOtherSheet } from './paid-by-other';
 import { NewPerson } from './split-editor';
 import { useSplits } from './use-splits';
 
@@ -26,6 +30,7 @@ export function balanceLabel(balance: string | number, name?: string): string {
 /** Who owes what: the net, then each person, the largest balance first. */
 export function SplitsPage() {
   const splits = useSplits();
+  const [entering, setEntering] = useState(false);
   return (
     <>
       <PageHeader title="Splits" />
@@ -55,11 +60,12 @@ export function SplitsPage() {
                 </div>
               )}
               {people.length > 0 && <People title="People" people={people} />}
-              {data.people.length > 0 && (
-                <div className="mt-3">
-                  <NewPerson />
-                </div>
-              )}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {data.people.length > 0 && <NewPerson />}
+                <Pill onClick={() => setEntering(true)}>Somebody else paid</Pill>
+              </div>
+              {data.people.length > 0 && <Groups groups={data.groups} />}
+              {entering && <PaidByOtherSheet onClose={() => setEntering(false)} />}
               {archived.length > 0 && <People title="Archived" people={archived} />}
             </div>
           );

@@ -32,6 +32,7 @@ from hubnisio.finance.models import (
     Rule,
     Settlement,
     Split,
+    SplitGroup,
     Transfer,
 )
 from hubnisio.health.models import Activity
@@ -76,6 +77,8 @@ class Theirs:
     person: uuid.UUID
     split: uuid.UUID
     settlement: uuid.UUID
+    paid_by_other: uuid.UUID
+    split_group: uuid.UUID
 
 
 def routes() -> set[tuple[str, str]]:
@@ -103,6 +106,11 @@ BUDGET = {"amount": "10", "from_month": "2026-10-01"}
 def rule_setting(category: uuid.UUID) -> dict[str, Any]:
     action = {"type": "set_category", "category_id": str(category)}
     return RULE | {"name": "Taken", "actions": [action]}
+
+
+def paid_by(person: uuid.UUID, category: uuid.UUID) -> dict[str, str]:
+    entry = {"title": "Taken", "on": "2026-10-01", "amount": "1"}
+    return entry | {"person_id": str(person), "category_id": str(category)}
 
 
 MINE: dict[uuid.UUID, uuid.UUID] = {}  # my payment, by its account
@@ -226,6 +234,28 @@ REFUSED: dict[tuple[str, str], list[Write]] = {
         lambda t, me: (f"transactions/{t.transaction}/refund", {"split_id": str(t.split)}),
         lambda t, me: (f"transactions/{MINE[me.private]}/refund", {"split_id": str(t.split)}),
     ],
+    ("POST", "/api/finance/splits/paid-by-others"): [
+        lambda t, me: ("splits/paid-by-others", paid_by(t.person, me.categories["Groceries"])),
+        lambda t, me: ("splits/paid-by-others", paid_by(t.person, t.category)),
+    ],
+    ("PUT", "/api/finance/splits/paid-by-others/{split_id}"): [
+        lambda t, me: (
+            f"splits/paid-by-others/{t.paid_by_other}",
+            paid_by(t.person, me.categories["Groceries"]),
+        )
+    ],
+    ("POST", "/api/finance/splits/groups"): [
+        lambda t, me: ("splits/groups", {"name": "X", "members": [{"person_id": str(t.person)}]})
+    ],
+    ("PUT", "/api/finance/splits/groups/{group_id}"): [
+        lambda t, me: (
+            f"splits/groups/{t.split_group}",
+            {"name": "X", "members": [{"person_id": str(t.person)}]},
+        )
+    ],
+    ("DELETE", "/api/finance/splits/groups/{group_id}"): [
+        lambda t, me: (f"splits/groups/{t.split_group}", None)
+    ],
     ("POST", "/api/finance/splits/dismissals"): [
         lambda t, me: (
             "splits/dismissals",
@@ -336,6 +366,10 @@ async def fill(home: Home) -> Theirs:
             ),
             person=await one(select(Person.id).where(Person.user_id == owner)),
             split=await one(select(Split.id).where(Split.user_id == owner)),
+            paid_by_other=await one(
+                select(Split.id).where(Split.user_id == owner, Split.paid_by.is_not(None))
+            ),
+            split_group=await one(select(SplitGroup.id).where(SplitGroup.user_id == owner)),
             settlement=await one(select(Settlement.id).where(Settlement.user_id == owner)),
         )
 
@@ -350,6 +384,8 @@ async def reads(home: Home) -> dict[str, tuple[int, str]]:
             params: dict[str, Any] = {}
             if path.endswith("spending/month"):
                 params = {"month": "2026-10-01"}
+            elif path.endswith("other-spending"):
+                params = {"date_from": "2026-01-01", "date_to": "2026-12-31"}
             elif path.endswith("sleep/night"):
                 params = {"date": date.today().isoformat()}
             response = await client.get(path, params=params)

@@ -1,9 +1,10 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import type { SplitPersonOut, TransactionOut } from '@/api/types.gen';
-import { account, categories, transaction } from '@/test/fixtures';
+import type { SplitEntryOut, SplitPersonOut, TransactionOut } from '@/api/types.gen';
+import { account, categories, spendingMonth, transaction } from '@/test/fixtures';
 import { mockApi, renderAt } from '@/test/render';
 import { type Draft, divide, toCents } from './divide';
+import { summaryOf } from './summary';
 
 afterEach(() => {
   cleanup();
@@ -26,6 +27,7 @@ const overview = (...people: SplitPersonOut[]) => ({
   owed_to_you: '33.33',
   you_owe: '5.00',
   people,
+  groups: [],
 });
 const isDisabled = (button: HTMLElement) => (button as HTMLButtonElement).disabled;
 const draft = (parts = 1, amount = ''): Draft => ({ personId: 'x', parts, amount });
@@ -141,7 +143,13 @@ test('Splits lists who owes what', async () => {
 
 test('without splits there is one thing to do', async () => {
   mockApi({
-    'GET /api/finance/splits': () => ({ net: '0', owed_to_you: '0', you_owe: '0', people: [] }),
+    'GET /api/finance/splits': () => ({
+      net: '0',
+      owed_to_you: '0',
+      you_owe: '0',
+      people: [],
+      groups: [],
+    }),
   });
   renderAt('/finance/splits');
   const link = await screen.findByRole('link', { name: 'Split a payment' });
@@ -163,6 +171,7 @@ const history = {
       settlement_id: null,
       method: null,
       refund: false,
+      paid_by_them: false,
       category_id: null,
     },
     {
@@ -176,6 +185,7 @@ const history = {
       settlement_id: 'c1',
       method: 'cash',
       refund: false,
+      paid_by_them: false,
       category_id: null,
     },
   ],
@@ -360,4 +370,140 @@ test("a person's payment is found and linked", async () => {
   // Linked, the sheet closes and the page asks again; nothing is left running after the test.
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+});
+
+const house = {
+  id: 'g1',
+  name: 'House',
+  own_parts: 2,
+  members: [{ person_id: 'ana', name: 'Ana', parts: 1 }],
+};
+
+test('a group fills in the split', async () => {
+  const calls = mockApi({
+    ...transactionsApi(dinner),
+    'GET /api/finance/splits': () => ({ ...overview(ana, rui), groups: [house] }),
+    'PUT /api/finance/transactions/t1/split': () => dinner,
+  });
+  renderAt('/finance/transactions');
+  fireEvent.click(await screen.findByRole('button', { name: /TASCA/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Split' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'House' }));
+  expect(screen.getByText('€66.67')).toBeTruthy();
+  expect(screen.getByText('€33.33')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Save split' }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+  expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
+    method: 'parts',
+    own_parts: 2,
+    shares: [{ person_id: 'ana', parts: 1, amount: null }],
+  });
+});
+
+test('a group is saved with its parts', async () => {
+  const calls = mockApi({
+    'GET /api/finance/splits': () => ({ ...overview(ana, rui), groups: [house] }),
+    'POST /api/finance/splits/groups': () => house,
+  });
+  renderAt('/finance/splits');
+  expect(await screen.findByText('You 2, Ana 1')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'New group' }));
+  const sheet = within(await screen.findByRole('dialog'));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Rui' }));
+  fireEvent.click(sheet.getByRole('button', { name: 'One part more for Rui' }));
+  fireEvent.change(sheet.getByLabelText('Group name'), { target: { value: 'Trip' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
+  expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+    name: 'Trip',
+    own_parts: 1,
+    members: [{ person_id: 'rui', parts: 2 }],
+  });
+});
+
+test('what somebody else paid is entered with a category', async () => {
+  const calls = mockApi({
+    'GET /api/finance/splits': () => overview(ana, rui),
+    'GET /api/finance/categories': () => categories,
+    'POST /api/finance/splits/paid-by-others': () => rui,
+  });
+  renderAt('/finance/splits');
+  fireEvent.click(await screen.findByRole('button', { name: 'Somebody else paid' }));
+  const sheet = within(await screen.findByRole('dialog'));
+  fireEvent.click(await sheet.findByRole('button', { name: 'Rui' }));
+  fireEvent.change(sheet.getByLabelText('What for'), { target: { value: 'Taxi' } });
+  fireEvent.change(sheet.getByLabelText('Your part in euros'), { target: { value: '8,50' } });
+  fireEvent.change(sheet.getByLabelText('Day'), { target: { value: '2026-10-08' } });
+  const save = sheet.getByRole('button', { name: 'Save' });
+  expect(isDisabled(save)).toBe(true);
+  fireEvent.click(sheet.getByText('Pick a category'));
+  fireEvent.click(await screen.findByRole('option', { name: 'Groceries' }));
+  await waitFor(() => expect(isDisabled(save)).toBe(false));
+  fireEvent.click(save);
+  await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
+  expect(calls.find((call) => call.method === 'POST')?.body).toMatchObject({
+    person_id: 'rui',
+    title: 'Taxi',
+    on: '2026-10-08',
+    amount: '8.50',
+  });
+});
+
+test('the summary has what a debt is made of since the two were even', () => {
+  const entry = (on: string, amount: string, title: string | null = null): SplitEntryOut => ({
+    on,
+    amount,
+    title,
+    split_id: null,
+    transaction_id: null,
+    refund: false,
+    paid_by_them: false,
+    total: null,
+    currency: null,
+    settlement_id: null,
+    method: null,
+    category_id: null,
+  });
+  const entries = [
+    entry('2026-10-14', '33.33', 'TASCA'),
+    entry('2026-10-10', '-10.00'),
+    entry('2026-10-09', '30.00', 'Concert'),
+    entry('2026-10-02', '-5.00'),
+    entry('2026-10-01', '5.00', 'Old'),
+  ];
+  expect(summaryOf({ ...ana, balance: '53.33' }, entries)).toBe(
+    'Ana, you owe me €53.33:\n9 Oct 2026  Concert  €30.00\n10 Oct 2026  Paid back  −€10.00\n14 Oct 2026  TASCA  €33.33',
+  );
+  expect(summaryOf({ ...ana, balance: '-8.50' }, [entry('2026-10-08', '-8.50', 'Taxi')])).toBe(
+    'Ana, I owe you €8.50:\n8 Oct 2026  Taxi  €8.50',
+  );
+});
+
+test("a category's page lists what others paid", async () => {
+  const calls = mockApi({
+    'GET /api/finance/categories': () => categories,
+    'GET /api/finance/transactions': () => ({ items: [], next_cursor: null }),
+    'GET /api/finance/insights/spending/month': () => spendingMonth(),
+    'GET /api/finance/splits/other-spending': () => [
+      {
+        id: 'o1',
+        on: '2026-10-08',
+        title: 'Taxi',
+        person_id: 'ana',
+        person: 'Ana',
+        category_id: 'c1',
+        amount: '8.50',
+      },
+    ],
+  });
+  renderAt('/finance/spending/category/c1?month=2026-10');
+  const others = within(await screen.findByRole('region', { name: 'Through others' }));
+  expect(others.getByText('−€8.50')).toBeTruthy();
+  expect(others.getByText(/Ana paid/)).toBeTruthy();
+  const asked = calls.find((call) => call.path.endsWith('other-spending'))?.search;
+  expect([asked?.get('date_from'), asked?.get('date_to'), asked?.get('category_id')]).toEqual([
+    '2026-10-01',
+    '2026-10-31',
+    'c1',
+  ]);
 });

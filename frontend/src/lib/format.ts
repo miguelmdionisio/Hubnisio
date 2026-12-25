@@ -132,3 +132,10 @@ export function formatDistance(metres: number): string {
   const km = new Intl.NumberFormat(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   return `${km.format(metres / 1000)} km`;
 }
+
+/** Today as "YYYY-MM-DD", where the user is. */
+export function today(): string {
+  const now = new Date();
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}

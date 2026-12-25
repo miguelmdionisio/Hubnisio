@@ -1,6 +1,6 @@
 import { Minus, Plus } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
-import type { SplitMethod, TransactionOut } from '@/api/types.gen';
+import type { SplitGroupOut, SplitMethod, TransactionOut } from '@/api/types.gen';
 import { Chip, nameStyle } from '@/components/category-chip';
 import { Pill } from '@/components/pills';
 import { Segmented } from '@/components/segmented';
@@ -10,6 +10,7 @@ import { SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { type Draft, divide, toCents } from './divide';
+import { isEven } from './groups';
 import { useSplitEdits, useSplits } from './use-splits';
 
 const METHODS: { value: SplitMethod; label: string }[] = [
@@ -57,6 +58,13 @@ export function SplitEditor({
   const names = new Map(people.map((person) => [person.id, person.name]));
   const join = (personId: string) =>
     setOthers((now) => [...now, { personId, amount: '', parts: 1 }]);
+  const pickGroup = (group: SplitGroupOut) => {
+    setMethod(isEven(group) ? 'equal' : 'parts');
+    setOwnParts(group.own_parts);
+    setOthers(
+      group.members.map(({ person_id, parts }) => ({ personId: person_id, parts, amount: '' })),
+    );
+  };
   const change = (personId: string, to: Partial<Draft>) =>
     setOthers((now) =>
       now.map((other) => (other.personId === personId ? { ...other, ...to } : other)),
@@ -87,6 +95,19 @@ export function SplitEditor({
           {money(total)}
         </SheetDescription>
       </div>
+
+      {!!splits.data?.groups.length && (
+        <section aria-label="Groups" className="space-y-2">
+          <h3 className="text-[13px] font-[650] text-muted-foreground">Groups</h3>
+          <div className="flex flex-wrap gap-2">
+            {splits.data.groups.map((group) => (
+              <Pill key={group.id} onClick={() => pickGroup(group)}>
+                {group.name}
+              </Pill>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section aria-label="With" className="space-y-2">
         <h3 className="text-[13px] font-[650] text-muted-foreground">With</h3>
@@ -174,7 +195,7 @@ export function SplitEditor({
   );
 }
 
-function ShareRow({ name, children }: { name: string; children: ReactNode }) {
+export function ShareRow({ name, children }: { name: string; children: ReactNode }) {
   return (
     <li className="flex min-h-12 items-center gap-3">
       <Chip style={nameStyle(name)} letter={name} size="sm" />
@@ -192,7 +213,7 @@ function Amount({ bad, children }: { bad?: boolean; children: ReactNode }) {
   );
 }
 
-function Stepper({
+export function Stepper({
   name,
   value,
   min,
@@ -206,6 +227,7 @@ function Stepper({
   return (
     <span className="flex items-center gap-1 tabular-nums">
       <Button
+        type="button"
         size="icon"
         variant="ghost"
         aria-label={`One part less for ${name}`}
@@ -216,6 +238,7 @@ function Stepper({
       </Button>
       <span className="w-5 text-center font-semibold">{value}</span>
       <Button
+        type="button"
         size="icon"
         variant="ghost"
         aria-label={`One part more for ${name}`}

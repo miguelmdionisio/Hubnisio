@@ -143,6 +143,7 @@ One at a time, each committed and pushed once its checks pass. Every new route j
 
 - The entry sheet, these entries in Spending and category pages, saved groups with their parts, copy summary (migration 0034).
 - **Done when:** a category page's rows add up to its total with such entries in it, and paying them back doesn't count twice.
+- **As built:** these entries are always in euros and need a category. They belong to no account, so they show under all accounts and not when one is picked. A summary covers what happened since the two were last even. Archived people drop out of their groups.
 
 ### S5: Automatic splits and alerts
 

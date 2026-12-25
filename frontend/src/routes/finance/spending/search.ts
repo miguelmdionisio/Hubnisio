@@ -74,7 +74,7 @@ export function useSpendingMonth(
   );
 }
 
-function monthEnd(month: string): string {
+export function monthEnd(month: string): string {
   const [year = 1970, number = 1] = month.split('-').map(Number);
   return `${month}-${String(new Date(year, number, 0).getDate()).padStart(2, '0')}`;
 }
@@ -119,6 +119,7 @@ export function useSpendingTransactions(
     (account !== undefined || !pots.has(t.account_id));
   return {
     ...query,
+    allAccounts: account === undefined,
     items: query.data?.items.filter(counts),
     more: Boolean(query.data?.next_cursor),
   };
