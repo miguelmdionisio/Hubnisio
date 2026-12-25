@@ -1,8 +1,13 @@
-import { configure } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
+import { afterEach } from 'vitest';
 
 // Tests render the whole app, so the first lookup in a file includes loading every page.
 // Testing Library's 1 s default is too tight for that on a busy machine or CI runner.
 configure({ asyncUtilTimeout: 5000 });
+
+// Testing Library only does this by itself with Vitest's globals on. An app left on the page slows
+// the next tests, and one still rendering after the last test fails the run.
+afterEach(cleanup);
 
 // jsdom has no matchMedia; toasts use it to follow the system's light/dark setting.
 if (!window.matchMedia) {
