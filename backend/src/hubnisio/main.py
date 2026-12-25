@@ -23,6 +23,7 @@ from hubnisio.finance.investments_api import router as investments_router
 from hubnisio.finance.keys_api import router as keys_router
 from hubnisio.finance.organize_api import router as organize_router
 from hubnisio.finance.recurring_api import router as recurring_router
+from hubnisio.finance.splits_api import router as splits_router
 from hubnisio.finance.transactions_api import router as transactions_router
 from hubnisio.health.activities_api import router as activities_router
 from hubnisio.health.api import router as health_router
@@ -97,6 +98,7 @@ ROUTERS = (
     finance_router,
     keys_router,
     transactions_router,
+    splits_router,
     organize_router,
     insights_router,
     investments_router,

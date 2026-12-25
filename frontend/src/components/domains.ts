@@ -15,6 +15,7 @@ import {
   Target,
   TrendingUp,
   User,
+  Users,
   Watch,
   Workflow,
   Zap,
@@ -25,6 +26,7 @@ export type Path =
   | '/finance/spending'
   | '/finance/transactions'
   | '/finance/budgets'
+  | '/finance/splits'
   | '/finance/recurring'
   | '/finance/investments'
   | '/finance/categories'
@@ -72,6 +74,7 @@ export const FINANCE: Domain = {
         { label: 'Spending', to: '/finance/spending', icon: ChartPie },
         { label: 'Transactions', to: '/finance/transactions', icon: List },
         { label: 'Budgets', to: '/finance/budgets', icon: Target },
+        { label: 'Splits', to: '/finance/splits', icon: Users },
         { label: 'Recurring', to: '/finance/recurring', icon: Repeat },
         { label: 'Investments', to: '/finance/investments', icon: ChartLine },
       ],

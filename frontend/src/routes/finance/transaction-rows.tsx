@@ -100,6 +100,11 @@ function TransactionRow({
           >
             {signedMoney(transaction)}
           </span>
+          {transaction.split && (
+            <span className="block text-[13px] text-muted-foreground">
+              yours {formatMoney(Math.abs(Number(transaction.own_amount)), transaction.currency)}
+            </span>
+          )}
           {isRepayment(transaction) && (
             <span className="block text-[13px] text-muted-foreground">
               {repaymentLabel(transaction)}

@@ -27,8 +27,11 @@ from hubnisio.finance.models import (
     Connection,
     Counterparty,
     JointRequest,
+    Person,
     RecurringSeries,
     Rule,
+    Settlement,
+    Split,
     Transfer,
 )
 from hubnisio.health.models import Activity
@@ -70,6 +73,9 @@ class Theirs:
     connection: uuid.UUID
     request: uuid.UUID
     activity: int
+    person: uuid.UUID
+    split: uuid.UUID
+    settlement: uuid.UUID
 
 
 def routes() -> set[tuple[str, str]]:
@@ -98,6 +104,8 @@ def rule_setting(category: uuid.UUID) -> dict[str, Any]:
     action = {"type": "set_category", "category_id": str(category)}
     return RULE | {"name": "Taken", "actions": [action]}
 
+
+MINE: dict[uuid.UUID, uuid.UUID] = {}  # my payment, by its account
 
 REFUSED: dict[tuple[str, str], list[Write]] = {
     ("PATCH", "/api/finance/accounts/{account_id}"): [
@@ -177,6 +185,33 @@ REFUSED: dict[tuple[str, str], list[Write]] = {
     ("PUT", "/api/finance/budgets/{category_id}"): [
         lambda t, me: (f"budgets/{t.category}", BUDGET)
     ],
+    ("PATCH", "/api/finance/splits/people/{person_id}"): [
+        lambda t, me: (f"splits/people/{t.person}", {"name": "Taken"})
+    ],
+    ("DELETE", "/api/finance/splits/people/{person_id}"): [
+        lambda t, me: (f"splits/people/{t.person}", None)
+    ],
+    ("POST", "/api/finance/splits/people/{person_id}/settlements"): [
+        lambda t, me: (
+            f"splits/people/{t.person}/settlements",
+            {"method": "cash", "amount": "1", "on": "2026-10-01"},
+        )
+    ],
+    ("DELETE", "/api/finance/splits/settlements/{settlement_id}"): [
+        lambda t, me: (f"splits/settlements/{t.settlement}", None)
+    ],
+    ("DELETE", "/api/finance/splits/{split_id}"): [lambda t, me: (f"splits/{t.split}", None)],
+    ("PUT", "/api/finance/transactions/{transaction_id}/split"): [
+        lambda t, me: (
+            f"transactions/{t.transaction}/split",
+            {"method": "equal", "shares": [{"person_id": str(t.person)}]},
+        ),
+        # My own payment, with their person.
+        lambda t, me: (
+            f"transactions/{MINE[me.private]}/split",
+            {"method": "equal", "shares": [{"person_id": str(t.person)}]},
+        ),
+    ],
     ("PATCH", "/api/finance/recurring/{series_id}"): [
         lambda t, me: (f"recurring/{t.series}", {"name": "Taken"})
     ],
@@ -188,6 +223,8 @@ HARMLESS: dict[tuple[str, str], Write] = {
         {"transaction_ids": [str(t.transaction)]},
     ),
     ("POST", "/api/finance/sync"): lambda t, me: ("sync", None),
+    # Names are each user's own: theirs doesn't clash with mine.
+    ("POST", "/api/finance/splits/people"): lambda t, me: ("splits/people", {"name": "Rita"}),
     ("POST", "/api/finance/rules/preview"): lambda t, me: ("rules/preview", RULE),
     ("POST", "/api/finance/rules/run"): lambda t, me: ("rules/run", None),
     ("PUT", "/api/finance/budgets/overall"): lambda t, me: ("budgets/overall", BUDGET),
@@ -214,6 +251,7 @@ READS: dict[str, Callable[[Theirs], list[dict[str, Any]]]] = {
     "/api/finance/accounts/{account_id}/contributions": lambda t: [
         {"account_id": str(t.account), "month": "2026-10-01"}
     ],
+    "/api/finance/splits/people/{person_id}": lambda t: [{"person_id": str(t.person)}],
     "/api/health/activities/{activity_id}": lambda t: [{"activity_id": str(t.activity)}],
     "/api/health/activities/{activity_id}/file": lambda t: [{"activity_id": str(t.activity)}],
 }
@@ -268,6 +306,9 @@ async def fill(home: Home) -> Theirs:
                 .where(Activity.user_id == owner)
                 .order_by(Activity.activity_id)
             ),
+            person=await one(select(Person.id).where(Person.user_id == owner)),
+            split=await one(select(Split.id).where(Split.user_id == owner)),
+            settlement=await one(select(Settlement.id).where(Settlement.user_id == owner)),
         )
 
 
@@ -326,6 +367,9 @@ async def belongings(database_url: str, home: Home) -> set[str]:
                     "transfers",
                     "budgets",
                     "recurring_series",
+                    "people",
+                    "splits",
+                    "settlements",
                 )
             ),
         )
@@ -343,7 +387,7 @@ async def test_two_people_never_meet(
     for provider in (finance_api.get_enable_banking, finance_api.bank_opener, finance_api.get_box):
         monkeypatch.setitem(app.dependency_overrides, provider, object)
     me = await make_home()  # their own accounts and one payment, before the other arrives
-    await add(me, "-12.34", 7, description="PADARIA")
+    MINE[me.private] = await add(me, "-12.34", 7, account=me.private, description="PADARIA")
     assert await ai_login(await email_of(me.owner), revoke=False) == 0
     role = ai_role_name(me.owner.user_id)
     login = Login(role, (tmp_path / role).read_text().strip())
@@ -388,7 +432,7 @@ async def test_two_people_never_meet(
                 for (method, _), write in HARMLESS.items():
                     url, body = write(theirs, me)
                     response = await client.request(method, f"/api/finance/{url}", json=body)
-                    assert response.status_code in (200, 202, 204, 404), (url, response.text)
+                    assert response.status_code in (200, 201, 202, 204, 404), (url, response.text)
             # Syncing the banks queued my own, and only mine.
             queued = [job["args"]["connection_id"] for job in jobs.jobs.values()]
             assert queued and not ids.intersection(queued)

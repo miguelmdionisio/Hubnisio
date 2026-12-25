@@ -28,12 +28,18 @@ from hubnisio.finance.models import (
     FxRate,
     FxSource,
     Overspend,
+    Person,
     ProviderAccount,
     ProviderName,
     RecurringSeries,
     RecurringStatus,
     Review,
+    Settlement,
+    SettlementMethod,
     Source,
+    Split,
+    SplitMethod,
+    SplitShare,
     TransactionAnnotation,
     TransactionKind,
     TransactionStatus,
@@ -287,6 +293,50 @@ async def populate(home: Home) -> Data:
                 (member, home.shared, "Netflix", Review.SUGGESTED),
             )
         ),
+    )
+    # Payments split with other people, one without an exchange rate, and debts settled.
+    rita = Person(user_id=owner, name="Rita")
+    hugo = Person(user_id=member, name="Hugo")
+    await save(rita, hugo)
+
+    def split(by: uuid.UUID, of: uuid.UUID, total: str, currency: str = "EUR") -> Split:
+        return Split(
+            user_id=by,
+            transaction_id=of,
+            title="Dinner",
+            on=date(2026, 10, 9),
+            total=Decimal(total),
+            currency=currency,
+            method=SplitMethod.EQUAL,
+        )
+
+    def settled(
+        person: Person, method: SettlementMethod, amount: str, category: uuid.UUID | None = None
+    ) -> Settlement:
+        return Settlement(
+            user_id=person.user_id,
+            person_id=person.id,
+            method=method,
+            amount=Decimal(amount),
+            on=date(2026, 10, 20),
+            category_id=category,
+        )
+
+    splits = [
+        (split(owner, private_groceries, "10.00"), rita, "3.33"),
+        (split(owner, foreign, "40.00", "XTQ"), rita, "4.00"),
+        (split(owner, private_big, "10.00"), rita, "2.50"),
+        (split(member, hers_one, "10.00"), hugo, "1.25"),
+    ]
+    await save(*(entry for entry, _, _ in splits))
+    await save(
+        *(
+            SplitShare(split_id=entry.id, person_id=person.id, amount=Decimal(amount))
+            for entry, person, amount in splits
+        ),
+        settled(rita, SettlementMethod.CASH, "1.00"),
+        settled(rita, SettlementMethod.WRITE_OFF, "2.22", groceries),
+        settled(hugo, SettlementMethod.WRITE_OFF, "0.75", her_groceries),
     )
     # The overall budget, a group's and a sub-limit inside it, changed from October on.
     overall = Budget(user_id=owner, category_id=None, rollover=True)

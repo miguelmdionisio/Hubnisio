@@ -4,6 +4,8 @@ import {
   createRouter,
   type RouterHistory,
 } from '@tanstack/react-router';
+import { SplitPersonPage } from '@/routes/finance/splits/person';
+import { SplitsPage } from '@/routes/finance/splits/splits';
 import { AppShell } from './components/app-shell';
 import { errorMessage } from './lib/errors';
 import { viewTransitionTypes } from './lib/transitions';
@@ -104,6 +106,16 @@ const routeTree = rootRoute.addChildren([
     path: '/finance/budgets',
     validateSearch: validateBudgetSearch,
     component: BudgetsPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/finance/splits',
+    component: SplitsPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/finance/splits/$id',
+    component: SplitPersonPage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

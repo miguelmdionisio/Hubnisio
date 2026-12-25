@@ -3399,6 +3399,30 @@ export type SetKind = {
 };
 
 /**
+ * SettlementIn
+ */
+export type SettlementIn = {
+    method: SettlementMethod;
+    /**
+     * Amount
+     */
+    amount: number | string;
+    /**
+     * On
+     */
+    on: string;
+    /**
+     * Category Id
+     */
+    category_id?: string | null;
+};
+
+/**
+ * SettlementMethod
+ */
+export type SettlementMethod = 'cash' | 'write_off';
+
+/**
  * Signal
  *
  * One check. `value` is compared with `reference_low` / `reference_high`:
@@ -3741,6 +3765,200 @@ export type SpendingRank = {
      * Share
      */
     share: string;
+};
+
+/**
+ * SplitEntryOut
+ *
+ * A line of a person's history: a split payment, or a settlement.
+ */
+export type SplitEntryOut = {
+    /**
+     * On
+     */
+    on: string;
+    /**
+     * Amount
+     */
+    amount: string | null;
+    /**
+     * Title
+     */
+    title: string | null;
+    /**
+     * Split Id
+     */
+    split_id: string | null;
+    /**
+     * Transaction Id
+     */
+    transaction_id: string | null;
+    /**
+     * Total
+     */
+    total: string | null;
+    /**
+     * Currency
+     */
+    currency: string | null;
+    /**
+     * Settlement Id
+     */
+    settlement_id: string | null;
+    method: SettlementMethod | null;
+    /**
+     * Category Id
+     */
+    category_id: string | null;
+};
+
+/**
+ * SplitIn
+ */
+export type SplitIn = {
+    method: SplitMethod;
+    /**
+     * Own Parts
+     */
+    own_parts?: number;
+    /**
+     * Shares
+     */
+    shares: Array<SplitShareIn>;
+};
+
+/**
+ * SplitMethod
+ */
+export type SplitMethod = 'equal' | 'amounts' | 'parts';
+
+/**
+ * SplitPersonDetail
+ */
+export type SplitPersonDetail = {
+    person: SplitPersonOut;
+    /**
+     * Entries
+     */
+    entries: Array<SplitEntryOut>;
+};
+
+/**
+ * SplitPersonIn
+ */
+export type SplitPersonIn = {
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
+ * SplitPersonOut
+ *
+ * Somebody the user splits payments with: a name, not a user of the hub.
+ */
+export type SplitPersonOut = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Archived
+     */
+    archived: boolean;
+    /**
+     * Balance
+     */
+    balance: string;
+    /**
+     * Entries
+     */
+    entries: number;
+    /**
+     * Unconverted
+     */
+    unconverted: number;
+};
+
+/**
+ * SplitPersonUpdate
+ */
+export type SplitPersonUpdate = {
+    /**
+     * Name
+     */
+    name?: string | null;
+    /**
+     * Archived
+     */
+    archived?: boolean | null;
+};
+
+/**
+ * SplitShareIn
+ */
+export type SplitShareIn = {
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Amount
+     */
+    amount?: number | string | null;
+    /**
+     * Parts
+     */
+    parts?: number;
+};
+
+/**
+ * SplitShareOut
+ */
+export type SplitShareOut = {
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Amount
+     */
+    amount: string;
+    /**
+     * Parts
+     */
+    parts: number;
+};
+
+/**
+ * SplitsOverview
+ */
+export type SplitsOverview = {
+    /**
+     * Net
+     */
+    net: string;
+    /**
+     * Owed To You
+     */
+    owed_to_you: string;
+    /**
+     * You Owe
+     */
+    you_owe: string;
+    /**
+     * People
+     */
+    people: Array<SplitPersonOut>;
 };
 
 /**
@@ -4511,6 +4729,11 @@ export type TransactionOut = {
      * Rule Tags
      */
     rule_tags: Array<string>;
+    /**
+     * Own Amount
+     */
+    own_amount: string;
+    split: TransactionSplit | null;
 };
 
 /**
@@ -4525,6 +4748,25 @@ export type TransactionPage = {
      * Next Cursor
      */
     next_cursor: string | null;
+};
+
+/**
+ * TransactionSplit
+ */
+export type TransactionSplit = {
+    /**
+     * Id
+     */
+    id: string;
+    method: SplitMethod;
+    /**
+     * Own Parts
+     */
+    own_parts: number;
+    /**
+     * Shares
+     */
+    shares: Array<SplitShareOut>;
 };
 
 /**
@@ -6176,6 +6418,257 @@ export type UnlinkTransferResponses = {
 };
 
 export type UnlinkTransferResponse = UnlinkTransferResponses[keyof UnlinkTransferResponses];
+
+export type GetSplitsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/finance/splits';
+};
+
+export type GetSplitsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SplitsOverview;
+};
+
+export type GetSplitsResponse = GetSplitsResponses[keyof GetSplitsResponses];
+
+export type AddSplitPersonData = {
+    body: SplitPersonIn;
+    path?: never;
+    query?: never;
+    url: '/api/finance/splits/people';
+};
+
+export type AddSplitPersonErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AddSplitPersonError = AddSplitPersonErrors[keyof AddSplitPersonErrors];
+
+export type AddSplitPersonResponses = {
+    /**
+     * Successful Response
+     */
+    201: SplitPersonOut;
+};
+
+export type AddSplitPersonResponse = AddSplitPersonResponses[keyof AddSplitPersonResponses];
+
+export type DeleteSplitPersonData = {
+    body?: never;
+    path: {
+        /**
+         * Person Id
+         */
+        person_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/people/{person_id}';
+};
+
+export type DeleteSplitPersonErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteSplitPersonError = DeleteSplitPersonErrors[keyof DeleteSplitPersonErrors];
+
+export type DeleteSplitPersonResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteSplitPersonResponse = DeleteSplitPersonResponses[keyof DeleteSplitPersonResponses];
+
+export type GetSplitPersonData = {
+    body?: never;
+    path: {
+        /**
+         * Person Id
+         */
+        person_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/people/{person_id}';
+};
+
+export type GetSplitPersonErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type GetSplitPersonError = GetSplitPersonErrors[keyof GetSplitPersonErrors];
+
+export type GetSplitPersonResponses = {
+    /**
+     * Successful Response
+     */
+    200: SplitPersonDetail;
+};
+
+export type GetSplitPersonResponse = GetSplitPersonResponses[keyof GetSplitPersonResponses];
+
+export type UpdateSplitPersonData = {
+    body: SplitPersonUpdate;
+    path: {
+        /**
+         * Person Id
+         */
+        person_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/people/{person_id}';
+};
+
+export type UpdateSplitPersonErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type UpdateSplitPersonError = UpdateSplitPersonErrors[keyof UpdateSplitPersonErrors];
+
+export type UpdateSplitPersonResponses = {
+    /**
+     * Successful Response
+     */
+    200: SplitPersonOut;
+};
+
+export type UpdateSplitPersonResponse = UpdateSplitPersonResponses[keyof UpdateSplitPersonResponses];
+
+export type SplitTransactionData = {
+    body: SplitIn;
+    path: {
+        /**
+         * Transaction Id
+         */
+        transaction_id: string;
+    };
+    query?: never;
+    url: '/api/finance/transactions/{transaction_id}/split';
+};
+
+export type SplitTransactionErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SplitTransactionError = SplitTransactionErrors[keyof SplitTransactionErrors];
+
+export type SplitTransactionResponses = {
+    /**
+     * Successful Response
+     */
+    200: TransactionOut;
+};
+
+export type SplitTransactionResponse = SplitTransactionResponses[keyof SplitTransactionResponses];
+
+export type DeleteSplitData = {
+    body?: never;
+    path: {
+        /**
+         * Split Id
+         */
+        split_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/{split_id}';
+};
+
+export type DeleteSplitErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteSplitError = DeleteSplitErrors[keyof DeleteSplitErrors];
+
+export type DeleteSplitResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteSplitResponse = DeleteSplitResponses[keyof DeleteSplitResponses];
+
+export type AddSettlementData = {
+    body: SettlementIn;
+    path: {
+        /**
+         * Person Id
+         */
+        person_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/people/{person_id}/settlements';
+};
+
+export type AddSettlementErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type AddSettlementError = AddSettlementErrors[keyof AddSettlementErrors];
+
+export type AddSettlementResponses = {
+    /**
+     * Successful Response
+     */
+    201: SplitPersonOut;
+};
+
+export type AddSettlementResponse = AddSettlementResponses[keyof AddSettlementResponses];
+
+export type DeleteSettlementData = {
+    body?: never;
+    path: {
+        /**
+         * Settlement Id
+         */
+        settlement_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/settlements/{settlement_id}';
+};
+
+export type DeleteSettlementErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DeleteSettlementError = DeleteSettlementErrors[keyof DeleteSettlementErrors];
+
+export type DeleteSettlementResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DeleteSettlementResponse = DeleteSettlementResponses[keyof DeleteSettlementResponses];
 
 export type ListCategoriesData = {
     body?: never;

@@ -8,6 +8,9 @@ A shared pot (ADR-0011) doesn't count, and a transfer pair with one isn't a tran
 the user's other account counts by its sign in the pot's contributions category, or by its sign
 as uncategorized. Money moved back from the pot lowers that category's spending. Narrowed to
 one account, that account counts whatever it is, so a pot's own spending can be seen.
+
+Of a split payment only the user's own part counts, and a debt they write off counts on that
+day (ADR-0012). A write-off is on no account, so it's left out when one is picked.
 """
 
 import uuid
@@ -41,6 +44,8 @@ from hubnisio.finance.models import (
     Category,
     CategoryAssignment,
     CategoryKind,
+    Settlement,
+    SettlementMethod,
     Transaction,
     TransactionAnnotation,
     TransactionKind,
@@ -54,6 +59,7 @@ from hubnisio.finance.scoping import (
     own_transfer,
     visible_account_ids,
 )
+from hubnisio.finance.splits import lent_amounts
 
 CENT = Decimal("0.01")
 
@@ -171,8 +177,12 @@ async def _grouped_rows(
     # A move to or from a pot takes the pot's category and its own sign, whatever was decided
     # about the transaction.
     category = func.coalesce(pot.pot_category_id, CategoryAssignment.category_id)
+    # What others owe on it isn't the user's spending.
+    lent = lent_amounts(principal.user_id)
+    query = query.outerjoin(lent, lent.c.transaction_id == Transaction.id)
     eur = eur_amount(
-        func.coalesce(CategoryAssignment.amount, Transaction.amount),
+        func.coalesce(CategoryAssignment.amount, Transaction.amount)
+        + func.coalesce(lent.c.amount, 0),
         Transaction.currency,
         Transaction.occurred_on,
     )
@@ -207,6 +217,21 @@ async def _grouped_rows(
     return [tuple(row) for row in rows]
 
 
+async def _write_offs(
+    session: AsyncSession, principal: Principal, first: date, end: date
+) -> Sequence[tuple[date, uuid.UUID | None, Decimal]]:
+    """Debts written off from `first` up to `end` (exclusive): day, category, signed euros."""
+    rows = await session.execute(
+        select(Settlement.on, Settlement.category_id, -Settlement.amount).where(
+            Settlement.user_id == principal.user_id,
+            Settlement.method == SettlementMethod.WRITE_OFF,
+            Settlement.on >= first,
+            Settlement.on < end,
+        )
+    )
+    return [(on, category_id, amount) for on, category_id, amount in rows]
+
+
 def _kind(override: TransactionKind | None, is_positive: bool) -> TransactionKind:
     return override or (TransactionKind.INCOME if is_positive else TransactionKind.EXPENSE)
 
@@ -217,16 +242,13 @@ async def monthly_sums(
     """Sums for the months from `first`'s to `last`'s, over the accounts that count
     (finance/scoping.py)."""
     month = cast(func.date_trunc("month", cast(Transaction.occurred_on, DateTime)), Date)
-    rows = await _grouped_rows(
-        session,
-        principal,
-        month_start(first),
-        add_months(month_start(last), 1),
-        group_by=[month],
-    )
+    start, end = month_start(first), add_months(month_start(last), 1)
+    rows = await _grouped_rows(session, principal, start, end, group_by=[month])
     sums = MonthlySums()
     for month_, category_id, override, is_positive, total, unconverted, _ in rows:
         sums.add(month_, category_id, _kind(override, is_positive), total, unconverted)
+    for on, category_id, amount in await _write_offs(session, principal, start, end):
+        sums.add(month_start(on), category_id, TransactionKind.EXPENSE, amount, 0)
     return sums
 
 
@@ -261,11 +283,17 @@ async def daily_rows(
         group_by=[Transaction.occurred_on, TransactionAnnotation.counterparty_id],
         account_id=account_id,
     )
-    return [
+    found = [
         DayRow(day, category_id, counterparty_id, _kind(override, is_positive), total, count)
         for day, counterparty_id, category_id, override, is_positive, total, _, count in rows
         if total is not None
     ]
+    if account_id is None:
+        found += [
+            DayRow(on, category_id, None, TransactionKind.EXPENSE, amount, 1)
+            for on, category_id, amount in await _write_offs(session, principal, first, end)
+        ]
+    return found
 
 
 async def first_booked_day(

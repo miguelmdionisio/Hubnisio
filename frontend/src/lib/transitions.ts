@@ -6,6 +6,7 @@ import { domainForPath } from '@/components/domains';
  * animations are in index.css, keyed by these view-transition types.
  */
 const DETAIL_PAGES = [
+  /^\/finance\/splits\/[^/]+\/?$/,
   /^\/finance\/spending\/(category|merchant)\/[^/]+\/?$/,
   /^\/health\/activities\/[^/]+\/?$/,
 ];

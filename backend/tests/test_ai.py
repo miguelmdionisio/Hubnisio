@@ -588,7 +588,7 @@ async def test_uncategorized_overview_adds_up_to_spending(
                     assert (pingo["name"], pingo["transactions"], pingo["spent"]) == (
                         "Pingo",
                         2,
-                        "50.00",
+                        "48.75",  # 50.00, of which 1.25 is owed by somebody else
                     )
                 limited = await call(client, "uncategorized_overview", limit=1)
                 assert len(limited["groups"]) == 1

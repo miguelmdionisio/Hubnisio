@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AddPasskeyData, AddPasskeyErrors, AddPasskeyResponses, AddPersonData, AddPersonErrors, AddPersonResponses, AgreeJointRequestData, AgreeJointRequestErrors, AgreeJointRequestResponses, ApproveSuggestionsData, ApproveSuggestionsErrors, ApproveSuggestionsResponses, CompleteConnectionData, CompleteConnectionErrors, CompleteConnectionResponses, CreateCategoryData, CreateCategoryErrors, CreateCategoryResponses, CreateCounterpartyData, CreateCounterpartyErrors, CreateCounterpartyResponses, CreateRuleData, CreateRuleErrors, CreateRuleResponses, DeclineJointRequestData, DeclineJointRequestErrors, DeclineJointRequestResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, DeleteBudgetData, DeleteBudgetErrors, DeleteBudgetResponses, DeleteCategoryData, DeleteCategoryErrors, DeleteCategoryResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteOverallBudgetData, DeleteOverallBudgetResponses, DeleteRuleData, DeleteRuleErrors, DeleteRuleResponses, DownloadActivityFileData, DownloadActivityFileErrors, DownloadActivityFileResponses, GetAccountContributionsData, GetAccountContributionsErrors, GetAccountContributionsResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBankAppData, GetBankAppResponses, GetBodyData, GetBodyErrors, GetBodyResponses, GetCashFlowData, GetCashFlowErrors, GetCashFlowResponses, GetEnrolOptionsData, GetEnrolOptionsErrors, GetEnrolOptionsResponses, GetHealthConnectionData, GetHealthConnectionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetInvestmentReturnsData, GetInvestmentReturnsErrors, GetInvestmentReturnsResponses, GetInvestmentsData, GetInvestmentsErrors, GetInvestmentsResponses, GetLoginOptionsData, GetLoginOptionsResponses, GetMeData, GetMeResponses, GetNetWorthData, GetNetWorthErrors, GetNetWorthResponses, GetPasskeyOptionsData, GetPasskeyOptionsResponses, GetPerformanceData, GetPerformanceErrors, GetPerformanceResponses, GetPushSettingsData, GetPushSettingsResponses, GetReauthOptionsData, GetReauthOptionsResponses, GetRecoveryData, GetRecoveryErrors, GetRecoveryResponses, GetSleepNightData, GetSleepNightErrors, GetSleepNightResponses, GetSleepTrendsData, GetSleepTrendsErrors, GetSleepTrendsResponses, GetSpendingData, GetSpendingErrors, GetSpendingMonthData, GetSpendingMonthErrors, GetSpendingMonthResponses, GetSpendingResponses, GetTodayData, GetTodayResponses, GetTrainingData, GetTrainingErrors, GetTrainingResponses, JoinAccountData, JoinAccountErrors, JoinAccountResponses, LinkGarminData, LinkGarminErrors, LinkGarminResponses, LinkTrading212Data, LinkTrading212Errors, LinkTrading212Responses, LinkTransferData, LinkTransferErrors, LinkTransferResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivitiesData, ListActivitiesErrors, ListActivitiesResponses, ListBankCountriesData, ListBankCountriesResponses, ListBanksData, ListBanksErrors, ListBanksResponses, ListBudgetsData, ListBudgetsErrors, ListBudgetsResponses, ListCategoriesData, ListCategoriesResponses, ListConnectionsData, ListConnectionsResponses, ListCounterpartiesData, ListCounterpartiesErrors, ListCounterpartiesResponses, ListDevicesData, ListDevicesResponses, ListJointRequestsData, ListJointRequestsResponses, ListPasskeysData, ListPasskeysResponses, ListPeopleData, ListPeopleResponses, ListRecurringData, ListRecurringErrors, ListRecurringResponses, ListRulesData, ListRulesResponses, ListTransactionsData, ListTransactionsErrors, ListTransactionsResponses, ListUpcomingPaymentsData, ListUpcomingPaymentsErrors, ListUpcomingPaymentsResponses, LogoutData, LogoutResponses, MakePersonLinkData, MakePersonLinkErrors, MakePersonLinkResponses, MergeCounterpartyData, MergeCounterpartyErrors, MergeCounterpartyResponses, OrderAccountsData, OrderAccountsErrors, OrderAccountsResponses, PreviewRuleData, PreviewRuleErrors, PreviewRuleResponses, RemoveDeviceData, RemoveDeviceErrors, RemoveDeviceResponses, RemovePasskeyData, RemovePasskeyErrors, RemovePasskeyResponses, RemovePersonData, RemovePersonErrors, RemovePersonResponses, ReorderRulesData, ReorderRulesErrors, ReorderRulesResponses, RunRulesData, RunRulesResponses, SaveBankAppData, SaveBankAppErrors, SaveBankAppResponses, SendTestPushData, SendTestPushResponses, SetAlertData, SetAlertErrors, SetAlertResponses, SetBudgetData, SetBudgetErrors, SetBudgetResponses, SetOverallBudgetData, SetOverallBudgetErrors, SetOverallBudgetResponses, StartConnectionData, StartConnectionErrors, StartConnectionResponses, SubscribePushData, SubscribePushErrors, SubscribePushResponses, SyncBanksData, SyncBanksResponses, SyncConnectionData, SyncConnectionErrors, SyncConnectionResponses, SyncHealthData, SyncHealthResponses, UnlinkTransferData, UnlinkTransferErrors, UnlinkTransferResponses, UnsubscribePushData, UnsubscribePushErrors, UnsubscribePushResponses, UpdateAccountData, UpdateAccountErrors, UpdateAccountResponses, UpdateCategoryData, UpdateCategoryErrors, UpdateCategoryResponses, UpdateCounterpartyData, UpdateCounterpartyErrors, UpdateCounterpartyResponses, UpdateRecurringData, UpdateRecurringErrors, UpdateRecurringResponses, UpdateRuleData, UpdateRuleErrors, UpdateRuleResponses, UpdateTransactionData, UpdateTransactionErrors, UpdateTransactionResponses, VerifyEnrolData, VerifyEnrolErrors, VerifyEnrolResponses, VerifyLoginData, VerifyLoginErrors, VerifyLoginResponses, VerifyReauthData, VerifyReauthErrors, VerifyReauthResponses } from './types.gen';
+import type { AddPasskeyData, AddPasskeyErrors, AddPasskeyResponses, AddPersonData, AddPersonErrors, AddPersonResponses, AddSettlementData, AddSettlementErrors, AddSettlementResponses, AddSplitPersonData, AddSplitPersonErrors, AddSplitPersonResponses, AgreeJointRequestData, AgreeJointRequestErrors, AgreeJointRequestResponses, ApproveSuggestionsData, ApproveSuggestionsErrors, ApproveSuggestionsResponses, CompleteConnectionData, CompleteConnectionErrors, CompleteConnectionResponses, CreateCategoryData, CreateCategoryErrors, CreateCategoryResponses, CreateCounterpartyData, CreateCounterpartyErrors, CreateCounterpartyResponses, CreateRuleData, CreateRuleErrors, CreateRuleResponses, DeclineJointRequestData, DeclineJointRequestErrors, DeclineJointRequestResponses, DeleteAccountData, DeleteAccountErrors, DeleteAccountResponses, DeleteBudgetData, DeleteBudgetErrors, DeleteBudgetResponses, DeleteCategoryData, DeleteCategoryErrors, DeleteCategoryResponses, DeleteConnectionData, DeleteConnectionErrors, DeleteConnectionResponses, DeleteOverallBudgetData, DeleteOverallBudgetResponses, DeleteRuleData, DeleteRuleErrors, DeleteRuleResponses, DeleteSettlementData, DeleteSettlementErrors, DeleteSettlementResponses, DeleteSplitData, DeleteSplitErrors, DeleteSplitPersonData, DeleteSplitPersonErrors, DeleteSplitPersonResponses, DeleteSplitResponses, DownloadActivityFileData, DownloadActivityFileErrors, DownloadActivityFileResponses, GetAccountContributionsData, GetAccountContributionsErrors, GetAccountContributionsResponses, GetActivityData, GetActivityErrors, GetActivityResponses, GetBankAppData, GetBankAppResponses, GetBodyData, GetBodyErrors, GetBodyResponses, GetCashFlowData, GetCashFlowErrors, GetCashFlowResponses, GetEnrolOptionsData, GetEnrolOptionsErrors, GetEnrolOptionsResponses, GetHealthConnectionData, GetHealthConnectionResponses, GetHealthData, GetHealthErrors, GetHealthResponses, GetInvestmentReturnsData, GetInvestmentReturnsErrors, GetInvestmentReturnsResponses, GetInvestmentsData, GetInvestmentsErrors, GetInvestmentsResponses, GetLoginOptionsData, GetLoginOptionsResponses, GetMeData, GetMeResponses, GetNetWorthData, GetNetWorthErrors, GetNetWorthResponses, GetPasskeyOptionsData, GetPasskeyOptionsResponses, GetPerformanceData, GetPerformanceErrors, GetPerformanceResponses, GetPushSettingsData, GetPushSettingsResponses, GetReauthOptionsData, GetReauthOptionsResponses, GetRecoveryData, GetRecoveryErrors, GetRecoveryResponses, GetSleepNightData, GetSleepNightErrors, GetSleepNightResponses, GetSleepTrendsData, GetSleepTrendsErrors, GetSleepTrendsResponses, GetSpendingData, GetSpendingErrors, GetSpendingMonthData, GetSpendingMonthErrors, GetSpendingMonthResponses, GetSpendingResponses, GetSplitPersonData, GetSplitPersonErrors, GetSplitPersonResponses, GetSplitsData, GetSplitsResponses, GetTodayData, GetTodayResponses, GetTrainingData, GetTrainingErrors, GetTrainingResponses, JoinAccountData, JoinAccountErrors, JoinAccountResponses, LinkGarminData, LinkGarminErrors, LinkGarminResponses, LinkTrading212Data, LinkTrading212Errors, LinkTrading212Responses, LinkTransferData, LinkTransferErrors, LinkTransferResponses, ListAccountsData, ListAccountsErrors, ListAccountsResponses, ListActivitiesData, ListActivitiesErrors, ListActivitiesResponses, ListBankCountriesData, ListBankCountriesResponses, ListBanksData, ListBanksErrors, ListBanksResponses, ListBudgetsData, ListBudgetsErrors, ListBudgetsResponses, ListCategoriesData, ListCategoriesResponses, ListConnectionsData, ListConnectionsResponses, ListCounterpartiesData, ListCounterpartiesErrors, ListCounterpartiesResponses, ListDevicesData, ListDevicesResponses, ListJointRequestsData, ListJointRequestsResponses, ListPasskeysData, ListPasskeysResponses, ListPeopleData, ListPeopleResponses, ListRecurringData, ListRecurringErrors, ListRecurringResponses, ListRulesData, ListRulesResponses, ListTransactionsData, ListTransactionsErrors, ListTransactionsResponses, ListUpcomingPaymentsData, ListUpcomingPaymentsErrors, ListUpcomingPaymentsResponses, LogoutData, LogoutResponses, MakePersonLinkData, MakePersonLinkErrors, MakePersonLinkResponses, MergeCounterpartyData, MergeCounterpartyErrors, MergeCounterpartyResponses, OrderAccountsData, OrderAccountsErrors, OrderAccountsResponses, PreviewRuleData, PreviewRuleErrors, PreviewRuleResponses, RemoveDeviceData, RemoveDeviceErrors, RemoveDeviceResponses, RemovePasskeyData, RemovePasskeyErrors, RemovePasskeyResponses, RemovePersonData, RemovePersonErrors, RemovePersonResponses, ReorderRulesData, ReorderRulesErrors, ReorderRulesResponses, RunRulesData, RunRulesResponses, SaveBankAppData, SaveBankAppErrors, SaveBankAppResponses, SendTestPushData, SendTestPushResponses, SetAlertData, SetAlertErrors, SetAlertResponses, SetBudgetData, SetBudgetErrors, SetBudgetResponses, SetOverallBudgetData, SetOverallBudgetErrors, SetOverallBudgetResponses, SplitTransactionData, SplitTransactionErrors, SplitTransactionResponses, StartConnectionData, StartConnectionErrors, StartConnectionResponses, SubscribePushData, SubscribePushErrors, SubscribePushResponses, SyncBanksData, SyncBanksResponses, SyncConnectionData, SyncConnectionErrors, SyncConnectionResponses, SyncHealthData, SyncHealthResponses, UnlinkTransferData, UnlinkTransferErrors, UnlinkTransferResponses, UnsubscribePushData, UnsubscribePushErrors, UnsubscribePushResponses, UpdateAccountData, UpdateAccountErrors, UpdateAccountResponses, UpdateCategoryData, UpdateCategoryErrors, UpdateCategoryResponses, UpdateCounterpartyData, UpdateCounterpartyErrors, UpdateCounterpartyResponses, UpdateRecurringData, UpdateRecurringErrors, UpdateRecurringResponses, UpdateRuleData, UpdateRuleErrors, UpdateRuleResponses, UpdateSplitPersonData, UpdateSplitPersonErrors, UpdateSplitPersonResponses, UpdateTransactionData, UpdateTransactionErrors, UpdateTransactionResponses, VerifyEnrolData, VerifyEnrolErrors, VerifyEnrolResponses, VerifyLoginData, VerifyLoginErrors, VerifyLoginResponses, VerifyReauthData, VerifyReauthErrors, VerifyReauthResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -476,6 +476,92 @@ export const linkTransfer = <ThrowOnError extends boolean = false>(options: Opti
  * Undo a pair. Matching won't link these two again.
  */
 export const unlinkTransfer = <ThrowOnError extends boolean = false>(options: Options<UnlinkTransferData, ThrowOnError>): RequestResult<UnlinkTransferResponses, UnlinkTransferErrors, ThrowOnError> => (options.client ?? client).delete<UnlinkTransferResponses, UnlinkTransferErrors, ThrowOnError>({ url: '/api/finance/transfers/{transfer_id}', ...options });
+
+/**
+ * Get Splits
+ *
+ * Who owes the user, and whom the user owes.
+ */
+export const getSplits = <ThrowOnError extends boolean = false>(options?: Options<GetSplitsData, ThrowOnError>): RequestResult<GetSplitsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetSplitsResponses, unknown, ThrowOnError>({ url: '/api/finance/splits', ...options });
+
+/**
+ * Add Split Person
+ */
+export const addSplitPerson = <ThrowOnError extends boolean = false>(options: Options<AddSplitPersonData, ThrowOnError>): RequestResult<AddSplitPersonResponses, AddSplitPersonErrors, ThrowOnError> => (options.client ?? client).post<AddSplitPersonResponses, AddSplitPersonErrors, ThrowOnError>({
+    url: '/api/finance/splits/people',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Split Person
+ *
+ * Only without any history: past spending depends on it. Archive the others.
+ */
+export const deleteSplitPerson = <ThrowOnError extends boolean = false>(options: Options<DeleteSplitPersonData, ThrowOnError>): RequestResult<DeleteSplitPersonResponses, DeleteSplitPersonErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSplitPersonResponses, DeleteSplitPersonErrors, ThrowOnError>({ url: '/api/finance/splits/people/{person_id}', ...options });
+
+/**
+ * Get Split Person
+ */
+export const getSplitPerson = <ThrowOnError extends boolean = false>(options: Options<GetSplitPersonData, ThrowOnError>): RequestResult<GetSplitPersonResponses, GetSplitPersonErrors, ThrowOnError> => (options.client ?? client).get<GetSplitPersonResponses, GetSplitPersonErrors, ThrowOnError>({ url: '/api/finance/splits/people/{person_id}', ...options });
+
+/**
+ * Update Split Person
+ *
+ * Rename or archive. An archived person keeps their balance, but can't join new splits.
+ */
+export const updateSplitPerson = <ThrowOnError extends boolean = false>(options: Options<UpdateSplitPersonData, ThrowOnError>): RequestResult<UpdateSplitPersonResponses, UpdateSplitPersonErrors, ThrowOnError> => (options.client ?? client).patch<UpdateSplitPersonResponses, UpdateSplitPersonErrors, ThrowOnError>({
+    url: '/api/finance/splits/people/{person_id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Split Transaction
+ *
+ * Split a payment with other people, or change how it's split.
+ */
+export const splitTransaction = <ThrowOnError extends boolean = false>(options: Options<SplitTransactionData, ThrowOnError>): RequestResult<SplitTransactionResponses, SplitTransactionErrors, ThrowOnError> => (options.client ?? client).put<SplitTransactionResponses, SplitTransactionErrors, ThrowOnError>({
+    url: '/api/finance/transactions/{transaction_id}/split',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Split
+ *
+ * The payment is all the user's again, and nobody owes anything on it. What they already
+ * settled stays, as credit.
+ */
+export const deleteSplit = <ThrowOnError extends boolean = false>(options: Options<DeleteSplitData, ThrowOnError>): RequestResult<DeleteSplitResponses, DeleteSplitErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSplitResponses, DeleteSplitErrors, ThrowOnError>({ url: '/api/finance/splits/{split_id}', ...options });
+
+/**
+ * Add Settlement
+ *
+ * Cash paid back, by them or by the user, or a debt written off.
+ */
+export const addSettlement = <ThrowOnError extends boolean = false>(options: Options<AddSettlementData, ThrowOnError>): RequestResult<AddSettlementResponses, AddSettlementErrors, ThrowOnError> => (options.client ?? client).post<AddSettlementResponses, AddSettlementErrors, ThrowOnError>({
+    url: '/api/finance/splits/people/{person_id}/settlements',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete Settlement
+ */
+export const deleteSettlement = <ThrowOnError extends boolean = false>(options: Options<DeleteSettlementData, ThrowOnError>): RequestResult<DeleteSettlementResponses, DeleteSettlementErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSettlementResponses, DeleteSettlementErrors, ThrowOnError>({ url: '/api/finance/splits/settlements/{settlement_id}', ...options });
 
 /**
  * List Categories

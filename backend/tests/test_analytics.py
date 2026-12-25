@@ -104,6 +104,7 @@ ANALYTICS_VIEWS = {
     "me",
     "merchants",
     "monthly_category_spend",
+    "other_spending",
     "portfolios",
     "recurring_payments",
     "transactions",

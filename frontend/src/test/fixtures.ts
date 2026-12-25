@@ -61,6 +61,8 @@ export function transaction(id: string, overrides: Partial<TransactionOut> = {})
     note: null,
     tags: [],
     rule_tags: [],
+    own_amount: overrides.amount ?? '-42.1700',
+    split: null,
     ...overrides,
   };
 }

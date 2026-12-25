@@ -2,9 +2,9 @@
 
 An outgoing and an incoming transaction pair up when they're on two different accounts of
 theirs, in the same currency, for the same amount, at most `WINDOW` apart, and neither is
-already in a pair. Only unique matches are linked: if an outgoing transaction could pair with
-two incoming ones (or the reverse), nothing is linked and the user decides. Pairs the user
-unlinked are never linked again.
+already in a pair or split with other people. Only unique matches are linked: if an outgoing
+transaction could pair with two incoming ones (or the reverse), nothing is linked and the user
+decides. Pairs the user unlinked are never linked again.
 """
 
 import uuid
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.finance.models import (
     Source,
+    Split,
     Transaction,
     TransactionAnnotation,
     TransactionKind,
@@ -54,6 +55,14 @@ async def detect_transfers(
                 TransactionAnnotation.kind_source == Source.MANUAL,
                 TransactionAnnotation.kind_override != TransactionKind.TRANSFER,
             )
+        )
+    )
+    # Nor is a payment split with somebody.
+    not_transfers.update(
+        await session.scalars(
+            select(Transaction.id)
+            .join(Split, Split.transaction_id == Transaction.id)
+            .where(Split.user_id == user_id)
         )
     )
 

@@ -257,7 +257,8 @@ class Tools:
             conditions.append("t.category_source = 'ai'")
         query = sql.SQL(
             "SELECT t.id, t.account_id, a.name AS account, t.status, t.occurred_on, t.amount,"
-            " t.currency, t.eur_amount, t.kind, t.counted, t.description, t.bank_counterparty,"
+            " t.currency, t.eur_amount, t.own_eur_amount, t.kind, t.counted,"
+            " t.description, t.bank_counterparty,"
             " t.merchant_id, t.merchant, t.category_id, t.category, t.group_name AS group,"
             " t.category_source, t.tags, t.rule_tags, t.note, count(*) OVER () AS matched"
             " FROM analytics.transactions t JOIN analytics.accounts a ON a.id = t.account_id"
@@ -267,7 +268,9 @@ class Tools:
         async def read(db: Connection) -> tuple[outputs.Transactions, int]:
             rows = await _dicts(db, query, [*params, limit])
             found = [
-                outputs.Transaction.model_validate(row | {"eur_amount": _cents(row["eur_amount"])})
+                outputs.Transaction.model_validate(
+                    row | {name: _cents(row[name]) for name in ("eur_amount", "own_eur_amount")}
+                )
                 for row in rows
             ]
             matched = rows[0]["matched"] if rows else 0
@@ -555,7 +558,8 @@ class Tools:
                 conditions.append(condition)
                 params.append(value)
         query = sql.SQL(
-            "SELECT t.merchant_id, t.merchant, t.description, t.bank_counterparty, t.eur_amount,"
+            "SELECT t.merchant_id, t.merchant, t.description, t.bank_counterparty,"
+            " t.own_eur_amount AS eur_amount,"
             " t.occurred_on FROM analytics.transactions t"
             " LEFT JOIN analytics.accounts pot ON pot.id = t.transfer_account_id AND pot.is_pot"
             " WHERE {}"
@@ -862,7 +866,7 @@ class Tools:
         with a 5-second timeout, so it must be a single query that returns rows.
 
         The views (bare names work): me, accounts, visible_accounts, transactions,
-        monthly_category_spend, categories, merchants, budgets, budget_limits,
+        monthly_category_spend, other_spending, categories, merchants, budgets, budget_limits,
         recurring_payments, balances, daily_movements, account_connections, fx_rates,
         portfolios, holdings, fills, instruments, instrument_prices; and the user's own
         health: health_connection, health_activities, health_activity_laps,

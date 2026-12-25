@@ -1,8 +1,8 @@
 import { Link } from '@tanstack/react-router';
-import { ArrowLeftRight, Check } from 'lucide-react';
+import { ArrowLeftRight, Check, Users } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import type { Source, TransactionKind, TransactionOut } from '@/api/types.gen';
-import { Chip, useCategoryStyles } from '@/components/category-chip';
+import { Chip, nameStyle, useCategoryStyles } from '@/components/category-chip';
 import { Pill } from '@/components/pills';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,6 +22,8 @@ import { cn } from '@/lib/utils';
 import { activeGroups, useCategories } from './category-picker';
 import { MerchantPicker } from './merchant-picker';
 import { isRepayment, repaymentLabel } from './repayments';
+import { SplitEditor } from './splits/split-editor';
+import { useAccounts } from './use-accounts';
 import {
   SOURCE_LABELS,
   useApproveSuggestions,
@@ -158,6 +160,71 @@ const takesIncomeCategory = (transaction: TransactionOut) =>
 export const takesCategory = (transaction: TransactionOut) =>
   transaction.kind !== 'transfer' || transaction.category !== null;
 
+/** The parts of a split payment, or the button to split one that can be. */
+function SplitSection({
+  transaction,
+  onEdit,
+}: {
+  transaction: TransactionOut;
+  onEdit: () => void;
+}) {
+  const { data: accounts } = useAccounts();
+  const { split } = transaction;
+  const account = accounts?.find((one) => one.id === transaction.account_id);
+  const own = Math.abs(Number(transaction.own_amount));
+  if (split) {
+    const parts = [
+      { id: 'own', name: 'You', amount: own },
+      ...split.shares.map((share) => ({
+        id: share.person_id,
+        name: share.name,
+        amount: share.amount,
+      })),
+    ];
+    return (
+      <section aria-label="Split" className="mt-5">
+        <div className="mb-1.5 flex items-center justify-between">
+          <h3 className="text-[13px] font-[650] text-muted-foreground">Split</h3>
+          <button
+            type="button"
+            onClick={onEdit}
+            aria-label="Edit split"
+            className="tap-area text-[13px] font-semibold text-primary [--tap-x:12px] [--tap-y:14px]"
+          >
+            Edit
+          </button>
+        </div>
+        <ul className="rounded-2xl bg-surface px-3.5 py-1">
+          {parts.map((part) => (
+            <li key={part.id} className="flex min-h-11 items-center gap-3">
+              <Chip style={nameStyle(part.name)} letter={part.name} size="sm" />
+              <span className="min-w-0 flex-1 truncate font-semibold">{part.name}</span>
+              <span className="font-semibold tabular-nums">
+                {formatMoney(part.amount, transaction.currency)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
+  // As the server checks: the user's own spending, from an account that's theirs alone.
+  const can =
+    Number(transaction.amount) < 0 &&
+    transaction.kind === 'expense' &&
+    transaction.status === 'booked' &&
+    account !== undefined &&
+    account.shared_with.length === 0 &&
+    !account.is_pot;
+  if (!can) return null;
+  return (
+    <Button variant="secondary" className="mt-3 w-full" onClick={onEdit}>
+      <Users aria-hidden />
+      Split
+    </Button>
+  );
+}
+
 function Details({
   transaction,
   accountName,
@@ -176,7 +243,14 @@ function Details({
   const style = styleOf(category?.id);
   const amount = Number(transaction.amount);
   const busy = update.isPending || approve.isPending;
+  const [splitting, setSplitting] = useState(false);
   const approveIt = () => approve.mutate({ body: { transaction_ids: [transaction.id] } });
+
+  if (splitting) {
+    return (
+      <SplitEditor transaction={transaction} title={title} onDone={() => setSplitting(false)} />
+    );
+  }
 
   return (
     <div className="px-[22px] pt-6 pb-6 text-sm">
@@ -270,6 +344,8 @@ function Details({
           }
         />
       )}
+
+      <SplitSection transaction={transaction} onEdit={() => setSplitting(true)} />
 
       {counterparty && (
         <Link

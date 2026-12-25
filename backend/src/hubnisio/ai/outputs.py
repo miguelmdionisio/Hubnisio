@@ -58,6 +58,7 @@ class Transaction(BaseModel):
     amount: Decimal
     currency: str
     eur_amount: Decimal | None  # None: no exchange rate for its day
+    own_eur_amount: Decimal | None  # the user's own part, if they split it with other people
     kind: TransactionKind
     counted: bool  # counts in the user's totals: not on a shared pot
     description: str | None

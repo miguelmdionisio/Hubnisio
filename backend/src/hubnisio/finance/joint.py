@@ -43,6 +43,7 @@ from hubnisio.finance.models import (
     ProviderPayload,
     RecurringSeries,
     Rule,
+    Split,
     SyncRun,
     SyncStatus,
     Transaction,
@@ -265,6 +266,7 @@ async def _move(
             (Transfer, "incoming_id"),
             (TransferDismissal, "outgoing_id"),
             (TransferDismissal, "incoming_id"),
+            (Split, "transaction_id"),
         ):
             await session.execute(
                 update(model)

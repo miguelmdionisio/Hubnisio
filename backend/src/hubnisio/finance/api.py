@@ -12,7 +12,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -39,6 +39,7 @@ from hubnisio.finance.models import (
     ProviderName,
     RecurringSeries,
     Source,
+    Split,
     SyncRun,
     SyncStatus,
     Transaction,
@@ -585,6 +586,12 @@ async def _leave(session: AsyncSession, principal: Principal, own: AccountOwner)
                 or_(pair.outgoing_id.in_(transactions), pair.incoming_id.in_(transactions)),
             )
         )
+    # The debts of a split stay; its payment is no longer theirs to see.
+    await session.execute(
+        update(Split)
+        .where(Split.user_id == principal.user_id, Split.transaction_id.in_(transactions))
+        .values(transaction_id=None)
+    )
     await session.execute(
         delete(RecurringSeries).where(
             RecurringSeries.user_id == principal.user_id,

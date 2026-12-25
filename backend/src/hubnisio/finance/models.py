@@ -152,6 +152,17 @@ class Review(enum.StrEnum):
     DISMISSED = "dismissed"  # not recurring: never suggested again
 
 
+class SplitMethod(enum.StrEnum):
+    EQUAL = "equal"
+    AMOUNTS = "amounts"  # the user takes what's left
+    PARTS = "parts"
+
+
+class SettlementMethod(enum.StrEnum):
+    CASH = "cash"
+    WRITE_OFF = "write_off"
+
+
 class FxSource(enum.StrEnum):
     ECB = "ecb"  # ECB euro foreign exchange reference rates
     CURRENCY_API = "currency_api"  # fawazahmed0's currency-api, for currencies the ECB lacks
@@ -868,3 +879,90 @@ class RecurringSeries(Base):
     cancelled_on: Mapped[date | None] = mapped_column(Date)  # set by the user
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Person(Base):
+    """Somebody the user splits payments with (ADR-0012): a name in their hub, not a user."""
+
+    __tablename__ = "people"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name="uq_people_user_id_name"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(60))
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Split(Base):
+    """A payment the user made for others too. The user's own part is what the shares leave.
+    It keeps what the payment was, so the debts outlive it if its account goes."""
+
+    __tablename__ = "splits"
+    __table_args__ = (
+        UniqueConstraint("user_id", "transaction_id", name="uq_splits_user_id_transaction_id"),
+        CheckConstraint("total > 0", name="ck_splits_total"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
+    # Null once the payment is gone.
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("finance.transactions.id", ondelete="SET NULL"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(200))
+    on: Mapped[date] = mapped_column(Date)
+    total: Mapped[Decimal] = mapped_column(Money)
+    currency: Mapped[str] = mapped_column(String(3))
+    method: Mapped[SplitMethod] = mapped_column(_enum(SplitMethod, "split_method"))
+    own_parts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SplitShare(Base):
+    """What one person owes the user of a split, in the payment's currency."""
+
+    __tablename__ = "split_shares"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="ck_split_shares_amount"),
+        {"schema": SCHEMA},
+    )
+
+    split_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.splits.id", ondelete="CASCADE"), primary_key=True
+    )
+    # A person with history can't be deleted: past spending would change.
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.people.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    amount: Mapped[Decimal] = mapped_column(Money)
+    parts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+
+
+class Settlement(Base):
+    """What lowers a debt other than a bank payment, in euros. Positive: the person owes less.
+    A write-off is spending on its day, in its category."""
+
+    __tablename__ = "settlements"
+    __table_args__ = (
+        CheckConstraint("amount <> 0", name="ck_settlements_amount"),
+        Index("ix_settlements_user_id_on", "user_id", "on"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid7)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.people.id", ondelete="CASCADE"), index=True
+    )
+    method: Mapped[SettlementMethod] = mapped_column(_enum(SettlementMethod, "settlement_method"))
+    amount: Mapped[Decimal] = mapped_column(Money)
+    on: Mapped[date] = mapped_column(Date)
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("finance.categories.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

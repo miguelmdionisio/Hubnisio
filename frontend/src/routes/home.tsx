@@ -27,6 +27,8 @@ import { currentMonth, monthStart } from '@/lib/months';
 import { cn } from '@/lib/utils';
 import { accountTotals, BALANCE_LABELS, countsInTotal } from './finance/balances';
 import { DayBars } from './finance/spending/charts';
+import { balanceLabel } from './finance/splits/splits';
+import { useSplits } from './finance/splits/use-splits';
 import { TransactionDays } from './finance/transaction-rows';
 import { useAccounts } from './finance/use-accounts';
 import { useConnections, useSyncOnOpen } from './finance/use-connections';
@@ -111,6 +113,7 @@ export function HomePage() {
       <div className="grid gap-x-10 md:grid-cols-[1.2fr_1fr]">
         <Budgets />
         <ComingUp />
+        <Owed />
       </div>
     </>
   );
@@ -284,6 +287,34 @@ function Budgets() {
           </>
         )}
       </QueryView>
+    </section>
+  );
+}
+
+/** What others owe, once a payment has been split. */
+function Owed() {
+  const { data } = useSplits();
+  if (!data?.people.some((person) => person.entries > 0)) return null;
+  const open = data.people.filter((person) => Number(person.balance) !== 0).length;
+  return (
+    <section aria-labelledby="owed" className="min-w-0">
+      <SectionTitle
+        id="owed"
+        link={
+          <Link to="/finance/splits" className={linkClass}>
+            Splits
+            <ChevronRight className="size-4" aria-hidden />
+          </Link>
+        }
+      >
+        {balanceLabel(data.net)}
+      </SectionTitle>
+      <Figure>{eur(Math.abs(Number(data.net)))}</Figure>
+      {open > 0 && (
+        <Sub>
+          {open} {open === 1 ? 'person' : 'people'}
+        </Sub>
+      )}
     </section>
   );
 }

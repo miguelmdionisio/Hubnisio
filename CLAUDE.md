@@ -63,7 +63,8 @@ A private, self-hosted personal hub, one app per domain; finance first. Decision
   - Categories, Merchants, Rules and Bank connections still have their old layout.
 - **M11 splits in progress** (approved 2026-12-25; [plan](docs/design/m11-splits.md), [ADR-0012](docs/adr/0012-splits.md), mock in `docs/design/m11-mock/`): splitting payments with other people, and a one-tap switch between Finance and Health; slices S1–S5.
   - S1 done: the domain switch, a round button beside the phone's tab bar and a two-part control in the sidebar. `lib/last-page.ts` keeps each domain's last page; `domainForPath` gives none for settings and setup, which keep the domain they were opened from.
-  - Next: S2, whose migration (0032) needs a tested backup of the server first.
+  - S2 built (migration 0032), **not on the server**: deploying it needs a tested backup of the server first. `finance/splits.py` (dividing, balances, `lent_amounts`), `splits_api.py`, pages in `routes/finance/splits/`, the editor inside the transaction sheet. Of a split payment only the own part is spending: every sum over transactions adds `lent_amounts`, and write-offs (`settlements`) are spending with no transaction. The editor divides with `splits/divide.ts`, the twin of `divide` in `splits.py`.
+  - Next: S3, money back (migration 0033).
 - **Waiting on the user:**
   - trying the three setup guides against the real sites, on the iPhone and the desktop, and correcting their wording;
   - deleting the old key files, which nothing reads any more (`secrets/enable-banking.pem`, `secrets/trading212/`, `secrets/garmin/`), once syncs have run for a few days with the keys in the database;

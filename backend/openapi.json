@@ -1924,6 +1924,380 @@
         }
       }
     },
+    "/api/finance/splits": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Get Splits",
+        "description": "Who owes the user, and whom the user owes.",
+        "operationId": "getSplits",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitsOverview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/people": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Add Split Person",
+        "operationId": "addSplitPerson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitPersonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPersonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/people/{person_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Get Split Person",
+        "operationId": "getSplitPerson",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPersonDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Update Split Person",
+        "description": "Rename or archive. An archived person keeps their balance, but can't join new splits.",
+        "operationId": "updateSplitPerson",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitPersonUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPersonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Delete Split Person",
+        "description": "Only without any history: past spending depends on it. Archive the others.",
+        "operationId": "deleteSplitPerson",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions/{transaction_id}/split": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Split Transaction",
+        "description": "Split a payment with other people, or change how it's split.",
+        "operationId": "splitTransaction",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/{split_id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Delete Split",
+        "description": "The payment is all the user's again, and nobody owes anything on it. What they already\nsettled stays, as credit.",
+        "operationId": "deleteSplit",
+        "parameters": [
+          {
+            "name": "split_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Split Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/people/{person_id}/settlements": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Add Settlement",
+        "description": "Cash paid back, by them or by the user, or a debt written off.",
+        "operationId": "addSettlement",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettlementIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitPersonOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/settlements/{settlement_id}": {
+      "delete": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Delete Settlement",
+        "operationId": "deleteSettlement",
+        "parameters": [
+          {
+            "name": "settlement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Settlement Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/finance/categories": {
       "get": {
         "tags": [
@@ -10627,6 +11001,56 @@
         ],
         "title": "SetKind"
       },
+      "SettlementIn": {
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/SettlementMethod"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "title": "On"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "amount",
+          "on"
+        ],
+        "title": "SettlementIn"
+      },
+      "SettlementMethod": {
+        "type": "string",
+        "enum": [
+          "cash",
+          "write_off"
+        ],
+        "title": "SettlementMethod"
+      },
       "Signal": {
         "properties": {
           "key": {
@@ -11265,6 +11689,371 @@
           "share"
         ],
         "title": "SpendingRank"
+      },
+      "SplitEntryOut": {
+        "properties": {
+          "on": {
+            "type": "string",
+            "format": "date",
+            "title": "On"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "split_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Split Id"
+          },
+          "transaction_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transaction Id"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "settlement_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Settlement Id"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SettlementMethod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on",
+          "amount",
+          "title",
+          "split_id",
+          "transaction_id",
+          "total",
+          "currency",
+          "settlement_id",
+          "method",
+          "category_id"
+        ],
+        "title": "SplitEntryOut",
+        "description": "A line of a person's history: a split payment, or a settlement."
+      },
+      "SplitIn": {
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/SplitMethod"
+          },
+          "own_parts": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 0.0,
+            "title": "Own Parts",
+            "default": 1
+          },
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/SplitShareIn"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Shares"
+          }
+        },
+        "type": "object",
+        "required": [
+          "method",
+          "shares"
+        ],
+        "title": "SplitIn"
+      },
+      "SplitMethod": {
+        "type": "string",
+        "enum": [
+          "equal",
+          "amounts",
+          "parts"
+        ],
+        "title": "SplitMethod"
+      },
+      "SplitPersonDetail": {
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/SplitPersonOut"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/SplitEntryOut"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person",
+          "entries"
+        ],
+        "title": "SplitPersonDetail"
+      },
+      "SplitPersonIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "SplitPersonIn"
+      },
+      "SplitPersonOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "archived": {
+            "type": "boolean",
+            "title": "Archived"
+          },
+          "balance": {
+            "type": "string",
+            "title": "Balance"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          },
+          "unconverted": {
+            "type": "integer",
+            "title": "Unconverted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "archived",
+          "balance",
+          "entries",
+          "unconverted"
+        ],
+        "title": "SplitPersonOut",
+        "description": "Somebody the user splits payments with: a name, not a user of the hub."
+      },
+      "SplitPersonUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 60,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          }
+        },
+        "type": "object",
+        "title": "SplitPersonUpdate"
+      },
+      "SplitShareIn": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "parts": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Parts",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id"
+        ],
+        "title": "SplitShareIn"
+      },
+      "SplitShareOut": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "parts": {
+            "type": "integer",
+            "title": "Parts"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "name",
+          "amount",
+          "parts"
+        ],
+        "title": "SplitShareOut"
+      },
+      "SplitsOverview": {
+        "properties": {
+          "net": {
+            "type": "string",
+            "title": "Net"
+          },
+          "owed_to_you": {
+            "type": "string",
+            "title": "Owed To You"
+          },
+          "you_owe": {
+            "type": "string",
+            "title": "You Owe"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/SplitPersonOut"
+            },
+            "type": "array",
+            "title": "People"
+          }
+        },
+        "type": "object",
+        "required": [
+          "net",
+          "owed_to_you",
+          "you_owe",
+          "people"
+        ],
+        "title": "SplitsOverview"
       },
       "SpreadOut": {
         "properties": {
@@ -12752,6 +13541,20 @@
             },
             "type": "array",
             "title": "Rule Tags"
+          },
+          "own_amount": {
+            "type": "string",
+            "title": "Own Amount"
+          },
+          "split": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionSplit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -12778,7 +13581,9 @@
           "transfer",
           "note",
           "tags",
-          "rule_tags"
+          "rule_tags",
+          "own_amount",
+          "split"
         ],
         "title": "TransactionOut"
       },
@@ -12809,6 +13614,37 @@
           "next_cursor"
         ],
         "title": "TransactionPage"
+      },
+      "TransactionSplit": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "method": {
+            "$ref": "#/components/schemas/SplitMethod"
+          },
+          "own_parts": {
+            "type": "integer",
+            "title": "Own Parts"
+          },
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/SplitShareOut"
+            },
+            "type": "array",
+            "title": "Shares"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "method",
+          "own_parts",
+          "shares"
+        ],
+        "title": "TransactionSplit"
       },
       "TransactionStatus": {
         "type": "string",

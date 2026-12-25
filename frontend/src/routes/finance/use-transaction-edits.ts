@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import {
   approveSuggestionsMutation,
   getSpendingMonthQueryKey,
+  getSplitsQueryKey,
   listBudgetsQueryKey,
   listCategoriesQueryKey,
   listCounterpartiesQueryKey,
@@ -33,6 +34,8 @@ export function invalidateUserLayer(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: listCounterpartiesQueryKey() });
   queryClient.invalidateQueries({ queryKey: getSpendingMonthQueryKey() });
   queryClient.invalidateQueries({ queryKey: listBudgetsQueryKey() });
+  queryClient.invalidateQueries({ queryKey: getSplitsQueryKey() });
+  queryClient.invalidateQueries({ queryKey: [{ _id: 'getSplitPerson' }] }); // whoever's open
 }
 
 /**

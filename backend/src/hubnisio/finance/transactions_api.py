@@ -8,6 +8,7 @@ import binascii
 import uuid
 from collections.abc import Sequence
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
@@ -41,6 +42,7 @@ from hubnisio.finance.scoping import (
     own_transfer,
     visible_account_ids,
 )
+from hubnisio.finance.splits import SplitOf, splits_of
 
 router = APIRouter(prefix="/finance", tags=["finance"])
 
@@ -127,7 +129,7 @@ async def list_transactions(
     ).all()
     page = rows[:limit]
     return schemas.TransactionPage(
-        items=[_out(row) for row in page],
+        items=await transactions_out(session, principal, page),
         next_cursor=_encode_cursor(page[-1].Transaction) if len(rows) > limit else None,
     )
 
@@ -143,6 +145,8 @@ async def update_transaction(
     the field back to them."""
     transaction = await _visible_transaction(session, principal, transaction_id)
     fields = body.model_fields_set
+    if body.kind in (TransactionKind.TRANSFER, TransactionKind.INCOME):
+        await _refuse_split(session, principal, [transaction.id])
     annotation = await session.get(TransactionAnnotation, (transaction.id, principal.user_id))
     if annotation is None:
         annotation = TransactionAnnotation(
@@ -237,6 +241,7 @@ async def link_transfer(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A transfer is between two accounts."
         )
+    await _refuse_split(session, principal, [outgoing.id, incoming.id])
     already = await session.scalar(
         select(func.count())
         .select_from(Transfer)
@@ -311,8 +316,18 @@ async def load_transactions(
     return await _load(session, principal, ids)
 
 
-def transaction_out(row: Any) -> schemas.TransactionOut:
-    return _out(row)
+async def transactions_out(
+    session: AsyncSession, principal: Principal, rows: Sequence[Any]
+) -> list[schemas.TransactionOut]:
+    """Rows of `transactions_query` as the API shows them, with their splits."""
+    splits = await splits_of(session, principal.user_id, [row.Transaction.id for row in rows])
+    return [_out(row, splits.get(row.Transaction.id)) for row in rows]
+
+
+async def visible_transaction(
+    session: AsyncSession, principal: Principal, transaction_id: uuid.UUID
+) -> Transaction:
+    return await _visible_transaction(session, principal, transaction_id)
 
 
 async def visible_accounts(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
@@ -352,7 +367,7 @@ def _query(principal: Principal) -> TransactionRows:
     )
 
 
-def _out(row: Any) -> schemas.TransactionOut:
+def _out(row: Any, split: SplitOf | None) -> schemas.TransactionOut:
     transaction: Transaction = row.Transaction
     annotation: TransactionAnnotation | None = row.TransactionAnnotation
     assignment: CategoryAssignment | None = row.CategoryAssignment
@@ -428,6 +443,26 @@ def _out(row: Any) -> schemas.TransactionOut:
         note=annotation.note if annotation else None,
         tags=list(annotation.tags) if annotation else [],
         rule_tags=list(annotation.rule_tags) if annotation else [],
+        own_amount=transaction.amount
+        + (sum((share.amount for share in split.shares), Decimal()) if split else 0),
+        split=(
+            schemas.TransactionSplit(
+                id=split.id,
+                method=split.method,
+                own_parts=split.own_parts,
+                shares=[
+                    schemas.SplitShareOut(
+                        person_id=share.person_id,
+                        name=share.name,
+                        amount=share.amount,
+                        parts=share.parts,
+                    )
+                    for share in split.shares
+                ],
+            )
+            if split
+            else None
+        ),
     )
 
 
@@ -436,7 +471,7 @@ async def _load(
 ) -> list[schemas.TransactionOut]:
     rows = (await session.execute(_query(principal).where(Transaction.id.in_(ids)))).all()
     by_id = {row.Transaction.id: row for row in rows}
-    return [_out(by_id[id_]) for id_ in ids if id_ in by_id]
+    return await transactions_out(session, principal, [by_id[id_] for id_ in ids if id_ in by_id])
 
 
 async def _visible(session: AsyncSession, principal: Principal) -> set[uuid.UUID]:
@@ -455,6 +490,15 @@ async def _visible_transaction(
     if transaction is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such transaction.")
     return transaction
+
+
+async def _refuse_split(
+    session: AsyncSession, principal: Principal, ids: Sequence[uuid.UUID]
+) -> None:
+    if await splits_of(session, principal.user_id, ids):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This payment is split. Remove the split first."
+        )
 
 
 async def _usable_category(

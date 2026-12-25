@@ -35,12 +35,13 @@ from hubnisio.finance.models import (
     Counterparty,
     CounterpartyAlias,
     Rule,
+    Settlement,
     Transaction,
     TransactionAnnotation,
 )
 from hubnisio.finance.scoping import visible_account_ids
 from hubnisio.finance.transactions_api import (
-    transaction_out,
+    transactions_out,
     transactions_query,
     visible_accounts,
 )
@@ -200,6 +201,11 @@ async def delete_category(
             select(func.count())
             .select_from(Counterparty)
             .where(Counterparty.default_category_id == category.id)
+        )
+        or await session.scalar(
+            select(func.count())
+            .select_from(Settlement)
+            .where(Settlement.category_id == category.id)
         )
         or any(
             isinstance(action, SetCategory) and action.category_id == category.id
@@ -438,7 +444,7 @@ async def preview_rule(
     ]
     return schemas.RulePreview(
         matches=len(matching),
-        examples=[transaction_out(row) for row in matching[:PREVIEW_EXAMPLES]],
+        examples=await transactions_out(session, principal, matching[:PREVIEW_EXAMPLES]),
     )
 
 

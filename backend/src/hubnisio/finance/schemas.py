@@ -18,7 +18,9 @@ from hubnisio.finance.models import (
     RecurringStatus,
     Review,
     RuleMatch,
+    SettlementMethod,
     Source,
+    SplitMethod,
     TransactionKind,
     TransactionStatus,
 )
@@ -164,6 +166,20 @@ class TransactionTransfer(BaseModel):
     source: Source
 
 
+class SplitShareOut(BaseModel):
+    person_id: uuid.UUID
+    name: str
+    amount: Decimal  # what they owe of it, in the payment's currency
+    parts: int
+
+
+class TransactionSplit(BaseModel):
+    id: uuid.UUID
+    method: SplitMethod
+    own_parts: int
+    shares: list[SplitShareOut]  # the others; the user has the rest
+
+
 class TransactionOut(BaseModel):
     id: uuid.UUID
     account_id: uuid.UUID
@@ -189,6 +205,8 @@ class TransactionOut(BaseModel):
     note: str | None
     tags: list[str]  # added by hand
     rule_tags: list[str]  # added by rules
+    own_amount: Decimal  # signed: the user's own part of a split payment, else all of it
+    split: TransactionSplit | None
 
 
 class TransactionPage(BaseModel):
@@ -633,3 +651,74 @@ class UpcomingPayment(BaseModel):
     amount: Decimal  # signed, in the series' currency
     currency: str
     amount_eur: Decimal | None  # at today's rate; None without one
+
+
+# Splits (finance/splits_api.py)
+
+
+class SplitPersonIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class SplitPersonUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    archived: bool | None = None
+
+
+class SplitPersonOut(BaseModel):
+    """Somebody the user splits payments with: a name, not a user of the hub."""
+
+    id: uuid.UUID
+    name: str
+    archived: bool
+    balance: Decimal  # euros; above zero they owe the user
+    entries: int  # splits and settlements; without any they can be deleted
+    unconverted: int  # splits left out of the balance: no exchange rate for their day
+
+
+class SplitsOverview(BaseModel):
+    net: Decimal  # euros; above zero the user is owed
+    owed_to_you: Decimal
+    you_owe: Decimal
+    people: list[SplitPersonOut]
+
+
+class SplitEntryOut(BaseModel):
+    """A line of a person's history: a split payment, or a settlement."""
+
+    on: date
+    amount: Decimal | None  # how it moved what they owe, in euros; null without a rate
+    title: str | None  # a split's
+    split_id: uuid.UUID | None
+    transaction_id: uuid.UUID | None  # null on a split: its payment is gone
+    total: Decimal | None  # the whole payment, in its currency
+    currency: str | None
+    settlement_id: uuid.UUID | None
+    method: SettlementMethod | None
+    category_id: uuid.UUID | None  # a write-off's
+
+
+class SplitPersonDetail(BaseModel):
+    person: SplitPersonOut
+    entries: list[SplitEntryOut]  # newest first
+
+
+class SplitShareIn(BaseModel):
+    person_id: uuid.UUID
+    amount: Decimal | None = Field(default=None, gt=0, max_digits=15, decimal_places=2)
+    parts: int = Field(default=1, ge=1, le=99)
+
+
+class SplitIn(BaseModel):
+    method: SplitMethod
+    own_parts: int = Field(default=1, ge=0, le=99)  # 0: all of it was for the others
+    shares: list[SplitShareIn] = Field(min_length=1, max_length=30)
+
+
+class SettlementIn(BaseModel):
+    method: SettlementMethod
+    # Euros. Above zero they owe less: they paid the user, or it's written off. Below, the user
+    # paid them.
+    amount: Decimal = Field(max_digits=15, decimal_places=2)
+    on: date
+    category_id: uuid.UUID | None = None  # a write-off's: an expense category
