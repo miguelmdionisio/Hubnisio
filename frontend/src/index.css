@@ -13,6 +13,7 @@
   --color-faint: var(--faint);
   --color-track: var(--track);
   --color-good: var(--good);
+  --color-on-domain: var(--on-domain);
   --color-primary-soft: var(--primary-soft);
   --shadow-pop: var(--pop-shadow);
   --color-sidebar-ring: var(--sidebar-ring);
@@ -191,6 +192,18 @@
   --zone-5: oklch(0.56 0.21 340);
 }
 
+/* Each domain's accent under its own name, for the marks that switch between them. */
+:root {
+  --domain-finance: #2766cf;
+  --domain-health: #b04e08;
+  --on-domain: #ffffff;
+}
+.dark {
+  --domain-finance: #6b8cff;
+  --domain-health: #ff9f5a;
+  --on-domain: #0d0e13;
+}
+
 /* One accent per domain: the shell sets data-domain on <html> from the route, and `primary`
  * follows it. Finance is the default above. Health is orange; the light value keeps 4.5:1 for
  * its text on white, on its soft fill and on soft; white on it too. */
@@ -297,8 +310,10 @@
 
 /* The phone's tab bar and segmented controls: the fill glides to what's chosen, and keeps close
  * to a finger sliding along. */
-.tab-bar {
+.tab-dock {
   view-transition-name: tab-bar;
+}
+.tab-bar {
   transition: scale 0.28s cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 .tab-highlight,

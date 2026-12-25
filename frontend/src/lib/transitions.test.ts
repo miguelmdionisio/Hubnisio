@@ -10,6 +10,7 @@ test('detail pages slide in and back out; other moves are instant', () => {
   expect(
     slideFor('/finance/spending/category/c1', '/finance/spending/merchant/m1'),
   ).toBeUndefined();
+  expect(slideFor('/', '/health/activities/42')).toBeUndefined(); // switching domain
   expect(slideFor(undefined, '/finance/spending/category/c1')).toBeUndefined(); // first load
 });
 

@@ -1,8 +1,7 @@
 # Navigation (B1)
 
 Chosen by the user on 2026-10-28 from the sketches in `.impeccable/mocks/` (`navigation.html`, `navigation-b.html`, option B1). Built in M7 F1 (`frontend/src/components/app-shell.tsx`, config in `components/domains.ts`). Not built yet:
-- the icon-only sidebar below 1024px (the 200px sidebar holds down to 768px);
-- the domain switcher in the phone's page header, which waits for a second domain.
+- the icon-only sidebar below 1024px (the 200px sidebar holds down to 768px).
 
 Spending joined the sidebar (after Overview) and the tab bar (Overview, Spending, Transactions, Budgets, More) with its page in F3.
 
@@ -16,7 +15,7 @@ Spending joined the sidebar (after Overview) and the tab bar (Overview, Spending
 
 One sidebar column, about 184–200px wide, light and quiet (no coloured field).
 
-1. **Domain switcher** at the top: the domain's mark (a small square in the domain's accent colour, "€" for Finance), its name, and a chevron. Clicking it opens a menu of domains; domains not built yet don't appear. Switching domain swaps the list below and goes to that domain's first page.
+1. **Domain switch** at the top *(since M11 S1; a menu before)*: the domains side by side, each its round mark and name, the open one filled. One click opens the other on the page last left there. When the names no longer fit, a menu returns.
 2. **The domain's pages**, in groups. Finance:
    - (no heading) Overview, Transactions, Budgets, Recurring, Investments
    - **Organise:** Categories, Merchants, Rules
@@ -25,7 +24,7 @@ One sidebar column, about 184–200px wide, light and quiet (no coloured field).
 
 The current page has a subtle filled background plus the domain's accent on its icon. Icons stay (lucide, as today), 14–16px, muted until active.
 
-Below about 1024px wide the sidebar collapses to icons only (about 56px) with names as tooltips; the domain switcher becomes just its mark. (Not sketched; a reasonable default to confirm.)
+Below about 1024px wide the sidebar collapses to icons only (about 56px) with names as tooltips; the domain switch becomes just the marks. (Not sketched; a reasonable default to confirm.)
 
 Each domain owns one accent colour. It marks the domain switcher, the active nav item, the iPhone tab bar's active tab and the domain's primary emphasis. Semantic colours (good, warning, over budget) are separate from it.
 
@@ -37,7 +36,8 @@ Overview says when each account's balance was updated, and names a connection on
 
 ## iPhone (below about 768px)
 
-- **No sidebar.** A large title at the top of each page, with the period on the left above it and the **domain switcher** ("€ Finance ⌄") on the right. Tapping it opens a bottom sheet listing domains.
+- **No sidebar.** A large title at the top of each page.
+- **Domain switch** *(M11 S1; under More before)*: a round button right of the tab bar, on every page, with the other domain's mark. One tap opens that domain on the page last left there, else its first. It isn't part of the bar's slide. A third domain needs a choice here.
 - **Bottom tab bar** with four tabs for the open domain: three main pages plus **More**. Finance: Overview, Transactions, Budgets, More. The active tab is drawn in the domain's accent.
 - **More** is a page (or sheet) listing the rest of the domain's pages in the same groups as the sidebar, plus search.
 - The tab bar respects the iPhone safe area (`env(safe-area-inset-bottom)`). Mine / Household stays in each page's header, wrapping under the title when narrow.

@@ -26,7 +26,10 @@ test('the sidebar lists the domain, its pages in groups, and marks the current p
   renderAt('/finance/rules');
 
   const sidebar = within(await screen.findByRole('navigation', { name: 'Finance' }));
-  expect(screen.getByRole('button', { name: 'Domain: Finance' })).toBeDefined();
+  const domains = within(screen.getByRole('group', { name: 'Domain' }));
+  expect(domains.getByRole('button', { name: 'Finance' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
   expect(sidebar.getByText('Organise')).toBeDefined();
   expect(sidebar.getByText('Sources')).toBeDefined();
   expect(sidebar.getByRole('link', { name: 'Rules' }).getAttribute('aria-current')).toBe('page');

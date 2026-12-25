@@ -1,17 +1,8 @@
 import { Link } from '@tanstack/react-router';
-import {
-  Bell,
-  Check,
-  ChevronRight,
-  type LucideIcon,
-  Palette,
-  Search,
-  Shield,
-  Users,
-} from 'lucide-react';
+import { Bell, ChevronRight, type LucideIcon, Palette, Search, Shield, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { DomainMark, PageHeader, useIsAdmin } from '@/components/app-shell';
-import { DOMAINS, type Domain } from '@/components/domains';
+import { PageHeader, useIsAdmin } from '@/components/app-shell';
+import type { Domain } from '@/components/domains';
 import { useOpenSearch } from '@/components/search';
 import { ThemeSwitch } from '@/components/theme-switch';
 
@@ -36,7 +27,7 @@ function Group({ label, children }: { label?: string; children: ReactNode }) {
 }
 
 /**
- * On a phone, the domains to switch between, the pages the tab bar leaves out in the sidebar's
+ * On a phone, the pages the tab bar leaves out in the sidebar's
  * groups, plus search and theme. Every domain's More page is this, given its domain.
  */
 export function DomainMore({ domain }: { domain: Domain }) {
@@ -46,21 +37,6 @@ export function DomainMore({ domain }: { domain: Domain }) {
     <>
       <PageHeader title="More" />
       <div className="max-w-xl">
-        <Group label="Domains">
-          {DOMAINS.map((option) => (
-            <li key={option.id}>
-              <Link to={option.home} className={`${rowClass} hover:bg-surface-2`}>
-                <DomainMark domain={option} />
-                {option.name}
-                {option.id === domain.id ? (
-                  <Check className="size-4 text-primary" aria-hidden />
-                ) : (
-                  <ChevronRight className="size-4 text-faint" aria-hidden />
-                )}
-              </Link>
-            </li>
-          ))}
-        </Group>
         {domain.groups.map((group) => {
           const items = group.items.filter((item) => !domain.tabs.includes(item.to));
           if (items.length === 0) return null;

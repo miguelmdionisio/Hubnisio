@@ -17,7 +17,14 @@ async function tabs() {
   return { router, bar, links, highlight: within(bar).getByTestId('tab-highlight') };
 }
 
-const lit = (index: number) => `translateX(${index * 100}%)`;
+/** Where the highlight sits on a tab: past the tabs before it, each as wide as its label asks. */
+const WIDTHS = ['Overview', 'Spending', 'Transactions', 'Budgets', 'More'].map(
+  (label) => label.length + 11,
+);
+const lit = (index: number) => {
+  const before = WIDTHS.slice(0, index).reduce((total, width) => total + width, 0);
+  return `translateX(${(100 * before) / (WIDTHS[index] as number)}%)`;
+};
 
 test('sliding a finger along the tab bar moves the highlight and opens the tab it ends on', async () => {
   mockApi({});

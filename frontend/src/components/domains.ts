@@ -129,9 +129,11 @@ export const HEALTH: Domain = {
 
 export const DOMAINS: Domain[] = [FINANCE, HEALTH];
 
-/** The domain a URL belongs to: Health lives under /health, everything else is Finance. */
-export function domainForPath(pathname: string): Domain {
-  return pathname === '/health' || pathname.startsWith('/health/') ? HEALTH : FINANCE;
+/** The domain a URL belongs to; none for the hub's own pages (settings, setup, signing in). */
+export function domainForPath(pathname: string): Domain | undefined {
+  if (pathname === '/health' || pathname.startsWith('/health/')) return HEALTH;
+  if (pathname === '/' || pathname.startsWith('/finance/')) return FINANCE;
+  return undefined;
 }
 
 export function navItems(domain: Domain): NavItem[] {

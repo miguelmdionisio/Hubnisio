@@ -1,14 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, Outlet, useNavigate, useRouter, useRouterState } from '@tanstack/react-router';
-import { Check, ChevronDown, Search, Shield, Users, WifiOff } from 'lucide-react';
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, Outlet, useRouter, useRouterState } from '@tanstack/react-router';
+import { Search, Shield, Users, WifiOff } from 'lucide-react';
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { getMeOptions } from '@/api/@tanstack/react-query.gen';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Toaster } from '@/components/ui/sonner';
 import { handleSignedOut } from '@/lib/auth';
+import { forgetPages, lastDomainId, rememberPage, wayBackTo } from '@/lib/last-page';
 import { useHubUnreachable } from '@/lib/reachability';
 import { ThemeProvider } from '@/lib/theme';
 import { slideFor } from '@/lib/transitions';
+import { cn } from '@/lib/utils';
 import { syncBanksNow } from '@/routes/finance/use-connections';
 import { DOMAINS, type Domain, domainForPath, FINANCE, HEALTH } from './domains';
 import { EdgeSwipeBack } from './edge-swipe-back';
@@ -26,7 +27,11 @@ const SIGNED_OUT_PAGES = new Set(['/login', '/enrol']);
 export function AppShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   useSignInWhenRefused();
-  if (SIGNED_OUT_PAGES.has(pathname)) {
+  const signedOut = SIGNED_OUT_PAGES.has(pathname);
+  useEffect(() => {
+    if (signedOut) forgetPages(); // whoever signs in next starts at the front
+  }, [signedOut]);
+  if (signedOut) {
     return (
       <ThemeProvider>
         <Outlet />
@@ -66,6 +71,8 @@ function Shell() {
   useLayoutEffect(() => {
     document.documentElement.dataset.domain = domain.id;
   }, [domain.id]);
+  const { pathname, href } = useRouterState({ select: (state) => state.location });
+  useLayoutEffect(() => rememberPage(pathname, href), [pathname, href]);
   useDetailPageOpensAtTop();
   const queryClient = useQueryClient();
   const syncBeforeRefresh = useCallback(() => syncBanksNow(queryClient), [queryClient]);
@@ -137,9 +144,12 @@ function useDetailPageOpensAtTop() {
   }, [pathname]);
 }
 
-/** The domain the current URL belongs to. */
+/** The domain the current URL belongs to; on settings and setup, the one they were opened from. */
 export function useCurrentDomain(): Domain {
-  return domainForPath(useRouterState({ select: (state) => state.location.pathname }));
+  const own = domainForPath(useRouterState({ select: (state) => state.location.pathname }));
+  if (own) return own;
+  const last = lastDomainId();
+  return DOMAINS.find((domain) => domain.id === last) ?? FINANCE;
 }
 
 /** Whether to show the way to the People page. The API decides who may use it. */
@@ -152,7 +162,7 @@ function Sidebar({ domain }: { domain: Domain }) {
   const isAdmin = useIsAdmin();
   return (
     <aside className="sticky top-0 hidden h-dvh w-[200px] shrink-0 flex-col overflow-y-auto border-r bg-sidebar px-2 py-3 text-[13.5px] text-sidebar-foreground md:flex">
-      <DomainSwitcher domain={domain} />
+      <DomainSwitch domain={domain} />
       <nav aria-label={domain.name} className="flex flex-col gap-px">
         {domain.groups.map((group) => (
           <div key={group.label ?? ''} className="flex flex-col gap-px">
@@ -211,10 +221,15 @@ function Sidebar({ domain }: { domain: Domain }) {
   );
 }
 
-export function DomainMark({ domain }: { domain: Domain }) {
+/** A domain's round mark, in its own accent whichever domain is open. */
+export function DomainMark({ domain, className }: { domain: Domain; className?: string }) {
   return (
     <b
-      className="grid size-[22px] shrink-0 place-items-center rounded-full bg-sidebar-primary text-xs text-sidebar-primary-foreground"
+      className={cn(
+        'grid size-[22px] shrink-0 place-items-center rounded-full text-xs text-on-domain',
+        className,
+      )}
+      style={{ background: `var(--domain-${domain.id})` }}
       aria-hidden
     >
       {domain.mark}
@@ -222,43 +237,43 @@ export function DomainMark({ domain }: { domain: Domain }) {
   );
 }
 
-/** The hub's domains; only built ones are listed. Switching goes to that domain's first page. */
-function DomainSwitcher({ domain }: { domain: Domain }) {
-  const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+/** Opens another domain on the page last left there, else on its first page. */
+export function useSwitchDomain(): (domain: Domain) => void {
+  const router = useRouter();
+  return (domain) => {
+    for (const href of wayBackTo(domain)) router.history.push(href);
+  };
+}
+
+/** Desktop: the domains side by side, one click each. */
+function DomainSwitch({ domain }: { domain: Domain }) {
+  const switchTo = useSwitchDomain();
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Domain: ${domain.name}`}
-          className="mb-2.5 flex items-center gap-[9px] rounded-lg px-2 py-1.5 text-left font-semibold text-sidebar-accent-foreground hover:bg-sidebar-accent"
-        >
-          <DomainMark domain={domain} />
-          {domain.name}
-          <ChevronDown className="ml-auto size-4 text-faint" aria-hidden />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-52 p-1.5 shadow-pop">
-        {DOMAINS.map((option) => (
+    <fieldset
+      aria-label="Domain"
+      className="mb-2.5 grid shrink-0 grid-cols-2 rounded-full bg-surface p-[3px] text-[13px]"
+    >
+      {DOMAINS.map((option) => {
+        const on = option.id === domain.id;
+        return (
           <button
-            key={option.name}
+            key={option.id}
             type="button"
-            onClick={() => {
-              setOpen(false);
-              navigate({ to: option.home });
-            }}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm font-medium hover:bg-accent"
-          >
-            <DomainMark domain={option} />
-            {option.name}
-            {option.name === domain.name && (
-              <Check className="ml-auto size-4 text-primary" aria-hidden />
+            aria-pressed={on}
+            onClick={() => !on && switchTo(option)}
+            className={cn(
+              'tap-area flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-full font-medium transition-colors [--tap-x:0px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
+              on
+                ? 'bg-surface-2 font-semibold text-foreground'
+                : 'text-muted-foreground hover:text-foreground',
             )}
+          >
+            <DomainMark domain={option} className="size-[18px] text-[10.5px]" />
+            {option.name}
           </button>
-        ))}
-      </PopoverContent>
-    </Popover>
+        );
+      })}
+    </fieldset>
   );
 }
 

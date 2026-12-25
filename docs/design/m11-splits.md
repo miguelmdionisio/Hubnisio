@@ -109,6 +109,10 @@ One at a time, each committed and pushed once its checks pass. Every new route j
 
 - The button, the sidebar control, the remembered page, and More without Domains. Frontend only. `navigation.md` and DESIGN.md updated.
 - **Done when:** one tap switches from any page and back to the same page, targets are 44px, labels fit at 375px, and the user has tried it on the iPhone.
+- **Built** on 2026-12-25; the user's try on the iPhone is left.
+  - "Transactions" didn't fit five equal tabs at 375px, so a tab is now as wide as its label asks. Measured in WebKit at 375px and 393px.
+  - The last pages are kept for the browser tab, or until the installed app closes, and signing out forgets them. A bank's return address, which holds a one-time code, is never kept.
+  - Coming back to a detail page, its Back button still opens its list.
 
 ### S2: People, splits and your part
 

@@ -1,3 +1,5 @@
+import { domainForPath } from '@/components/domains';
+
 /**
  * Page transitions (M9 P5): a detail page slides in from the right and back out to the right;
  * every other change (tabs, filters, the sidebar) is instant. Off with reduced motion. The
@@ -17,6 +19,8 @@ export type SlideType = 'slide-forward' | 'slide-back';
 /** Which slide a move from one path to another gets, if any. */
 export function slideFor(from: string | undefined, to: string): SlideType | undefined {
   if (from === undefined || from === to) return undefined;
+  const [left, opened] = [domainForPath(from), domainForPath(to)];
+  if (left && opened && left !== opened) return undefined; // switching domain is instant
   const fromDetail = isDetailPage(from);
   const toDetail = isDetailPage(to);
   if (toDetail && !fromDetail) return 'slide-forward';
