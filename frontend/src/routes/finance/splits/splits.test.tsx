@@ -1,9 +1,14 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { expect, test } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { SplitPersonOut, TransactionOut } from '@/api/types.gen';
 import { account, categories, transaction } from '@/test/fixtures';
 import { mockApi, renderAt } from '@/test/render';
 import { type Draft, divide, toCents } from './divide';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const person = (id: string, name: string, extra: Partial<SplitPersonOut> = {}): SplitPersonOut => ({
   id,
