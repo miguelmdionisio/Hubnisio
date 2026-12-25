@@ -131,7 +131,7 @@ One at a time, each committed and pushed once its checks pass. Every new route j
 
 - Linking bank payments in both directions, partial amounts, credit, refunds of split payments, undo, remembered names, suggestions and refusals (migration 0033).
 - **Done when:** a repayment changes neither spending nor income, an ambiguous match suggests nothing, and a refused one doesn't return.
-- **Built** on 2026-12-25 (migration 0033), not live yet.
+- **Built** on 2026-12-25 (migration 0033), live the same day, rehearsed on a restored dump of the server first: every total equal.
   - A bank payment can settle with several people, once each. What's left of it stays income or spending; one that settles in full counts as neither, takes no category and leaves the review.
   - A settlement doesn't name the split it's for: what comes back covers the oldest debts first.
   - Suggestions look at euro payments of the last 60 days that match the whole debt, one part or up to three parts together. A payment with a category or kind set by hand isn't suggested. "Find payment" looks a year back.
