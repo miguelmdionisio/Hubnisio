@@ -15,5 +15,6 @@ Each significant design decision gets a short record here: the context, the opti
 | [0009](0009-health-garmin.md) | Health from Garmin | Accepted; key files replaced by ADR-0011 |
 | [0010](0010-oracle-free-server.md) | Host on an Oracle Cloud free server | Accepted |
 | [0011](0011-independent-users.md) | Independent users instead of households | Accepted |
+| [0012](0012-splits.md) | Splits count only your part | Accepted |
 
 Statuses: **Proposed** (written, awaiting sign-off), **Accepted**, **Deprecated**, **Superseded by ADR-XXXX**.

@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Splits and the domain switch</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0d0e13;--ink:#eef0f4;--soft:#181a21;--soft2:#23262f;--mute:#9aa0ab;--faint:#8a909a;--seam:#22242c;--pop:#1b1d25;--good:#4cc283;--bad:#f2675d;--fin:#6b8cff;--finsoft:#1c2440;--hea:#ff9f5a;--heasoft:#3a2414;--pri:var(--fin);--prisoft:var(--finsoft)}
+.health{--pri:var(--hea);--prisoft:var(--heasoft)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#050609;color:var(--ink);font:14px/1.45 Figtree,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:inherit}button{border:0;background:none;cursor:pointer;text-align:left;padding:0}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+h1,h2,h3,p{margin:0}
+.wrap{max-width:1180px;margin:auto;padding:28px 20px 60px}
+.top h1{font-size:26px;letter-spacing:-.02em}.top p{color:var(--mute)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 24px}
+.pill{border-radius:99px;background:var(--soft);padding:8px 14px;font-weight:600}.pill[aria-pressed=true]{background:var(--finsoft);color:var(--fin)}
+.cols{display:grid;grid-template-columns:375px minmax(0,1fr);gap:40px;align-items:start}
+@media(max-width:860px){.cols{grid-template-columns:minmax(0,1fr)}.phone{margin:auto}}
+.phone{width:375px;max-width:100%;height:780px;border-radius:44px;background:var(--bg);position:relative;overflow:hidden;box-shadow:0 0 0 1px #2a2d37}
+.scr{height:100%;overflow-y:auto;padding:26px 16px 110px;scrollbar-width:none}
+.hd{display:flex;align-items:center;gap:10px;min-height:44px;margin-bottom:14px}.hd h2{font-size:24px;letter-spacing:-.02em;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fig{text-align:center;margin:8px 0 20px}.fig b{display:block;font-size:42px;letter-spacing:-.03em;line-height:1.1;font-weight:750}.fig span{color:var(--mute)}
+.panel{background:var(--soft);border-radius:18px;padding:6px;margin-bottom:16px}
+.lab{font-size:13px;font-weight:600;color:var(--faint);margin:0 4px 6px;display:flex;justify-content:space-between}.lab button{color:var(--pri);font-weight:600}
+.row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;padding:10px;border-radius:14px;min-height:52px}button.row:hover{background:var(--soft2)}
+.row b{font-weight:600;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row small,.amt small{color:var(--mute);font-size:12.5px;display:block}
+.amt{text-align:right;font-weight:600;white-space:nowrap}.good{color:var(--good)}.mute{color:var(--mute)}.bad{color:var(--bad)}
+.av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#fff;flex:none}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}.tile{background:var(--soft);border-radius:18px;padding:14px}.tile span{color:var(--mute);font-size:13px;display:block}.tile b{font-size:20px;font-weight:700}
+.sug{background:var(--prisoft);border-radius:18px;padding:14px;margin-bottom:16px}.sug p{margin-bottom:10px}
+.btn{border-radius:99px;min-height:44px;padding:0 18px;font-weight:650;background:var(--soft2);text-align:center}.btn.on{background:var(--pri);color:var(--bg)}.btn.w{width:100%}.btn:disabled{opacity:.4}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dock{position:absolute;inset:auto 10px 14px;display:flex;gap:8px}
+.tabs{flex:1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--pop);border-radius:99px;padding:4px;box-shadow:0 16px 40px #0009,0 0 0 1px #2a2d37}
+.tabs button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 0 6px;border-radius:99px;font-size:10.5px;font-weight:500;color:var(--mute);white-space:nowrap}.tabs.tight button{font-size:10px;letter-spacing:-.02em}
+.tabs svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tabs button.on{color:var(--pri);background:var(--prisoft)}
+.flip{width:58px;border-radius:50%;background:var(--pop);display:grid;place-items:center;box-shadow:0 16px 40px #0009,0 0 0 1px #2a2d37}
+.mark{width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#0d0e13}
+.seg{display:inline-flex;background:var(--soft);border-radius:99px;padding:3px;gap:2px}.seg button{border-radius:99px;padding:6px 14px;font-weight:600;color:var(--mute);text-align:center}.seg button.on{background:var(--soft2);color:var(--ink)}
+.seg.dom button{padding:3px;opacity:.5}.seg.dom button.on{opacity:1}
+.scrim{position:absolute;inset:0;background:#000a;display:flex;align-items:flex-end}
+.sheet{background:var(--bg);width:100%;max-height:92%;overflow-y:auto;border-radius:22px 22px 0 0;padding:10px 20px 24px;scrollbar-width:none}.sheet::before{content:"";display:block;width:36px;height:4px;border-radius:9px;background:var(--soft2);margin:0 auto 14px}
+.sh{text-align:center;margin-bottom:18px}.sh b{font-size:17px}.sh strong{display:block;font-size:34px;letter-spacing:-.02em;line-height:1.2}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.chip{display:flex;align-items:center;gap:8px;background:var(--soft);border-radius:99px;padding:5px 14px 5px 5px;font-weight:600;min-height:44px}.chip .av{width:30px;height:30px;font-size:13px}.chip[aria-pressed=true]{background:var(--prisoft);color:var(--pri)}
+.in{width:92px;background:var(--soft2);border:0;border-radius:10px;padding:8px 10px;text-align:right;font-size:16px}.txt{width:100%;background:var(--soft);border:0;border-radius:12px;padding:12px;font-size:16px;margin-bottom:10px}
+.split{display:flex;height:10px;border-radius:9px;overflow:hidden;gap:2px;margin:4px 10px 10px}
+.eff h2,.desk h2{font-size:18px;margin-bottom:12px}.eff .panel{padding:8px 16px}
+.line{display:flex;justify-content:space-between;gap:12px;padding:11px 0;font-size:16px}.line b{font-weight:700}.line.sum{border-top:1px solid var(--seam)}
+.log{color:var(--mute);min-height:22px;margin-bottom:28px}
+.win{border-radius:16px;overflow:hidden;box-shadow:0 0 0 1px #2a2d37;background:var(--bg);display:grid;grid-template-columns:200px minmax(0,1fr);min-height:400px}
+.side{background:#0a0b0f;padding:12px 8px;border-right:1px solid var(--seam);font-size:13.5px;color:var(--mute)}.side .seg{display:grid;grid-template-columns:1fr 1fr;margin-bottom:12px}.side .seg button{padding:6px 4px;font-size:13px;display:flex;gap:6px;align-items:center;justify-content:center}.side .mark{width:20px;height:20px;font-size:11px}
+.side p{padding:7px 9px;border-radius:8px}.side p.on{background:#1d2029;color:var(--ink);font-weight:600}
+.main{padding:20px 24px}.main .fig{text-align:left}
+@media(max-width:560px){.win{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="top"><h1>Splits and the domain switch</h1><p>Working mock, made-up data. Everything in the phone can be tapped.</p></div>
+<div class="bar" id="jump"></div>
+<div class="cols">
+<div class="phone" id="phone"></div>
+<div>
+<section class="eff"><h2>December, in the hub's sums</h2><div class="panel" id="eff"></div><p class="log" id="log" aria-live="polite"></p></section>
+<section class="desk"><h2>Desktop</h2><div class="win" id="desk"></div></section>
+</div>
+</div>
+</div>
+<script>
+{
+const $=s=>document.querySelector(s);
+const eur=c=>'€'+(Math.abs(c)/100).toLocaleString('en-GB',{minimumFractionDigits:2,maximumFractionDigits:2});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const cents=v=>Math.max(0,Math.round((parseFloat(String(v).replace(',','.'))||0)*100));
+const P={ana:['Ana','#d84f92'],rui:['Rui','#2b93c4'],sofia:['Sofia','#e07f30']};
+const T={
+ back:{n:'Transfer from Ana',d:24,a:2000,c:'',h:'#737b88'},
+ dinner:{n:'Taberna do Mar',d:23,a:-6000,c:'Restaurants',h:'#e07f30'},
+ shop:{n:'Mercado Central',d:22,a:-4830,c:'Groceries',h:'#3a9f62'},
+ fuel:{n:'Fuel station',d:21,a:-4500,c:'Transport',h:'#2b93c4'},
+ sofia:{n:'Transfer from Sofia',d:19,a:6000,c:'',h:'#737b88'},
+ house:{n:'Weekend house',d:18,a:-24000,c:'Travel',h:'#8e62d9'}};
+// splits: shares are what each person owes; the rest of the total is mine. by: who paid (none = me)
+let S=[{t:'dinner',shares:{ana:2000,rui:2000}},{t:'house',shares:{ana:6000,rui:6000,sofia:6000}},{n:'Concert tickets',d:20,by:'rui',total:7000,mine:3500,c:'Leisure'}];
+let M=[{t:'sofia',p:'sofia',a:6000}]; // money back: from a bank payment (t) or cash
+let dom='finance',scr='splits',who='ana',sheet=null,ed=null,place='bottom',dismissed=false;
+const say=s=>$('#log').textContent=s;
+const sum=a=>a.reduce((x,y)=>x+y,0);
+const splitOf=t=>S.find(s=>s.t===t),lent=t=>sum(Object.values(splitOf(t)?.shares??{})),paid=t=>sum(M.filter(m=>m.t===t).map(m=>m.a));
+const bal=p=>sum(S.map(s=>s.by===p?-s.mine:s.shares?.[p]??0))-sum(M.filter(m=>m.p===p).map(m=>m.a));
+const net=()=>sum(Object.keys(P).map(bal));
+const spent=()=>sum(Object.keys(T).filter(t=>T[t].a<0).map(t=>-T[t].a-lent(t)))+sum(S.filter(s=>s.by).map(s=>s.mine))+sum(M.filter(m=>m.off).map(m=>m.a));
+const income=()=>sum(Object.keys(T).filter(t=>T[t].a>0).map(t=>T[t].a-paid(t)));
+const out=()=>-sum(Object.values(T).filter(t=>t.a<0).map(t=>t.a));
+const back=()=>sum(M.filter(m=>m.t).map(m=>m.a));
+const av=(p,l)=>`<span class="av" style="background:${p==='me'?'#6a6cf0':P[p][1]}" aria-hidden="true">${p==='me'?'Y':P[p][0][0]}</span>`;
+const chip=t=>`<span class="av" style="background:${T[t].h}" aria-hidden="true">${T[t].n[0]}</span>`;
+const owes=p=>{const b=bal(p);return b>0?`<span class="amt good">${eur(b)}<small>owes you</small></span>`:b<0?`<span class="amt">${eur(b)}<small>you owe</small></span>`:`<span class="amt mute">Settled</span>`};
+const ic={o:'M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z',s:'M21 12a9 9 0 1 1-9-9v9z',t:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',b:'M12 3a9 9 0 1 0 .01 0M12 8a4 4 0 1 0 .01 0',m:'M5 12h.01M12 12h.01M19 12h.01',h:'M3 12h4l3-8 4 16 3-8h4',z:'M20 14A8 8 0 1 1 10 4a7 7 0 0 0 10 10z'};
+const TABS={finance:[['overview','Overview','o'],['spending','Spending','s'],['txns','Transactions','t'],['budgets','Budgets','b'],['more','More','m']],health:[['today','Today','o'],['x1','Activities','t'],['x2','Sleep','z'],['x3','Recovery','h'],['x4','More','m']]};
+const mark=d=>`<span class="mark" style="background:var(--${d==='finance'?'fin':'hea'})">${d==='finance'?'€':'H'}</span>`;
+const topSeg=()=>place==='top'?`<span class="seg dom">${['finance','health'].map(d=>`<button data-do="dom:${d}" class="${dom===d?'on':''}" aria-label="${d==='finance'?'Finance':'Health'}" aria-pressed="${dom===d}">${mark(d)}</button>`).join('')}</span>`:'';
+const head=(t,l='')=>`<div class="hd">${l}<h2>${t}</h2>${topSeg()}</div>`;
+const txRow=t=>{const x=T[t],l=lent(t),p=paid(t),m=M.find(m=>m.t===t);return `<button class="row" data-do="sheet:${t}">${chip(t)}<span><b>${x.n}</b><small>${m?'From '+P[m.p][0]+', settles up':x.c||'No category'}</small></span><span class="amt ${x.a>0&&!p?'good':''}">${x.a>0?'+':'−'}${eur(x.a)}${l?`<small>yours ${eur(-x.a-l)}</small>`:''}</span></button>`};
+const sug=()=>dismissed||paid('back')?'':`<div class="sug"><p><b>${eur(2000)} from Ana</b><br><span class="mute">24 Dec, the same as Ana's share of Taberna do Mar</span></p><div class="two"><button class="btn on" data-do="accept">Settle it</button><button class="btn" data-do="dismiss">Not this</button></div></div>`;
+const people=()=>Object.keys(P).sort((a,b)=>Math.abs(bal(b))-Math.abs(bal(a))).map(p=>`<button class="row" data-do="person:${p}">${av(p)}<span><b>${P[p][0]}</b><small>${S.filter(s=>s.by===p||s.shares?.[p]).length} shared</small></span>${owes(p)}</button>`).join('');
+const figure=()=>{const n=net();return `<div class="fig"><b>${eur(n)}</b><span>${n>=0?'owed to you':'you owe'}</span></div>`};
+const V={
+ overview:()=>head('Overview')+`<div class="fig"><b>€2,148.20</b><span>Main account</span></div><div class="tiles"><div class="tile"><span>Spent this month</span><b>${eur(spent())}</b></div><div class="tile"><span>Left to spend</span><b>${eur(60000-spent())}</b></div><div class="tile"><span>Due in 7 days</span><b>€38.99</b></div><button class="tile" data-do="go:splits"><span>${net()>=0?'Owed to you':'You owe'}</span><b>${eur(net())}</b></button></div><p class="lab">Latest</p><div class="panel">${['back','dinner','shop'].map(txRow).join('')}</div>`,
+ txns:()=>head('Transactions')+`<p class="lab">December</p><div class="panel">${Object.keys(T).map(txRow).join('')}</div>`,
+ splits:()=>head('Splits','<button data-do="go:overview" aria-label="Back" style="font-size:24px;padding:4px 8px 4px 0">‹</button>')+figure()+sug()+`<p class="lab">People <button>New</button></p><div class="panel">${people()}</div><button class="btn on w" data-do="owe">Someone else paid</button><p class="lab" style="margin-top:18px">Groups</p><div class="panel"><div class="row"><span class="av" style="background:#6a6cf0">H</span><span><b>Home</b><small>You and Ana, half each</small></span></div><div class="row"><span class="av" style="background:#8e62d9">W</span><span><b>Weekend away</b><small>Four people, equal</small></span><span class="amt">€310.00</span></div></div>`,
+ person:()=>{const b=bal(who),L=[...S.filter(s=>s.by===who||s.shares?.[who]).map(s=>({d:s.d??T[s.t].d,n:s.n??T[s.t].n,s:s.by?`${P[who][0]} paid ${eur(s.total)}`:`You paid ${eur(T[s.t].a)}`,a:s.by?-s.mine:s.shares[who],t:s.t})),...M.filter(m=>m.p===who).map(m=>({d:m.t?T[m.t].d:25,n:m.off?'Written off':'Paid you back',s:m.off?'Now counts as your spending':m.t?'Bank payment':'Cash',a:-m.a,t:m.t}))].sort((x,y)=>y.d-x.d);
+  return head(P[who][0],'<button data-do="go:splits" aria-label="Back" style="font-size:24px;padding:4px 8px 4px 0">‹</button>')+`<div class="fig"><b>${eur(b)}</b><span>${b>0?'owes you':b<0?'you owe':'settled up'}</span></div>${b>0?`<div class="two" style="margin-bottom:8px"><button class="btn on" data-do="cash">Paid in cash</button><button class="btn" data-do="find">Find payment</button></div><div class="two" style="margin-bottom:18px"><button class="btn" data-do="copy">Copy summary</button><button class="btn" data-do="off">Write off</button></div>`:''}<p class="lab">December</p><div class="panel">${L.map(l=>`<button class="row" ${l.t?`data-do="sheet:${l.t}"`:''}><span class="mute" style="text-align:center;font-weight:600">${l.d}</span><span><b>${l.n}</b><small>${l.s}</small></span><span class="amt">${l.a<0?'−':'+'}${eur(l.a)}</span></button>`).join('')}</div>`},
+ today:()=>head('Today')+`<div class="fig"><b>7h 42m</b><span>Sleep</span></div><div class="tiles"><div class="tile"><span>Fitness</span><b>61</b></div><div class="tile"><span>Fatigue</span><b>54</b></div><div class="tile"><span>Form</span><b>+7</b></div><div class="tile"><span>Resting HR</span><b>47</b></div></div>`,
+ other:()=>head('Unchanged')+`<p class="mute">This page stays as it is.</p>`};
+function sheetHTML(){
+ if(!sheet)return'';let h='';
+ if(sheet.k==='tx'){const t=sheet.t,x=T[t],s=splitOf(t),m=M.find(m=>m.t===t);
+  h=`<div class="sh"><b>${x.n}</b><strong class="${x.a>0&&!m?'good':''}">${x.a>0?'+':'−'}${eur(x.a)}</strong><span class="mute">${x.d} December${x.c?', '+x.c:''}</span></div>`;
+  if(x.a<0)h+=s?`<p class="lab">Split <button data-do="edit:${t}">Edit</button></p><div class="panel">${bar(-x.a,s.shares)}${line('me',-x.a-lent(t),'counts in '+x.c)}${Object.entries(s.shares).map(([p,a])=>line(p,a,'')).join('')}</div>`:`<button class="btn on w" data-do="edit:${t}">Split</button><p class="lab" style="margin-top:14px">Quick</p><div class="two"><button class="btn" data-do="quick:${t}">Half with Ana</button><button class="btn" data-do="edit:${t}">Home</button></div>`;
+  else h+=m?`<p class="lab">Settles up <button data-do="undo:${t}">Undo</button></p><div class="panel">${line(m.p,m.a,'not income')}</div>`:`<p class="lab">Money back from</p><div class="chips">${Object.keys(P).map(p=>`<button class="chip" data-do="link:${t}:${p}">${av(p)}${P[p][0]}</button>`).join('')}</div><p class="mute">Counts as income until you say who it's from.</p>`;
+  h+=`<p class="lab" style="margin-top:16px">Category, merchant, note and tags</p><div class="panel"><div class="row" style="grid-template-columns:1fr"><span class="mute">As today</span></div></div>`}
+ if(sheet.k==='edit'){const x=T[ed.t];h=`<div class="sh"><b>Split ${x.n}</b><strong>${eur(x.a)}</strong></div><p class="lab">With</p><div class="chips">${Object.keys(P).map(p=>`<button class="chip" data-do="with:${p}" aria-pressed="${ed.w.includes(p)}">${av(p)}${P[p][0]}</button>`).join('')}</div><div style="text-align:center;margin-bottom:14px"><span class="seg">${[['equal','Equally'],['amounts','Amounts'],['parts','Parts']].map(([k,l])=>`<button data-do="mode:${k}" class="${ed.m===k?'on':''}" aria-pressed="${ed.m===k}">${l}</button>`).join('')}</span></div><div id="shares">${shares()}</div>${ed.w.length?`<label style="display:flex;gap:10px;align-items:center;min-height:44px;margin-bottom:8px"><input type="checkbox" id="always" style="width:20px;height:20px"> Always split ${x.n} like this</label>`:''}<button class="btn on w" id="save" data-do="save">Save split</button>`}
+ if(sheet.k==='owe')h=`<div class="sh"><b>Someone else paid</b></div><p class="lab">Who paid</p><div class="chips">${Object.keys(P).map(p=>`<button class="chip" data-do="payer:${p}" aria-pressed="${ed.p===p}">${av(p)}${P[p][0]}</button>`).join('')}</div><label class="lab" for="on">What for</label><input class="txt" id="on" value="Taxi home"><label class="lab" for="oa">Your part, €</label><input class="txt" id="oa" inputmode="decimal" value="8.50"><p class="mute" style="margin-bottom:14px">Counts as your spending on that day. Paying them back won't count again.</p><button class="btn on w" data-do="saveowe">Save</button>`;
+ return `<div class="scrim" data-do="close"><div class="sheet" role="dialog" aria-modal="true">${h}</div></div>`}
+const bar=(tot,sh)=>{const mine=tot-sum(Object.values(sh));return `<div class="split" style="margin-top:10px"><i style="flex:${Math.max(mine,0)};background:#6a6cf0"></i>${Object.entries(sh).map(([p,a])=>`<i style="flex:${a};background:${P[p][1]}"></i>`).join('')}</div>`};
+const line=(p,a,s)=>`<div class="row">${av(p)}<span><b>${p==='me'?'You':P[p][0]}</b>${s?`<small>${s}</small>`:''}</span><span class="amt">${eur(a)}</span></div>`;
+function calc(){const tot=-T[ed.t].a,o={};
+ if(ed.m==='equal')ed.w.forEach(p=>o[p]=Math.floor(tot/(ed.w.length+1)));
+ if(ed.m==='amounts')ed.w.forEach(p=>o[p]=ed.a[p]??0);
+ if(ed.m==='parts'){const n=sum(['me',...ed.w].map(p=>ed.q[p]??1))||1;ed.w.forEach(p=>o[p]=Math.floor(tot*(ed.q[p]??1)/n))}
+ return o}
+function shares(){const o=calc(),tot=-T[ed.t].a,mine=tot-sum(Object.values(o));
+ const r=(p,a)=>`<div class="row">${av(p)}<b>${p==='me'?'You':P[p][0]}</b>${ed.m==='amounts'&&p!=='me'?`<input class="in" data-in="a:${p}" aria-label="${P[p][0]}'s part in euros" inputmode="decimal" value="${(a/100).toFixed(2)}">`:ed.m==='parts'?`<span style="display:flex;gap:10px;align-items:center"><span class="mute" data-out="${p}">${eur(a)}</span><input class="in" style="width:56px" data-in="q:${p}" aria-label="${p==='me'?'Your':P[p][0]+"'s"} parts" type="number" min="0" value="${ed.q[p]??1}"></span>`:`<span class="amt" data-out="${p}">${eur(a)}</span>`}</div>`;
+ return `<div class="panel">${bar(tot,o)}${r('me',mine)}${ed.w.map(p=>r(p,o[p])).join('')}</div><p class="bad" id="over"></p>`}
+function draw(){
+ const f=dom==='finance',v=f?(V[scr]??V.other):V.today,tabs=TABS[dom],cur=f?(tabs.some(t=>t[0]===scr)?scr:'more'):'today',y=$('.scr')?.scrollTop??0,same=draw.k===dom+scr+who;draw.k=dom+scr+who;
+ $('#phone').className='phone '+(f?'':'health');
+ $('#phone').innerHTML=`<div class="scr">${v()}</div><div class="dock"><nav class="tabs ${place==='bottom'?'tight':''}" aria-label="Tabs">${tabs.map(([k,l,i])=>`<button data-do="go:${k}" class="${cur===k?'on':''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic[i]}"/></svg>${l}</button>`).join('')}</nav>${place==='bottom'?`<button class="flip" data-do="dom:${f?'health':'finance'}" aria-label="Go to ${f?'Health':'Finance'}">${mark(f?'health':'finance')}</button>`:''}</div>${sheetHTML()}`;
+ if(same)$('.scr').scrollTop=y;
+ const n=net(),i=income();
+ $('#eff').innerHTML=[['Left your accounts',eur(out())],['Paid back to you',eur(back())]].map(([a,b])=>`<div class="line"><span class="mute">${a}</span><span>${b}</span></div>`).join('')+`<div class="line sum"><b>Your spending</b><b>${eur(spent())}</b></div><div class="line"><span class="mute">Income</span><span>${eur(i)}</span></div><div class="line"><b>${n>=0?'Owed to you':'You owe'}</b><b class="${n>0?'good':''}">${eur(n)}</b></div>`;
+ $('#desk').innerHTML=`<div class="side"><span class="seg">${['finance','health'].map(d=>`<button data-do="dom:${d}" class="${dom===d?'on':''}">${mark(d)}${d==='finance'?'Finance':'Health'}</button>`).join('')}</span>${(f?['Overview','Spending','Transactions','Budgets','Splits','Recurring','Investments']:['Today','Activities','Training','Performance','Recovery','Sleep','Body']).map(l=>`<p class="${l===(f?'Splits':'Today')?'on':''}">${l}</p>`).join('')}</div><div class="main">${f?figure()+sug()+`<div class="panel">${people()}</div>`:'<h2>Today</h2><p class="mute">Health, as it is now.</p>'}</div>`;
+ document.querySelectorAll('#jump [data-place]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.place===place));
+}
+const edit=t=>{const s=splitOf(t);ed={t,w:Object.keys(s?.shares??{}),m:s?.m??'equal',a:{...(s?.shares??{})},q:{...(s?.q??{})}};if(s&&!s.m){const e=calc();if(Object.keys(e).some(p=>e[p]!==s.shares[p]))ed.m='amounts'}sheet={k:'edit'}};
+const A={
+ go:k=>{scr=k;sheet=null},person:p=>{who=p;scr='person';dom='finance';sheet=null},dom:d=>{dom=d;sheet=null},
+ sheet:t=>sheet={k:'tx',t},close:()=>sheet=null,edit,
+ quick:t=>{S.push({t,shares:{ana:Math.floor(-T[t].a/2)}});say(`${T[t].n}: only your half counts as spending now.`)},
+ with:p=>{ed.w=ed.w.includes(p)?ed.w.filter(x=>x!==p):[...ed.w,p]},
+ mode:m=>{if(m==='amounts')ed.a=calc();ed.m=m},
+ save:()=>{const o=calc(),t=ed.t;if(sum(Object.values(o))>-T[t].a)return;S=S.filter(s=>s.t!==t);if(ed.w.length)S.push({t,shares:o,m:ed.m,q:ed.q});sheet={k:'tx',t};say(ed.w.length?`Your part of ${T[t].n} is ${eur(-T[t].a-lent(t))}. The rest is owed to you, not spent.`:'Split removed.')},
+ accept:()=>{M.push({t:'back',p:'ana',a:2000});say('Ana’s €20.00 stopped counting as income and lowered what Ana owes. Your spending didn’t move.')},
+ dismiss:()=>{dismissed=true;say('It stays as income and isn’t suggested again.')},
+ link:v=>{const[t,p]=v.split(':');M.push({t,p,a:T[t].a});say(`${eur(T[t].a)} settles up with ${P[p][0]}. Anything above the debt becomes credit.`)},
+ undo:t=>{M=M.filter(m=>m.t!==t)},
+ cash:()=>{const b=bal(who);M.push({p:who,a:b});say(`${P[who][0]} settled ${eur(b)} in cash. No account changes.`)},
+ find:()=>{scr='txns';say('Would list money in that isn’t linked yet, likeliest first.')},
+ copy:()=>say(`Would copy a message: “${P[who][0]}, that’s ${eur(bal(who))}: …” with each item.`),
+ off:()=>{const b=bal(who);M.push({p:who,a:b,off:1});say(`${eur(b)} written off: it counts as your spending from today.`)},
+ owe:()=>{ed={p:'rui'};sheet={k:'owe'}},payer:p=>{ed.p=p;ed.n=$('#on').value;ed.v=$('#oa').value},
+ saveowe:()=>{const m=cents($('#oa').value);if(!m)return;S.push({n:esc($('#on').value||'Expense'),d:25,by:ed.p,total:m,mine:m,c:'Transport'});sheet=null;say(`${eur(m)} counts as spending today, though no bank payment exists.`)}};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-do]');if(!b)return;if(b.dataset.do==='close'&&e.target!==b)return;const[k,...v]=b.dataset.do.split(':');A[k]?.(v.join(':'));draw();if(k==='payer'){$('#on').value=ed.n;$('#oa').value=ed.v}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&sheet){sheet=null;draw()}});
+document.addEventListener('input',e=>{const d=e.target.dataset.in;if(!d)return;const[k,p]=d.split(':');if(k==='a')ed.a[p]=cents(e.target.value);else ed.q[p]=Math.max(0,parseInt(e.target.value)||0);
+ const o=calc(),mine=-T[ed.t].a-sum(Object.values(o));document.querySelectorAll('[data-out]').forEach(x=>x.textContent=eur(x.dataset.out==='me'?Math.max(mine,0):o[x.dataset.out]));$('#over').textContent=mine<0?eur(mine)+' too much':'';$('#save').disabled=mine<0});
+$('#jump').innerHTML=[['Overview','go:overview'],['Splits','go:splits'],['A person','person:ana'],['Split a payment','edit:shop'],['Money back','sheet:back'],['Someone else paid','owe']].map(([l,d])=>`<button class="pill" data-jump="${d}">${l}</button>`).join('')+`<span style="flex-basis:100%"></span><span class="mute" style="align-self:center">Domain switch on the phone:</span><button class="pill" data-place="bottom">Beside the tabs</button><button class="pill" data-place="top">In the header</button>`;
+$('#jump').addEventListener('click',e=>{const j=e.target.dataset.jump,p=e.target.dataset.place;if(p)place=p;if(j){dom='finance';const[k,v]=j.split(':');if(k==='edit'||k==='sheet')scr='txns';if(k==='owe')scr='splits';A[k](v)}if(j||p)draw()});
+draw();
+}
+</script>
+</body>
+</html>
