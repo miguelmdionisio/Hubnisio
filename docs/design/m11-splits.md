@@ -118,7 +118,7 @@ One at a time, each committed and pushed once its checks pass. Every new route j
 
 - Migration 0032: `people`, `splits`, `split_shares`, `settlements`. The API, the sums, the analytics views, the split editor, Splits and Person pages, cash and write-off, the Overview tile.
 - **Done when:** the bank check above holds to the cent on made-up data; budgets, Spending and the AI tools agree; and with no splits every total is the same before and after, on a copy of the live database.
-- **Built** on 2026-12-25 (migration 0032), not live yet: the server needs a tested backup first.
+- **Built** on 2026-12-25 (migration 0032), live the same day. Before it, a dump of the server was restored into a throwaway container there (all 58 tables equal), updated, and its totals compared.
   - Checked on a restored copy of the PC's fallback database: 2,354 transactions, and every monthly, daily and AI-view total is the same before and after, going down to 0031 and up again too.
   - The tables hold only what S2 uses. Who else paid, `refund_of`, a settlement's payment and the split it's for come with S3 and S4. People have no colour of their own: it follows from the name, as for merchants.
   - Shares are in the payment's currency, balances and settlements in euros, each share rounded to the cent.
