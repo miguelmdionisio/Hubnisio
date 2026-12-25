@@ -212,6 +212,30 @@ REFUSED: dict[tuple[str, str], list[Write]] = {
             {"method": "equal", "shares": [{"person_id": str(t.person)}]},
         ),
     ],
+    ("POST", "/api/finance/transactions/{transaction_id}/settlements"): [
+        lambda t, me: (
+            f"transactions/{t.transaction}/settlements",
+            {"person_id": str(t.person), "amount": "1"},
+        ),
+        lambda t, me: (
+            f"transactions/{MINE[me.private]}/settlements",
+            {"person_id": str(t.person), "amount": "1"},
+        ),
+    ],
+    ("PUT", "/api/finance/transactions/{transaction_id}/refund"): [
+        lambda t, me: (f"transactions/{t.transaction}/refund", {"split_id": str(t.split)}),
+        lambda t, me: (f"transactions/{MINE[me.private]}/refund", {"split_id": str(t.split)}),
+    ],
+    ("POST", "/api/finance/splits/dismissals"): [
+        lambda t, me: (
+            "splits/dismissals",
+            {"transaction_id": str(t.transaction), "person_id": str(t.person)},
+        ),
+        lambda t, me: (
+            "splits/dismissals",
+            {"transaction_id": str(MINE[me.private]), "person_id": str(t.person)},
+        ),
+    ],
     ("PATCH", "/api/finance/recurring/{series_id}"): [
         lambda t, me: (f"recurring/{t.series}", {"name": "Taken"})
     ],
@@ -252,6 +276,10 @@ READS: dict[str, Callable[[Theirs], list[dict[str, Any]]]] = {
         {"account_id": str(t.account), "month": "2026-10-01"}
     ],
     "/api/finance/splits/people/{person_id}": lambda t: [{"person_id": str(t.person)}],
+    "/api/finance/splits/people/{person_id}/payments": lambda t: [{"person_id": str(t.person)}],
+    "/api/finance/transactions/{transaction_id}/refundable": lambda t: [
+        {"transaction_id": str(t.transaction)}
+    ],
     "/api/health/activities/{activity_id}": lambda t: [{"activity_id": str(t.activity)}],
     "/api/health/activities/{activity_id}/file": lambda t: [{"activity_id": str(t.activity)}],
 }

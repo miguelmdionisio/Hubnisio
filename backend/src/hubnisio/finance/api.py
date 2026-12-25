@@ -38,6 +38,8 @@ from hubnisio.finance.models import (
     ProviderAccount,
     ProviderName,
     RecurringSeries,
+    Settlement,
+    SettlementDismissal,
     Source,
     Split,
     SyncRun,
@@ -587,10 +589,17 @@ async def _leave(session: AsyncSession, principal: Principal, own: AccountOwner)
             )
         )
     # The debts of a split stay; its payment is no longer theirs to see.
+    for model in (Split, Settlement):
+        await session.execute(
+            update(model)
+            .where(model.user_id == principal.user_id, model.transaction_id.in_(transactions))
+            .values(transaction_id=None)
+        )
     await session.execute(
-        update(Split)
-        .where(Split.user_id == principal.user_id, Split.transaction_id.in_(transactions))
-        .values(transaction_id=None)
+        delete(SettlementDismissal).where(
+            SettlementDismissal.user_id == principal.user_id,
+            SettlementDismissal.transaction_id.in_(transactions),
+        )
     )
     await session.execute(
         delete(RecurringSeries).where(

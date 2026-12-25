@@ -440,7 +440,7 @@ async def test_search_transactions_agrees_with_the_transactions_page(
             everything = await call(client, "search_transactions", text=" ", limit=200)
             assert {
                 t["eur_amount"] for t in everything["transactions"] if t["currency"] == "XTQ"
-            } == {"-10.00"}
+            } == ({"-10.00", "3.00"} if principal == home.owner else {"-10.00"})
             capped = await call(client, "search_transactions", limit=2)
             assert len(capped["transactions"]) == 2
             assert capped["matched"] == len(everything["transactions"])
@@ -800,7 +800,8 @@ async def test_suggest_category_takes_only_what_an_ai_may_categorize(
     # about the joint one doesn't stand in their way, nor theirs in the owner's.
     member = logins[home.member.user_id]
     her_groceries = home.member_categories["Groceries"]
-    assert await suggest(member, [hers, *data.owner_private], her_groceries) == (1, 3)
+    theirs = data.owner_private
+    assert await suggest(member, [hers, *theirs], her_groceries) == (1, len(theirs))
     assert (await assigned([hers]))[hers] == (her_groceries, Source.AI)
     manual = decided[Source.MANUAL]
     assert await suggest(member, [manual], her_groceries) == (1, 0)

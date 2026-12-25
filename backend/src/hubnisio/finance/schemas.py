@@ -177,7 +177,17 @@ class TransactionSplit(BaseModel):
     id: uuid.UUID
     method: SplitMethod
     own_parts: int
+    refund_of: uuid.UUID | None  # money back: the split it's for, and what each gets of it
     shares: list[SplitShareOut]  # the others; the user has the rest
+
+
+class TransactionSettles(BaseModel):
+    """What a payment paid back, to the user (money in) or by them (money out)."""
+
+    id: uuid.UUID
+    person_id: uuid.UUID
+    name: str
+    amount: Decimal  # in the payment's currency, without its sign
 
 
 class TransactionOut(BaseModel):
@@ -205,8 +215,9 @@ class TransactionOut(BaseModel):
     note: str | None
     tags: list[str]  # added by hand
     rule_tags: list[str]  # added by rules
-    own_amount: Decimal  # signed: the user's own part of a split payment, else all of it
+    own_amount: Decimal  # signed: less what others owe on it and what it settles
     split: TransactionSplit | None
+    settles: list[TransactionSettles]
 
 
 class TransactionPage(BaseModel):
@@ -690,7 +701,8 @@ class SplitEntryOut(BaseModel):
     amount: Decimal | None  # how it moved what they owe, in euros; null without a rate
     title: str | None  # a split's
     split_id: uuid.UUID | None
-    transaction_id: uuid.UUID | None  # null on a split: its payment is gone
+    transaction_id: uuid.UUID | None  # null on a split or a bank settlement: payment gone
+    refund: bool  # money back for a split payment
     total: Decimal | None  # the whole payment, in its currency
     currency: str | None
     settlement_id: uuid.UUID | None
@@ -722,3 +734,35 @@ class SettlementIn(BaseModel):
     amount: Decimal = Field(max_digits=15, decimal_places=2)
     on: date
     category_id: uuid.UUID | None = None  # a write-off's: an expense category
+
+
+class BankSettlementIn(BaseModel):
+    person_id: uuid.UUID
+    # How much of the payment settles, in its currency and without its sign.
+    amount: Decimal = Field(gt=0, max_digits=15, decimal_places=2)
+
+
+class RefundIn(BaseModel):
+    split_id: uuid.UUID
+
+
+class RefundableSplit(BaseModel):
+    """A split payment that money in could be the refund of."""
+
+    split_id: uuid.UUID
+    title: str
+    on: date
+    total: Decimal
+    currency: str
+    left: Decimal  # not refunded yet
+
+
+class SettlementSuggestion(BaseModel):
+    transaction: TransactionOut
+    person_id: uuid.UUID
+    name: str
+
+
+class DismissalIn(BaseModel):
+    transaction_id: uuid.UUID
+    person_id: uuid.UUID

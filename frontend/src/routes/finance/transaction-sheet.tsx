@@ -21,8 +21,10 @@ import { useIsDesktop } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import { activeGroups, useCategories } from './category-picker';
 import { MerchantPicker } from './merchant-picker';
-import { isRepayment, repaymentLabel } from './repayments';
+import { isRepayment, repaymentLabel, settledInFull } from './repayments';
+import { SettleButton, SettleEditor, Settles } from './splits/money-back';
 import { SplitEditor } from './splits/split-editor';
+import { useSplitEdits, useSplits } from './splits/use-splits';
 import { useAccounts } from './use-accounts';
 import {
   SOURCE_LABELS,
@@ -156,23 +158,28 @@ export function CategorySheet({
 const takesIncomeCategory = (transaction: TransactionOut) =>
   Number(transaction.amount) > 0 && transaction.kind === 'income';
 
-/** A transfer between the user's own accounts has no category to set. */
+/** A transfer between the user's own accounts has no category to set, nor has a debt paid. */
 export const takesCategory = (transaction: TransactionOut) =>
-  transaction.kind !== 'transfer' || transaction.category !== null;
+  !settledInFull(transaction) && (transaction.kind !== 'transfer' || transaction.category !== null);
 
-/** The parts of a split payment, or the button to split one that can be. */
+/** The parts of a split payment or what it settled, or the buttons for one that can. */
 function SplitSection({
   transaction,
   onEdit,
+  onSettle,
 }: {
   transaction: TransactionOut;
   onEdit: () => void;
+  onSettle: () => void;
 }) {
   const { data: accounts } = useAccounts();
+  const splits = useSplits();
+  const { unsplit } = useSplitEdits();
   const { split } = transaction;
   const account = accounts?.find((one) => one.id === transaction.account_id);
   const own = Math.abs(Number(transaction.own_amount));
   if (split) {
+    const refund = split.refund_of !== null;
     const parts = [
       { id: 'own', name: 'You', amount: own },
       ...split.shares.map((share) => ({
@@ -182,16 +189,19 @@ function SplitSection({
       })),
     ];
     return (
-      <section aria-label="Split" className="mt-5">
+      <section aria-label={refund ? 'Refund' : 'Split'} className="mt-5">
         <div className="mb-1.5 flex items-center justify-between">
-          <h3 className="text-[13px] font-[650] text-muted-foreground">Split</h3>
+          <h3 className="text-[13px] font-[650] text-muted-foreground">
+            {refund ? 'Refund, shared' : 'Split'}
+          </h3>
           <button
             type="button"
-            onClick={onEdit}
-            aria-label="Edit split"
+            onClick={() => (refund ? unsplit.mutate({ path: { split_id: split.id } }) : onEdit())}
+            disabled={unsplit.isPending}
+            aria-label={refund ? 'Undo refund' : 'Edit split'}
             className="tap-area text-[13px] font-semibold text-primary [--tap-x:12px] [--tap-y:14px]"
           >
-            Edit
+            {refund ? 'Undo' : 'Edit'}
           </button>
         </div>
         <ul className="rounded-2xl bg-surface px-3.5 py-1">
@@ -208,20 +218,32 @@ function SplitSection({
       </section>
     );
   }
-  // As the server checks: the user's own spending, from an account that's theirs alone.
+  if (transaction.settles.length > 0) {
+    return <Settles transaction={transaction} onAdd={onSettle} />;
+  }
+  // As the server checks: a booked payment that isn't a transfer, on an account of theirs alone.
+  const moneyIn = Number(transaction.amount) > 0;
   const can =
-    Number(transaction.amount) < 0 &&
-    transaction.kind === 'expense' &&
+    transaction.kind !== 'transfer' &&
     transaction.status === 'booked' &&
     account !== undefined &&
     account.shared_with.length === 0 &&
     !account.is_pot;
   if (!can) return null;
+  // Without anybody to settle with, only splitting makes sense.
+  const settle = (splits.data?.people.length ?? 0) > 0;
+  const canSplit = !moneyIn && transaction.kind === 'expense';
+  if (!settle && !canSplit) return null;
   return (
-    <Button variant="secondary" className="mt-3 w-full" onClick={onEdit}>
-      <Users aria-hidden />
-      Split
-    </Button>
+    <div className="mt-3 flex gap-2">
+      {canSplit && (
+        <Button variant="secondary" className="flex-1" onClick={onEdit}>
+          <Users aria-hidden />
+          Split
+        </Button>
+      )}
+      {settle && <SettleButton moneyIn={moneyIn} onClick={onSettle} />}
+    </div>
   );
 }
 
@@ -244,11 +266,18 @@ function Details({
   const amount = Number(transaction.amount);
   const busy = update.isPending || approve.isPending;
   const [splitting, setSplitting] = useState(false);
+  const [settling, setSettling] = useState(false);
   const approveIt = () => approve.mutate({ body: { transaction_ids: [transaction.id] } });
 
   if (splitting) {
     return (
       <SplitEditor transaction={transaction} title={title} onDone={() => setSplitting(false)} />
+    );
+  }
+
+  if (settling) {
+    return (
+      <SettleEditor transaction={transaction} title={title} onDone={() => setSettling(false)} />
     );
   }
 
@@ -260,7 +289,7 @@ function Details({
         <p
           className={cn(
             'text-[34px] leading-tight font-[750] tracking-[-0.02em] tabular-nums',
-            amount > 0 && !isRepayment(transaction) && 'text-good',
+            amount > 0 && !isRepayment(transaction) && !settledInFull(transaction) && 'text-good',
           )}
         >
           {signedMoney(transaction)}
@@ -306,7 +335,7 @@ function Details({
         <Fact term="Category set by">{category ? SET_BY[category.source] : '—'}</Fact>
         {category && isRepayment(transaction) && (
           <Fact term={repaymentLabel(transaction)}>
-            {`Lowers ${category.name} by ${formatMoney(transaction.amount, transaction.currency)}`}
+            {`Lowers ${category.name} by ${formatMoney(transaction.own_amount, transaction.currency)}`}
           </Fact>
         )}
       </dl>
@@ -345,7 +374,11 @@ function Details({
         />
       )}
 
-      <SplitSection transaction={transaction} onEdit={() => setSplitting(true)} />
+      <SplitSection
+        transaction={transaction}
+        onEdit={() => setSplitting(true)}
+        onSettle={() => setSettling(true)}
+      />
 
       {counterparty && (
         <Link
@@ -358,38 +391,40 @@ function Details({
       )}
 
       <div className="mt-6 space-y-5">
-        <Field
-          label="What it is"
-          hint={
-            transaction.kind_source
-              ? SOURCE_LABELS[transaction.kind_source]
-              : category
-                ? 'from the category'
-                : 'from the amount'
-          }
-        >
-          <Select
-            value={transaction.kind_source === 'manual' ? transaction.kind : AUTOMATIC}
-            onValueChange={(value) =>
-              change({ kind: value === AUTOMATIC ? null : (value as TransactionKind) })
+        {transaction.settles.length === 0 && (
+          <Field
+            label="What it is"
+            hint={
+              transaction.kind_source
+                ? SOURCE_LABELS[transaction.kind_source]
+                : category
+                  ? 'from the category'
+                  : 'from the amount'
             }
-            disabled={update.isPending}
           >
-            <SelectTrigger className="w-full" aria-label="What it is">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={AUTOMATIC}>
-                Automatic ({KINDS.find((kind) => kind.value === transaction.kind)?.label})
-              </SelectItem>
-              {KINDS.map((kind) => (
-                <SelectItem key={kind.value} value={kind.value}>
-                  {kind.label}
+            <Select
+              value={transaction.kind_source === 'manual' ? transaction.kind : AUTOMATIC}
+              onValueChange={(value) =>
+                change({ kind: value === AUTOMATIC ? null : (value as TransactionKind) })
+              }
+              disabled={update.isPending}
+            >
+              <SelectTrigger className="w-full" aria-label="What it is">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={AUTOMATIC}>
+                  Automatic ({KINDS.find((kind) => kind.value === transaction.kind)?.label})
                 </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
+                {KINDS.map((kind) => (
+                  <SelectItem key={kind.value} value={kind.value}>
+                    {kind.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        )}
 
         <Field
           label="Merchant"

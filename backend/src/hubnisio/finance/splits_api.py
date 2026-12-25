@@ -4,31 +4,50 @@ Everything here is the caller's own: `user_id` is on every query.
 """
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import NoReturn
 
 from fastapi import APIRouter, HTTPException, Response, status
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, literal, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core.auth import Principal
 from hubnisio.finance import schemas
 from hubnisio.finance.deps import CurrentPrincipal, DbSession
+from hubnisio.finance.fx.convert import eur_amount
 from hubnisio.finance.models import (
     AccountOwner,
     Category,
+    CategoryAssignment,
     CategoryKind,
     Person,
+    PersonName,
     Settlement,
+    SettlementDismissal,
     SettlementMethod,
+    Source,
     Split,
+    SplitMethod,
     SplitShare,
     Transaction,
     TransactionKind,
     TransactionStatus,
 )
-from hubnisio.finance.splits import Balance, CannotDivide, Wanted, balances, divide, history
+from hubnisio.finance.scoping import sole_account_ids
+from hubnisio.finance.splits import (
+    Balance,
+    CannotDivide,
+    Wanted,
+    balances,
+    divide,
+    history,
+    refund_shares,
+    settled_by,
+    splits_of,
+)
+from hubnisio.finance.splits_match import payments_for, sender_key, suggestions
 from hubnisio.finance.transactions_api import load_transactions, visible_transaction
 
 router = APIRouter(prefix="/finance", tags=["finance"])
@@ -121,6 +140,8 @@ async def split_transaction(
             Split.user_id == principal.user_id, Split.transaction_id == transaction.id
         )
     )
+    if await settled_by(session, principal.user_id, [transaction.id]):
+        _refuse("This payment settles a debt. Undo that first.")
     already = (
         set(
             await session.scalars(
@@ -163,6 +184,8 @@ async def split_transaction(
         SplitShare(split_id=split.id, person_id=share.person_id, amount=amount, parts=share.parts)
         for share, amount in zip(body.shares, amounts, strict=True)
     )
+    await session.flush()
+    await _share_refunds(session, split)
     await session.commit()
     (out,) = await load_transactions(session, principal, [transaction.id])
     return out
@@ -179,7 +202,11 @@ async def delete_split(
     split = await session.get(Split, split_id)
     if split is None or split.user_id != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such split.")
+    refunded = await session.get(Split, split.refund_of) if split.refund_of else None
     await session.delete(split)
+    await session.flush()
+    if refunded is not None:
+        await _share_refunds(session, refunded)  # the odd cents of the refunds that stay
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -197,6 +224,8 @@ async def add_settlement(
 ) -> schemas.SplitPersonOut:
     """Cash paid back, by them or by the user, or a debt written off."""
     balance = await _balance(session, principal, person_id)
+    if body.method is SettlementMethod.BANK:
+        _refuse("Link the bank payment itself.")
     if body.amount == 0:
         _refuse("The amount can't be zero.")
     category_id = None
@@ -232,11 +261,298 @@ async def delete_settlement(
     if settlement is None or settlement.user_id != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such settlement.")
     await session.delete(settlement)
+    await session.flush()
+    await _forget_sender(session, settlement)
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+@router.post(
+    "/transactions/{transaction_id}/settlements",
+    operation_id="settleWithTransaction",
+    status_code=status.HTTP_201_CREATED,
+)
+async def settle_with_transaction(
+    transaction_id: uuid.UUID,
+    body: schemas.BankSettlementIn,
+    session: DbSession,
+    principal: CurrentPrincipal,
+) -> schemas.TransactionOut:
+    """All or part of a bank payment pays a debt back: money in, theirs to the user; money out,
+    the user's to them. That part is neither income nor spending. Again for the same person, it
+    changes how much."""
+    transaction = await visible_transaction(session, principal, transaction_id)
+    await _own_person(session, principal, body.person_id)
+    await _check_can_settle(session, principal, transaction)
+    settled = (await settled_by(session, principal.user_id, [transaction.id])).get(
+        transaction.id, []
+    )
+    others = sum(
+        (abs(entry.amount) for entry in settled if entry.person_id != body.person_id), Decimal()
+    )
+    if body.amount + others > abs(transaction.amount):
+        _refuse("That's more than the payment.")
+    signed = body.amount if transaction.amount > 0 else -body.amount
+    euros = await session.scalar(
+        select(
+            func.round(
+                eur_amount(literal(signed), Transaction.currency, Transaction.occurred_on), 2
+            )
+        ).where(Transaction.id == transaction.id)
+    )
+    if not euros:
+        _refuse("There's no exchange rate for this payment's day.")
+    values = {"amount": euros, "transaction_amount": signed, "on": transaction.occurred_on}
+    await session.execute(
+        insert(Settlement)
+        .values(
+            id=uuid.uuid7(),
+            user_id=principal.user_id,
+            person_id=body.person_id,
+            method=SettlementMethod.BANK,
+            transaction_id=transaction.id,
+            **values,
+        )
+        .on_conflict_do_update(constraint="uq_settlements_transaction_id_person_id", set_=values)
+    )
+    if transaction.amount > 0 and (name := sender_key(transaction)):
+        await session.execute(
+            insert(PersonName).values(person_id=body.person_id, name=name).on_conflict_do_nothing()
+        )
+    await session.commit()
+    (out,) = await load_transactions(session, principal, [transaction.id])
+    return out
+
+
+@router.get("/splits/suggestions", operation_id="listSettlementSuggestions")
+async def list_settlement_suggestions(
+    session: DbSession, principal: CurrentPrincipal
+) -> list[schemas.SettlementSuggestion]:
+    """Money in that looks like somebody paying the user back. Nothing settles by itself."""
+    found = await suggestions(session, principal.user_id, date.today())
+    if not found:
+        return []
+    shown = await load_transactions(session, principal, [one.transaction_id for one in found])
+    names = {
+        balance.person.id: balance.person.name
+        for balance in await balances(session, principal.user_id)
+    }
+    return [
+        schemas.SettlementSuggestion(
+            transaction=transaction, person_id=one.person_id, name=names[one.person_id]
+        )
+        for one, transaction in zip(found, shown, strict=True)
+    ]
+
+
+@router.post(
+    "/splits/dismissals",
+    operation_id="dismissSettlement",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def dismiss_settlement(
+    body: schemas.DismissalIn, session: DbSession, principal: CurrentPrincipal
+) -> Response:
+    """This payment isn't that person paying back: don't suggest it again."""
+    transaction = await visible_transaction(session, principal, body.transaction_id)
+    await _own_person(session, principal, body.person_id)
+    await session.execute(
+        insert(SettlementDismissal)
+        .values(transaction_id=transaction.id, person_id=body.person_id, user_id=principal.user_id)
+        .on_conflict_do_nothing()
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/splits/people/{person_id}/payments", operation_id="findPersonPayments")
+async def find_person_payments(
+    person_id: uuid.UUID, session: DbSession, principal: CurrentPrincipal
+) -> list[schemas.TransactionOut]:
+    """Payments of the last year that could settle with them, the likeliest first."""
+    await _own_person(session, principal, person_id)
+    ids = await payments_for(session, principal.user_id, person_id, date.today(), FIND_LIMIT)
+    return await load_transactions(session, principal, ids)
+
+
+@router.get("/transactions/{transaction_id}/refundable", operation_id="listRefundableSplits")
+async def list_refundable_splits(
+    transaction_id: uuid.UUID, session: DbSession, principal: CurrentPrincipal
+) -> list[schemas.RefundableSplit]:
+    """The split payments this money in could be a refund of, newest first."""
+    transaction = await visible_transaction(session, principal, transaction_id)
+    splits = await session.scalars(
+        select(Split)
+        .where(
+            Split.user_id == principal.user_id,
+            Split.refund_of.is_(None),
+            Split.currency == transaction.currency,
+            Split.on <= transaction.occurred_on,
+            Split.total >= transaction.amount,
+        )
+        .order_by(Split.on.desc(), Split.id.desc())
+        .limit(FIND_LIMIT)
+    )
+    found = [(split, split.total - await _refunded(session, split.id)) for split in splits]
+    return [
+        schemas.RefundableSplit(
+            split_id=split.id,
+            title=split.title,
+            on=split.on,
+            total=split.total,
+            currency=split.currency,
+            left=left,
+        )
+        for split, left in found
+        if left >= transaction.amount
+    ]
+
+
+@router.put("/transactions/{transaction_id}/refund", operation_id="refundSplit")
+async def refund_split(
+    transaction_id: uuid.UUID,
+    body: schemas.RefundIn,
+    session: DbSession,
+    principal: CurrentPrincipal,
+) -> schemas.TransactionOut:
+    """Money back for a split payment: everyone gets their share of it, so each owes less. It
+    takes the payment's category if it has none, to lower the same spending."""
+    transaction = await visible_transaction(session, principal, transaction_id)
+    split = await session.scalar(
+        select(Split)
+        .where(Split.id == body.split_id, Split.user_id == principal.user_id)
+        .with_for_update()
+    )
+    if split is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such split.")
+    if transaction.amount <= 0 or split.refund_of is not None:
+        _refuse("Only money in can be a refund, and only of a payment.")
+    await _check_can_settle(session, principal, transaction)
+    if await settled_by(session, principal.user_id, [transaction.id]):
+        _refuse("This payment settles a debt. Undo that first.")
+    if transaction.currency != split.currency:
+        _refuse("The refund is in another currency.")
+    if transaction.amount > split.total - await _refunded(session, split.id):
+        _refuse("That's more than is left to refund.")
+    refund = Split(
+        user_id=principal.user_id,
+        transaction_id=transaction.id,
+        title=split.title,
+        on=transaction.occurred_on,
+        total=transaction.amount,
+        currency=transaction.currency,
+        method=SplitMethod.AMOUNTS,
+        refund_of=split.id,
+    )
+    session.add(refund)
+    await session.flush()
+    await _share_refunds(session, split)
+    await _take_category(session, principal, transaction.id, split.transaction_id)
+    await session.commit()
+    (out,) = await load_transactions(session, principal, [transaction.id])
+    if out.split is None:
+        # Too small for anybody to get a cent of it.
+        await session.execute(delete(Split).where(Split.id == refund.id))
+        await session.commit()
+        _refuse("There's nothing in it for the others.")
+    return out
+
+
 # Helpers
+
+FIND_LIMIT = 30
+
+
+async def _refunded(session: AsyncSession, split_id: uuid.UUID) -> Decimal:
+    query = select(func.sum(Split.total)).where(Split.refund_of == split_id)
+    return await session.scalar(query) or Decimal()
+
+
+async def _share_refunds(session: AsyncSession, split: Split) -> None:
+    """Divide what came back of a split again, as its shares are now."""
+    refunds = list(
+        await session.scalars(
+            select(Split).where(Split.refund_of == split.id).order_by(Split.on, Split.id)
+        )
+    )
+    if not refunds:
+        return
+    shares = list(
+        await session.scalars(
+            select(SplitShare).where(SplitShare.split_id == split.id).order_by(SplitShare.person_id)
+        )
+    )
+    await session.execute(
+        delete(SplitShare).where(SplitShare.split_id.in_([refund.id for refund in refunds]))
+    )
+    divided = refund_shares(
+        split.total, [share.amount for share in shares], [refund.total for refund in refunds]
+    )
+    session.add_all(
+        SplitShare(split_id=refund.id, person_id=share.person_id, amount=amount)
+        for refund, amounts in zip(refunds, divided, strict=True)
+        for share, amount in zip(shares, amounts, strict=True)
+        if amount > 0
+    )
+
+
+async def _take_category(
+    session: AsyncSession, principal: Principal, to: uuid.UUID, of: uuid.UUID | None
+) -> None:
+    assigned = select(CategoryAssignment.category_id).where(
+        CategoryAssignment.user_id == principal.user_id
+    )
+    if of is None or await session.scalar(assigned.where(CategoryAssignment.transaction_id == to)):
+        return
+    category_id = await session.scalar(assigned.where(CategoryAssignment.transaction_id == of))
+    if category_id is not None:
+        session.add(
+            CategoryAssignment(
+                user_id=principal.user_id,
+                transaction_id=to,
+                category_id=category_id,
+                source=Source.MANUAL,
+            )
+        )
+
+
+async def _forget_sender(session: AsyncSession, settlement: Settlement) -> None:
+    """An undone link was a mistake: its sender isn't this person, unless another payment of
+    theirs has the same."""
+    if settlement.transaction_id is None:
+        return
+    undone = await session.get(Transaction, settlement.transaction_id)
+    if undone is None:
+        return
+    name = sender_key(undone)
+    theirs = await session.scalars(
+        select(Transaction)
+        .join(Settlement, Settlement.transaction_id == Transaction.id)
+        .where(Settlement.person_id == settlement.person_id, Transaction.amount > 0)
+    )
+    if all(sender_key(one) != name for one in theirs):
+        await session.execute(
+            delete(PersonName).where(
+                PersonName.person_id == settlement.person_id, PersonName.name == name
+            )
+        )
+
+
+async def _check_can_settle(
+    session: AsyncSession, principal: Principal, transaction: Transaction
+) -> None:
+    if transaction.status is not TransactionStatus.BOOKED or transaction.amount == 0:
+        _refuse("This payment is still pending.")
+    alone = await session.scalar(
+        sole_account_ids(principal.user_id).where(AccountOwner.account_id == transaction.account_id)
+    )
+    if alone is None:
+        _refuse("Payments from a shared account can't be used.")
+    if transaction.id in await splits_of(session, principal.user_id, [transaction.id]):
+        _refuse("This payment is split. Remove the split first.")
+    (shown,) = await load_transactions(session, principal, [transaction.id])
+    if shown.kind is TransactionKind.TRANSFER and not shown.settles:
+        _refuse("This is a transfer.")
 
 
 def _refuse(detail: str) -> NoReturn:

@@ -15,6 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.finance.models import (
+    Settlement,
     Source,
     Split,
     Transaction,
@@ -57,14 +58,15 @@ async def detect_transfers(
             )
         )
     )
-    # Nor is a payment split with somebody.
-    not_transfers.update(
-        await session.scalars(
-            select(Transaction.id)
-            .join(Split, Split.transaction_id == Transaction.id)
-            .where(Split.user_id == user_id)
+    # Nor is a payment split with somebody, or paying a debt back.
+    for model in (Split, Settlement):
+        not_transfers.update(
+            await session.scalars(
+                select(Transaction.id)
+                .join(model, model.transaction_id == Transaction.id)
+                .where(model.user_id == user_id)
+            )
         )
-    )
 
     query = select(
         Transaction.id,

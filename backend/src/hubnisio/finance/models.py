@@ -161,6 +161,7 @@ class SplitMethod(enum.StrEnum):
 class SettlementMethod(enum.StrEnum):
     CASH = "cash"
     WRITE_OFF = "write_off"
+    BANK = "bank"
 
 
 class FxSource(enum.StrEnum):
@@ -920,6 +921,10 @@ class Split(Base):
     currency: Mapped[str] = mapped_column(String(3))
     method: Mapped[SplitMethod] = mapped_column(_enum(SplitMethod, "split_method"))
     own_parts: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    # Set on money back for a split payment: its shares lower what each person owes.
+    refund_of: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("finance.splits.id", ondelete="CASCADE"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -944,12 +949,15 @@ class SplitShare(Base):
 
 
 class Settlement(Base):
-    """What lowers a debt other than a bank payment, in euros. Positive: the person owes less.
-    A write-off is spending on its day, in its category."""
+    """What lowers a debt, in euros. Positive: the person owes less. A write-off is spending on
+    its day, in its category."""
 
     __tablename__ = "settlements"
     __table_args__ = (
         CheckConstraint("amount <> 0", name="ck_settlements_amount"),
+        UniqueConstraint(
+            "transaction_id", "person_id", name="uq_settlements_transaction_id_person_id"
+        ),
         Index("ix_settlements_user_id_on", "user_id", "on"),
         {"schema": SCHEMA},
     )
@@ -965,4 +973,37 @@ class Settlement(Base):
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.categories.id", ondelete="SET NULL")
     )
+    # A bank payment's: null once the payment is gone.
+    transaction_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("finance.transactions.id", ondelete="SET NULL")
+    )
+    # How much of the payment it is, in its currency and with its sign.
+    transaction_amount: Mapped[Decimal | None] = mapped_column(Money)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PersonName(Base):
+    """A sender's name, as `splits_match.sender_key` reads it, that was once a person's."""
+
+    __tablename__ = "person_names"
+    __table_args__ = ({"schema": SCHEMA},)
+
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.people.id", ondelete="CASCADE"), primary_key=True
+    )
+    name: Mapped[str] = mapped_column(String(200), primary_key=True)
+
+
+class SettlementDismissal(Base):
+    """A payment the user said isn't a person paying them back: never suggested again."""
+
+    __tablename__ = "settlement_dismissals"
+    __table_args__ = ({"schema": SCHEMA},)
+
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.transactions.id", ondelete="CASCADE"), primary_key=True
+    )
+    person_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("finance.people.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("core.users.id", ondelete="CASCADE"))

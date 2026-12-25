@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils';
 import { QueryView } from '@/routes/overview/panel';
 import { SectionTitle } from '../spending/parts';
 import { ListPanel, rowClass } from '../transaction-rows';
+import { Suggestion } from './money-back';
 import { NewPerson } from './split-editor';
 import { useSplits } from './use-splits';
 
@@ -43,6 +44,7 @@ export function SplitsPage() {
                   {both && `${eur(data.owed_to_you)} owed to you · you owe ${eur(data.you_owe)}`}
                 </Headline>
               )}
+              <Suggestion />
               {data.people.every((person) => person.entries === 0) && (
                 <div className="py-7 text-center">
                   <Button asChild>

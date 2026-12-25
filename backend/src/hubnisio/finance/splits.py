@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_DOWN, Decimal
 
-from sqlalchemy import Subquery, func, select
+from sqlalchemy import Subquery, case, func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.finance.fx.convert import eur_amount
@@ -67,14 +67,53 @@ def divide(
     return amounts
 
 
-def lent_amounts(user_id: uuid.UUID) -> Subquery:
-    """What others owe the user on each split transaction, in its currency (positive)."""
-    return (
-        select(Split.transaction_id, func.sum(SplitShare.amount).label("amount"))
+def refund_shares(
+    total: Decimal, shares: Sequence[Decimal], refunds: Sequence[Decimal]
+) -> list[list[Decimal]]:
+    """How much of each refund goes to each of the others, whose shares of the payment were
+    `shares`: in proportion, in cents, the odd cents the user's unless they had no part in it.
+    Once all of it came back, nobody owes or is owed a cent."""
+    result: list[list[Decimal]] = []
+    back = [Decimal() for _ in shares]
+    returned = Decimal()
+    whole_theirs = sum(shares) == total
+    for refund in refunds:
+        returned += refund
+        if returned >= total:
+            amounts = [max(share - had, Decimal()) for share, had in zip(shares, back, strict=True)]
+        else:
+            amounts = [
+                (refund * share / total).quantize(CENT, rounding=ROUND_DOWN) for share in shares
+            ]
+            left = refund - sum(amounts) if whole_theirs else Decimal()
+            for index in range(len(amounts)):
+                extra = min(left, CENT)
+                amounts[index] += extra
+                left -= extra
+        back = [had + amount for had, amount in zip(back, amounts, strict=True)]
+        result.append(amounts)
+    return result
+
+
+# Signed as what it does to a debt: a refund's shares lower it.
+_SHARE = case((Split.refund_of.is_(None), SplitShare.amount), else_=-SplitShare.amount)
+
+
+def others_amounts(user_id: uuid.UUID) -> Subquery:
+    """What to add to each transaction, in its currency, to get the user's own part of it: what
+    others owe on it (negative on a refund), less what it settles."""
+    parts = union_all(
+        select(Split.transaction_id, _SHARE.label("amount"))
         .join(SplitShare, SplitShare.split_id == Split.id)
-        .where(Split.user_id == user_id, Split.transaction_id.is_not(None))
-        .group_by(Split.transaction_id)
-        .subquery("lent")
+        .where(Split.user_id == user_id, Split.transaction_id.is_not(None)),
+        select(Settlement.transaction_id, -Settlement.transaction_amount).where(
+            Settlement.user_id == user_id, Settlement.transaction_id.is_not(None)
+        ),
+    ).subquery()
+    return (
+        select(parts.c.transaction_id, func.sum(parts.c.amount).label("amount"))
+        .group_by(parts.c.transaction_id)
+        .subquery("others")
     )
 
 
@@ -93,7 +132,24 @@ class SplitOf:
     id: uuid.UUID
     method: SplitMethod
     own_parts: int
+    refund_of: uuid.UUID | None = None  # the split whose money this is back
     shares: list[Share] = field(default_factory=list[Share])
+
+    @property
+    def others(self) -> Decimal:
+        """What to add to the transaction's amount for the user's own part."""
+        total = sum((share.amount for share in self.shares), Decimal())
+        return total if self.refund_of is None else -total
+
+
+@dataclass(frozen=True)
+class Settles:
+    """What a transaction pays back to or from one person."""
+
+    id: uuid.UUID
+    person_id: uuid.UUID
+    name: str
+    amount: Decimal  # of the transaction, with its sign and currency
 
 
 async def splits_of(
@@ -112,9 +168,32 @@ async def splits_of(
         if split.transaction_id is None:
             continue
         entry = found.setdefault(
-            split.transaction_id, SplitOf(split.id, split.method, split.own_parts)
+            split.transaction_id, SplitOf(split.id, split.method, split.own_parts, split.refund_of)
         )
         entry.shares.append(Share(share.person_id, name, share.amount, share.parts))
+    return found
+
+
+async def settled_by(
+    session: AsyncSession, user_id: uuid.UUID, transaction_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, list[Settles]]:
+    """What these transactions settle."""
+    rows = await session.execute(
+        select(
+            Settlement.transaction_id,
+            Settlement.id,
+            Settlement.person_id,
+            Person.name,
+            Settlement.transaction_amount,
+        )
+        .join(Person, Person.id == Settlement.person_id)
+        .where(Settlement.user_id == user_id, Settlement.transaction_id.in_(transaction_ids))
+        .order_by(Person.name, Person.id)
+    )
+    found: dict[uuid.UUID, list[Settles]] = {}
+    for transaction_id, id_, person_id, name, amount in rows:
+        if transaction_id is not None and amount is not None:
+            found.setdefault(transaction_id, []).append(Settles(id_, person_id, name, amount))
     return found
 
 
@@ -135,11 +214,12 @@ class Entry:
     title: str | None
     amount: Decimal | None
     split_id: uuid.UUID | None = None
-    transaction_id: uuid.UUID | None = None  # None on a split: its payment is gone
+    transaction_id: uuid.UUID | None = None  # None where there was one: the payment is gone
     total: Decimal | None = None  # the whole payment, in its currency
     currency: str | None = None
     settlement_id: uuid.UUID | None = None
     method: SettlementMethod | None = None
+    refund: bool = False  # money back for a split payment
     category_id: uuid.UUID | None = None
 
 
@@ -151,7 +231,7 @@ async def balances(
     if person_id is not None:
         people = people.where(Person.id == person_id)
     found = {person.id: Balance(person) for person in await session.scalars(people)}
-    euros = func.round(eur_amount(SplitShare.amount, Split.currency, Split.on), 2)
+    euros = func.round(eur_amount(_SHARE, Split.currency, Split.on), 2)
     shares = await session.execute(
         select(
             SplitShare.person_id,
@@ -180,7 +260,7 @@ async def balances(
 
 async def history(session: AsyncSession, user_id: uuid.UUID, person_id: uuid.UUID) -> list[Entry]:
     """What a person and the user split and settled, newest first."""
-    euros = func.round(eur_amount(SplitShare.amount, Split.currency, Split.on), 2)
+    euros = func.round(eur_amount(_SHARE, Split.currency, Split.on), 2)
     rows = await session.execute(
         select(Split, euros)
         .join(SplitShare, SplitShare.split_id == Split.id)
@@ -197,6 +277,7 @@ async def history(session: AsyncSession, user_id: uuid.UUID, person_id: uuid.UUI
                 transaction_id=split.transaction_id,
                 total=split.total,
                 currency=split.currency,
+                refund=split.refund_of is not None,
             ),
         )
         for split, amount in rows
@@ -213,6 +294,7 @@ async def history(session: AsyncSession, user_id: uuid.UUID, person_id: uuid.UUI
                 amount=-row.amount,
                 settlement_id=row.id,
                 method=row.method,
+                transaction_id=row.transaction_id,
                 category_id=row.category_id,
             ),
         )

@@ -38,7 +38,7 @@ from sqlalchemy.orm import InstrumentedAttribute, aliased
 from hubnisio.core.auth import Principal
 from hubnisio.finance import schemas
 from hubnisio.finance.fx.convert import eur_amount
-from hubnisio.finance.kinds import IS_TRANSFER
+from hubnisio.finance.kinds import is_transfer
 from hubnisio.finance.models import (
     AccountOwner,
     Category,
@@ -59,7 +59,7 @@ from hubnisio.finance.scoping import (
     own_transfer,
     visible_account_ids,
 )
-from hubnisio.finance.splits import lent_amounts
+from hubnisio.finance.splits import others_amounts
 
 CENT = Decimal("0.01")
 
@@ -177,12 +177,12 @@ async def _grouped_rows(
     # A move to or from a pot takes the pot's category and its own sign, whatever was decided
     # about the transaction.
     category = func.coalesce(pot.pot_category_id, CategoryAssignment.category_id)
-    # What others owe on it isn't the user's spending.
-    lent = lent_amounts(principal.user_id)
-    query = query.outerjoin(lent, lent.c.transaction_id == Transaction.id)
+    # What others owe on it, or paid back with it, isn't the user's spending or income.
+    others = others_amounts(principal.user_id)
+    query = query.outerjoin(others, others.c.transaction_id == Transaction.id)
     eur = eur_amount(
         func.coalesce(CategoryAssignment.amount, Transaction.amount)
-        + func.coalesce(lent.c.amount, 0),
+        + func.coalesce(others.c.amount, 0),
         Transaction.currency,
         Transaction.occurred_on,
     )
@@ -209,7 +209,7 @@ async def _grouped_rows(
         Transaction.status == TransactionStatus.BOOKED,
         Transaction.occurred_on >= first,
         Transaction.occurred_on < end,
-        or_(not_(IS_TRANSFER), to_pot),
+        or_(not_(is_transfer(principal.user_id)), to_pot),
     )
     rows = await session.execute(
         query.group_by(*group_by, category, TransactionAnnotation.kind_override, positive)

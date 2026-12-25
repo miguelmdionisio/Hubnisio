@@ -16,10 +16,12 @@ query that returns account data goes through one of the sets here.
 
 import uuid
 
-from sqlalchemy import ColumnElement, Select, and_, not_, or_, select
+from sqlalchemy import ColumnElement, Select, and_, exists, not_, or_, select
+from sqlalchemy.orm import aliased
 
 from hubnisio.core.auth import Principal
 from hubnisio.finance.models import (
+    Account,
     AccountOwner,
     CategoryAssignment,
     Transaction,
@@ -78,4 +80,22 @@ def own_transfer(user_id: uuid.UUID) -> ColumnElement[bool]:
     return and_(
         Transfer.user_id == user_id,
         or_(Transfer.outgoing_id == Transaction.id, Transfer.incoming_id == Transaction.id),
+    )
+
+
+def sole_account_ids(user_id: uuid.UUID) -> Select[uuid.UUID]:
+    """The bank accounts that are the user's alone, not shared pots: those whose payments can be
+    split and can settle debts."""
+    others = aliased(AccountOwner)
+    return (
+        select(AccountOwner.account_id)
+        .join(Account, Account.id == AccountOwner.account_id)
+        .where(
+            AccountOwner.user_id == user_id,
+            AccountOwner.is_pot.is_(False),
+            Account.is_investment.is_(False),
+            ~exists().where(
+                others.account_id == AccountOwner.account_id, others.user_id != user_id
+            ),
+        )
     )

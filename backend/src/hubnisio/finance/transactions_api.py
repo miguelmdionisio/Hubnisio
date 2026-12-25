@@ -20,7 +20,7 @@ from hubnisio.core.auth import Principal
 from hubnisio.finance import schemas
 from hubnisio.finance.categorize.engine import categorize
 from hubnisio.finance.deps import CurrentPrincipal, DbSession
-from hubnisio.finance.kinds import IS_TRANSFER, kind_is
+from hubnisio.finance.kinds import is_transfer, kind_is
 from hubnisio.finance.models import (
     Account,
     Category,
@@ -42,7 +42,7 @@ from hubnisio.finance.scoping import (
     own_transfer,
     visible_account_ids,
 )
-from hubnisio.finance.splits import SplitOf, splits_of
+from hubnisio.finance.splits import Settles, SplitOf, settled_by, splits_of
 
 router = APIRouter(prefix="/finance", tags=["finance"])
 
@@ -95,13 +95,13 @@ async def list_transactions(
     if transaction_status is not None:
         query = query.where(Transaction.status == transaction_status)
     if kind is not None:
-        query = query.where(kind_is(kind))
+        query = query.where(kind_is(kind, principal.user_id))
     if category_id is not None:
         query = query.where(
             or_(CategoryAssignment.category_id == category_id, Category.parent_id == category_id)
         )
     if uncategorized:
-        query = query.where(CategoryAssignment.id.is_(None), not_(IS_TRANSFER))
+        query = query.where(CategoryAssignment.id.is_(None), not_(is_transfer(principal.user_id)))
     if source is not None:
         query = query.where(CategoryAssignment.source == source)
     if counterparty_id is not None:
@@ -147,6 +147,8 @@ async def update_transaction(
     fields = body.model_fields_set
     if body.kind in (TransactionKind.TRANSFER, TransactionKind.INCOME):
         await _refuse_split(session, principal, [transaction.id])
+    if body.kind is TransactionKind.TRANSFER:
+        await _refuse_settling(session, principal, [transaction.id])
     annotation = await session.get(TransactionAnnotation, (transaction.id, principal.user_id))
     if annotation is None:
         annotation = TransactionAnnotation(
@@ -242,6 +244,7 @@ async def link_transfer(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "A transfer is between two accounts."
         )
     await _refuse_split(session, principal, [outgoing.id, incoming.id])
+    await _refuse_settling(session, principal, [outgoing.id, incoming.id])
     already = await session.scalar(
         select(func.count())
         .select_from(Transfer)
@@ -320,8 +323,13 @@ async def transactions_out(
     session: AsyncSession, principal: Principal, rows: Sequence[Any]
 ) -> list[schemas.TransactionOut]:
     """Rows of `transactions_query` as the API shows them, with their splits."""
-    splits = await splits_of(session, principal.user_id, [row.Transaction.id for row in rows])
-    return [_out(row, splits.get(row.Transaction.id)) for row in rows]
+    ids = [row.Transaction.id for row in rows]
+    splits = await splits_of(session, principal.user_id, ids)
+    settled = await settled_by(session, principal.user_id, ids)
+    return [
+        _out(row, splits.get(row.Transaction.id), settled.get(row.Transaction.id, []))
+        for row in rows
+    ]
 
 
 async def visible_transaction(
@@ -367,7 +375,7 @@ def _query(principal: Principal) -> TransactionRows:
     )
 
 
-def _out(row: Any, split: SplitOf | None) -> schemas.TransactionOut:
+def _out(row: Any, split: SplitOf | None, settles: list[Settles]) -> schemas.TransactionOut:
     transaction: Transaction = row.Transaction
     annotation: TransactionAnnotation | None = row.TransactionAnnotation
     assignment: CategoryAssignment | None = row.CategoryAssignment
@@ -376,8 +384,11 @@ def _out(row: Any, split: SplitOf | None) -> schemas.TransactionOut:
     transfer: Transfer | None = row.Transfer
     other_account: Account | None = row[8]
 
+    settled = sum((entry.amount for entry in settles), Decimal())
     if transfer is not None:
         kind, kind_source = TransactionKind.TRANSFER, transfer.source
+    elif settles and settled == transaction.amount:
+        kind, kind_source = TransactionKind.TRANSFER, None  # neither spending nor income
     elif annotation is not None and annotation.kind_override is not None:
         kind, kind_source = annotation.kind_override, annotation.kind_source
     elif category is not None:
@@ -443,13 +454,22 @@ def _out(row: Any, split: SplitOf | None) -> schemas.TransactionOut:
         note=annotation.note if annotation else None,
         tags=list(annotation.tags) if annotation else [],
         rule_tags=list(annotation.rule_tags) if annotation else [],
-        own_amount=transaction.amount
-        + (sum((share.amount for share in split.shares), Decimal()) if split else 0),
+        own_amount=transaction.amount + (split.others if split else 0) - settled,
+        settles=[
+            schemas.TransactionSettles(
+                id=entry.id,
+                person_id=entry.person_id,
+                name=entry.name,
+                amount=abs(entry.amount),
+            )
+            for entry in settles
+        ],
         split=(
             schemas.TransactionSplit(
                 id=split.id,
                 method=split.method,
                 own_parts=split.own_parts,
+                refund_of=split.refund_of,
                 shares=[
                     schemas.SplitShareOut(
                         person_id=share.person_id,
@@ -498,6 +518,15 @@ async def _refuse_split(
     if await splits_of(session, principal.user_id, ids):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This payment is split. Remove the split first."
+        )
+
+
+async def _refuse_settling(
+    session: AsyncSession, principal: Principal, ids: Sequence[uuid.UUID]
+) -> None:
+    if await settled_by(session, principal.user_id, ids):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This payment settles a debt. Undo that first."
         )
 
 

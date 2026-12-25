@@ -338,6 +338,39 @@ async def populate(home: Home) -> Data:
         settled(rita, SettlementMethod.WRITE_OFF, "2.22", groceries),
         settled(hugo, SettlementMethod.WRITE_OFF, "0.75", her_groceries),
     )
+    # Bank payments that settle: all of one, part of one with a category, one in
+    # another currency, and one to the person. And money back for a split payment.
+    paid_all = await add(home, "20.00", 21, account=home.private)
+    paid_part = await add(home, "50.00", 21, account=home.private)
+    paid_foreign = await add(home, "12.00", 7, account=home.private, currency="XTQ")
+    paid_them = await add(home, "-8.00", 22, account=home.private)
+    refund = await add(home, "6.00", 23, account=home.private)
+    money_back = split(owner, refund, "6.00")
+    money_back.refund_of = splits[0][0].id
+    await save(money_back)
+    await save(
+        SplitShare(split_id=money_back.id, person_id=rita.id, amount=Decimal("1.99")),
+        *(
+            Settlement(
+                user_id=owner,
+                person_id=rita.id,
+                method=SettlementMethod.BANK,
+                amount=Decimal(amount),
+                on=date(2026, 10, 21),
+                transaction_id=of,
+                transaction_amount=Decimal(of_it),
+            )
+            for of, amount, of_it in (
+                (paid_all, "20.00", "20.00"),
+                (paid_part, "15.00", "15.00"),
+                (paid_foreign, "1.00", "4.00"),
+                (paid_them, "-8.00", "-8.00"),
+            )
+        ),
+        CategoryAssignment(
+            user_id=owner, transaction_id=refund, category_id=groceries, source=Source.MANUAL
+        ),
+    )
     # The overall budget, a group's and a sub-limit inside it, changed from October on.
     overall = Budget(user_id=owner, category_id=None, rollover=True)
     group = Budget(user_id=owner, category_id=food, overspend=Overspend.CARRY)
@@ -356,6 +389,15 @@ async def populate(home: Home) -> Data:
     return Data(
         hers=hers,
         hidden=hidden,
-        owner_private={on_private, private_groceries, private_big},
+        owner_private={
+            on_private,
+            private_groceries,
+            private_big,
+            paid_all,
+            paid_part,
+            paid_foreign,
+            paid_them,
+            refund,
+        },
         member_private={hers_one, hers_two},
     )

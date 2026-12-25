@@ -6,7 +6,10 @@ import {
   deleteSettlementMutation,
   deleteSplitMutation,
   deleteSplitPersonMutation,
+  dismissSettlementMutation,
   getSplitsOptions,
+  refundSplitMutation,
+  settleWithTransactionMutation,
   splitTransactionMutation,
   updateSplitPersonMutation,
 } from '@/api/@tanstack/react-query.gen';
@@ -31,6 +34,9 @@ export function useSplitEdits() {
     split: useMutation({ ...splitTransactionMutation(), ...changed }),
     unsplit: useMutation({ ...deleteSplitMutation(), ...changed }),
     settle: useMutation({ ...addSettlementMutation(), ...changed }),
+    settleWith: useMutation({ ...settleWithTransactionMutation(), ...changed }),
+    refund: useMutation({ ...refundSplitMutation(), ...changed }),
+    dismiss: useMutation({ ...dismissSettlementMutation(), ...changed }),
     undoSettlement: useMutation({ ...deleteSettlementMutation(), ...changed }),
   };
 }

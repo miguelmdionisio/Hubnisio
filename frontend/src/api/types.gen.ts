@@ -869,6 +869,20 @@ export type BankAppOut = {
 };
 
 /**
+ * BankSettlementIn
+ */
+export type BankSettlementIn = {
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Amount
+     */
+    amount: number | string;
+};
+
+/**
  * BanksSync
  */
 export type BanksSync = {
@@ -1614,6 +1628,20 @@ export type DeviceOut = {
      * Current
      */
     current: boolean;
+};
+
+/**
+ * DismissalIn
+ */
+export type DismissalIn = {
+    /**
+     * Transaction Id
+     */
+    transaction_id: string;
+    /**
+     * Person Id
+     */
+    person_id: string;
 };
 
 /**
@@ -3039,6 +3067,48 @@ export type RecurringUpdate = {
 };
 
 /**
+ * RefundIn
+ */
+export type RefundIn = {
+    /**
+     * Split Id
+     */
+    split_id: string;
+};
+
+/**
+ * RefundableSplit
+ *
+ * A split payment that money in could be the refund of.
+ */
+export type RefundableSplit = {
+    /**
+     * Split Id
+     */
+    split_id: string;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * On
+     */
+    on: string;
+    /**
+     * Total
+     */
+    total: string;
+    /**
+     * Currency
+     */
+    currency: string;
+    /**
+     * Left
+     */
+    left: string;
+};
+
+/**
  * RestingFigure
  */
 export type RestingFigure = {
@@ -3420,7 +3490,22 @@ export type SettlementIn = {
 /**
  * SettlementMethod
  */
-export type SettlementMethod = 'cash' | 'write_off';
+export type SettlementMethod = 'cash' | 'write_off' | 'bank';
+
+/**
+ * SettlementSuggestion
+ */
+export type SettlementSuggestion = {
+    transaction: TransactionOut;
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Name
+     */
+    name: string;
+};
 
 /**
  * Signal
@@ -3793,6 +3878,10 @@ export type SplitEntryOut = {
      * Transaction Id
      */
     transaction_id: string | null;
+    /**
+     * Refund
+     */
+    refund: boolean;
     /**
      * Total
      */
@@ -4734,6 +4823,10 @@ export type TransactionOut = {
      */
     own_amount: string;
     split: TransactionSplit | null;
+    /**
+     * Settles
+     */
+    settles: Array<TransactionSettles>;
 };
 
 /**
@@ -4751,6 +4844,30 @@ export type TransactionPage = {
 };
 
 /**
+ * TransactionSettles
+ *
+ * What a payment paid back, to the user (money in) or by them (money out).
+ */
+export type TransactionSettles = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Name
+     */
+    name: string;
+    /**
+     * Amount
+     */
+    amount: string;
+};
+
+/**
  * TransactionSplit
  */
 export type TransactionSplit = {
@@ -4763,6 +4880,10 @@ export type TransactionSplit = {
      * Own Parts
      */
     own_parts: number;
+    /**
+     * Refund Of
+     */
+    refund_of: string | null;
     /**
      * Shares
      */
@@ -6669,6 +6790,173 @@ export type DeleteSettlementResponses = {
 };
 
 export type DeleteSettlementResponse = DeleteSettlementResponses[keyof DeleteSettlementResponses];
+
+export type SettleWithTransactionData = {
+    body: BankSettlementIn;
+    path: {
+        /**
+         * Transaction Id
+         */
+        transaction_id: string;
+    };
+    query?: never;
+    url: '/api/finance/transactions/{transaction_id}/settlements';
+};
+
+export type SettleWithTransactionErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type SettleWithTransactionError = SettleWithTransactionErrors[keyof SettleWithTransactionErrors];
+
+export type SettleWithTransactionResponses = {
+    /**
+     * Successful Response
+     */
+    201: TransactionOut;
+};
+
+export type SettleWithTransactionResponse = SettleWithTransactionResponses[keyof SettleWithTransactionResponses];
+
+export type ListSettlementSuggestionsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/finance/splits/suggestions';
+};
+
+export type ListSettlementSuggestionsResponses = {
+    /**
+     * Response Listsettlementsuggestions
+     *
+     * Successful Response
+     */
+    200: Array<SettlementSuggestion>;
+};
+
+export type ListSettlementSuggestionsResponse = ListSettlementSuggestionsResponses[keyof ListSettlementSuggestionsResponses];
+
+export type DismissSettlementData = {
+    body: DismissalIn;
+    path?: never;
+    query?: never;
+    url: '/api/finance/splits/dismissals';
+};
+
+export type DismissSettlementErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type DismissSettlementError = DismissSettlementErrors[keyof DismissSettlementErrors];
+
+export type DismissSettlementResponses = {
+    /**
+     * Successful Response
+     */
+    204: void;
+};
+
+export type DismissSettlementResponse = DismissSettlementResponses[keyof DismissSettlementResponses];
+
+export type FindPersonPaymentsData = {
+    body?: never;
+    path: {
+        /**
+         * Person Id
+         */
+        person_id: string;
+    };
+    query?: never;
+    url: '/api/finance/splits/people/{person_id}/payments';
+};
+
+export type FindPersonPaymentsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type FindPersonPaymentsError = FindPersonPaymentsErrors[keyof FindPersonPaymentsErrors];
+
+export type FindPersonPaymentsResponses = {
+    /**
+     * Response Findpersonpayments
+     *
+     * Successful Response
+     */
+    200: Array<TransactionOut>;
+};
+
+export type FindPersonPaymentsResponse = FindPersonPaymentsResponses[keyof FindPersonPaymentsResponses];
+
+export type ListRefundableSplitsData = {
+    body?: never;
+    path: {
+        /**
+         * Transaction Id
+         */
+        transaction_id: string;
+    };
+    query?: never;
+    url: '/api/finance/transactions/{transaction_id}/refundable';
+};
+
+export type ListRefundableSplitsErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type ListRefundableSplitsError = ListRefundableSplitsErrors[keyof ListRefundableSplitsErrors];
+
+export type ListRefundableSplitsResponses = {
+    /**
+     * Response Listrefundablesplits
+     *
+     * Successful Response
+     */
+    200: Array<RefundableSplit>;
+};
+
+export type ListRefundableSplitsResponse = ListRefundableSplitsResponses[keyof ListRefundableSplitsResponses];
+
+export type RefundSplitData = {
+    body: RefundIn;
+    path: {
+        /**
+         * Transaction Id
+         */
+        transaction_id: string;
+    };
+    query?: never;
+    url: '/api/finance/transactions/{transaction_id}/refund';
+};
+
+export type RefundSplitErrors = {
+    /**
+     * Validation Error
+     */
+    422: HttpValidationError;
+};
+
+export type RefundSplitError = RefundSplitErrors[keyof RefundSplitErrors];
+
+export type RefundSplitResponses = {
+    /**
+     * Successful Response
+     */
+    200: TransactionOut;
+};
+
+export type RefundSplitResponse = RefundSplitResponses[keyof RefundSplitResponses];
 
 export type ListCategoriesData = {
     body?: never;

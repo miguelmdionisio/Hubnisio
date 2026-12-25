@@ -2298,6 +2298,271 @@
         }
       }
     },
+    "/api/finance/transactions/{transaction_id}/settlements": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Settle With Transaction",
+        "description": "All or part of a bank payment pays a debt back: money in, theirs to the user; money out,\nthe user's to them. That part is neither income nor spending. Again for the same person, it\nchanges how much.",
+        "operationId": "settleWithTransaction",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankSettlementIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/suggestions": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "List Settlement Suggestions",
+        "description": "Money in that looks like somebody paying the user back. Nothing settles by itself.",
+        "operationId": "listSettlementSuggestions",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SettlementSuggestion"
+                  },
+                  "type": "array",
+                  "title": "Response Listsettlementsuggestions"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/dismissals": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Dismiss Settlement",
+        "description": "This payment isn't that person paying back: don't suggest it again.",
+        "operationId": "dismissSettlement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DismissalIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/splits/people/{person_id}/payments": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Find Person Payments",
+        "description": "Payments of the last year that could settle with them, the likeliest first.",
+        "operationId": "findPersonPayments",
+        "parameters": [
+          {
+            "name": "person_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Person Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TransactionOut"
+                  },
+                  "title": "Response Findpersonpayments"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions/{transaction_id}/refundable": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "List Refundable Splits",
+        "description": "The split payments this money in could be a refund of, newest first.",
+        "operationId": "listRefundableSplits",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RefundableSplit"
+                  },
+                  "title": "Response Listrefundablesplits"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/finance/transactions/{transaction_id}/refund": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Refund Split",
+        "description": "Money back for a split payment: everyone gets their share of it, so each owes less. It\ntakes the payment's category if it has none, to lower the same spending.",
+        "operationId": "refundSplit",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Transaction Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefundIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/finance/categories": {
       "get": {
         "tags": [
@@ -6124,6 +6389,33 @@
         ],
         "title": "BankAppOut"
       },
+      "BankSettlementIn": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id",
+          "amount"
+        ],
+        "title": "BankSettlementIn"
+      },
       "BanksSync": {
         "properties": {
           "queued": {
@@ -7494,6 +7786,26 @@
           "current"
         ],
         "title": "DeviceOut"
+      },
+      "DismissalIn": {
+        "properties": {
+          "transaction_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Transaction Id"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transaction_id",
+          "person_id"
+        ],
+        "title": "DismissalIn"
       },
       "EasyEfficiency": {
         "properties": {
@@ -10340,6 +10652,61 @@
         "title": "RecurringUpdate",
         "description": "Only the fields sent change. An empty `name` goes back to the detected one."
       },
+      "RefundIn": {
+        "properties": {
+          "split_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Split Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "split_id"
+        ],
+        "title": "RefundIn"
+      },
+      "RefundableSplit": {
+        "properties": {
+          "split_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Split Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "title": "On"
+          },
+          "total": {
+            "type": "string",
+            "title": "Total"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "left": {
+            "type": "string",
+            "title": "Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "split_id",
+          "title",
+          "on",
+          "total",
+          "currency",
+          "left"
+        ],
+        "title": "RefundableSplit",
+        "description": "A split payment that money in could be the refund of."
+      },
       "RestingFigure": {
         "properties": {
           "latest": {
@@ -11047,9 +11414,33 @@
         "type": "string",
         "enum": [
           "cash",
-          "write_off"
+          "write_off",
+          "bank"
         ],
         "title": "SettlementMethod"
+      },
+      "SettlementSuggestion": {
+        "properties": {
+          "transaction": {
+            "$ref": "#/components/schemas/TransactionOut"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transaction",
+          "person_id",
+          "name"
+        ],
+        "title": "SettlementSuggestion"
       },
       "Signal": {
         "properties": {
@@ -11743,6 +12134,10 @@
             ],
             "title": "Transaction Id"
           },
+          "refund": {
+            "type": "boolean",
+            "title": "Refund"
+          },
           "total": {
             "anyOf": [
               {
@@ -11807,6 +12202,7 @@
           "title",
           "split_id",
           "transaction_id",
+          "refund",
           "total",
           "currency",
           "settlement_id",
@@ -13555,6 +13951,13 @@
                 "type": "null"
               }
             ]
+          },
+          "settles": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionSettles"
+            },
+            "type": "array",
+            "title": "Settles"
           }
         },
         "type": "object",
@@ -13583,7 +13986,8 @@
           "tags",
           "rule_tags",
           "own_amount",
-          "split"
+          "split",
+          "settles"
         ],
         "title": "TransactionOut"
       },
@@ -13615,6 +14019,37 @@
         ],
         "title": "TransactionPage"
       },
+      "TransactionSettles": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "person_id",
+          "name",
+          "amount"
+        ],
+        "title": "TransactionSettles",
+        "description": "What a payment paid back, to the user (money in) or by them (money out)."
+      },
       "TransactionSplit": {
         "properties": {
           "id": {
@@ -13629,6 +14064,18 @@
             "type": "integer",
             "title": "Own Parts"
           },
+          "refund_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refund Of"
+          },
           "shares": {
             "items": {
               "$ref": "#/components/schemas/SplitShareOut"
@@ -13642,6 +14089,7 @@
           "id",
           "method",
           "own_parts",
+          "refund_of",
           "shares"
         ],
         "title": "TransactionSplit"

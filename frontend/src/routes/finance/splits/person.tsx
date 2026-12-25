@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useCanGoBack, useNavigate, useParams, useRouter } from '@tanstack/react-router';
-import { ArrowLeft, Banknote, CircleSlash, Pencil } from 'lucide-react';
+import { ArrowLeft, Banknote, CircleSlash, Landmark, Pencil } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { getSplitPersonOptions } from '@/api/@tanstack/react-query.gen';
 import type { SettlementMethod, SplitEntryOut, SplitPersonOut } from '@/api/types.gen';
@@ -17,6 +17,7 @@ import { CategoryPicker, categoryNames, useCategories } from '../category-picker
 import { MoneyRow } from '../money-row';
 import { dayHeading, ListPanel } from '../transaction-rows';
 import { toCents } from './divide';
+import { FindPayment } from './money-back';
 import { balanceLabel, eur } from './splits';
 import { useSplitEdits } from './use-splits';
 
@@ -31,8 +32,9 @@ function today(): string {
 }
 
 function entryTitle(entry: SplitEntryOut): string {
-  if (entry.title) return entry.title;
+  if (entry.title) return entry.refund ? `Refund, ${entry.title}` : entry.title;
   if (entry.method === 'write_off') return 'Written off';
+  if (entry.method === 'bank') return Number(entry.amount) > 0 ? 'You paid back' : 'Paid you back';
   return Number(entry.amount) > 0 ? 'You paid in cash' : 'Paid in cash';
 }
 
@@ -44,6 +46,7 @@ export function SplitPersonPage() {
   const router = useRouter();
   const navigate = useNavigate();
   const [settling, setSettling] = useState<SettlementMethod | null>(null);
+  const [finding, setFinding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<SplitEntryOut | null>(null);
   const person = detail.data?.person;
@@ -91,6 +94,9 @@ export function SplitPersonPage() {
                 <Button onClick={() => setSettling('cash')}>
                   {Number(data.person.balance) > 0 ? 'Paid in cash' : 'I paid in cash'}
                 </Button>
+                <Button variant="secondary" onClick={() => setFinding(true)}>
+                  Find payment
+                </Button>
                 {Number(data.person.balance) > 0 && (
                   <Button variant="secondary" onClick={() => setSettling('write_off')}>
                     Write off
@@ -106,6 +112,7 @@ export function SplitPersonPage() {
                 onClose={() => setSettling(null)}
               />
             )}
+            {finding && <FindPayment person={data.person} onClose={() => setFinding(false)} />}
             {editing && (
               <EditSheet
                 person={data.person}
@@ -153,7 +160,13 @@ function History({
                       aria-hidden
                       className="grid size-10 place-items-center rounded-full bg-surface-2 text-muted-foreground [&>svg]:size-[18px]"
                     >
-                      {entry.method === 'cash' ? <Banknote /> : <CircleSlash />}
+                      {entry.method === 'cash' ? (
+                        <Banknote />
+                      ) : entry.method === 'bank' ? (
+                        <Landmark />
+                      ) : (
+                        <CircleSlash />
+                      )}
                     </span>
                   )
                 }
@@ -161,7 +174,9 @@ function History({
                 sub={
                   entry.total && entry.currency
                     ? `of ${formatMoney(entry.total, entry.currency)}${entry.transaction_id ? '' : ' · payment missing'}`
-                    : undefined
+                    : entry.method === 'bank' && !entry.transaction_id
+                      ? 'payment missing'
+                      : undefined
                 }
                 value={moved(entry.amount)}
                 onClick={() => onOpen(entry)}
@@ -200,7 +215,10 @@ function EntrySheet({
             'Whole payment',
             entry.total && entry.currency ? formatMoney(entry.total, entry.currency) : null,
           ],
-          ['Payment', splitId && !entry.transaction_id ? 'Missing' : null],
+          [
+            'Payment',
+            (splitId || entry.method === 'bank') && !entry.transaction_id ? 'Missing' : null,
+          ],
           ['Category', entry.category_id ? styleOf(entry.category_id).name : null],
         ]}
       />
@@ -219,7 +237,7 @@ function EntrySheet({
             disabled={unsplit.isPending}
             onClick={() => unsplit.mutate({ path: { split_id: splitId } }, { onSuccess: onClose })}
           >
-            Remove split
+            {entry.refund ? 'Undo refund' : 'Remove split'}
           </Button>
         )}
         {settlementId && (

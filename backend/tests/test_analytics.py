@@ -439,7 +439,7 @@ async def test_the_kind_agrees_with_the_app(home: Home, logins: dict[uuid.UUID, 
         for principal in (home.owner, home.member):
             login = logins[principal.user_id]
             for kind in TransactionKind:
-                query = transactions_query(principal).where(kind_is(kind))
+                query = transactions_query(principal).where(kind_is(kind, principal.user_id))
                 expected = {row.Transaction.id for row in await session.execute(query)}
                 assert expected, kind
                 assert (

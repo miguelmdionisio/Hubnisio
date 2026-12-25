@@ -6,7 +6,7 @@ import { SwipeRow } from '@/components/swipe-row';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatDay, formatMoney, LOCALE, parseDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { isRepayment, repaymentLabel } from './repayments';
+import { isRepayment, repaymentLabel, settledInFull } from './repayments';
 import {
   CategorySheet,
   signedMoney,
@@ -54,16 +54,19 @@ function TransactionRow({
   const style = styleOf(category?.id);
   const amount = Number(transaction.amount);
   const title = transactionTitle(transaction);
-  const isTransfer = transaction.kind === 'transfer' && !category;
-  const what = isTransfer
-    ? transfer
-      ? `${amount < 0 ? 'To' : 'From'} ${transfer.other_account_name}`
-      : 'Transfer'
-    : category
-      ? category.name
-      : transaction.kind === 'income'
-        ? 'Income'
-        : style.name;
+  const settled = settledInFull(transaction);
+  const isTransfer = settled || (transaction.kind === 'transfer' && !category);
+  const what = settled
+    ? `${amount < 0 ? 'Paid back to' : 'Money back from'} ${transaction.settles.map((one) => one.name).join(', ')}`
+    : isTransfer
+      ? transfer
+        ? `${amount < 0 ? 'To' : 'From'} ${transfer.other_account_name}`
+        : 'Transfer'
+      : category
+        ? category.name
+        : transaction.kind === 'income'
+          ? 'Income'
+          : style.name;
   return (
     <div className="flex items-center gap-1">
       <button type="button" onClick={onOpen} className={rowClass}>
@@ -80,9 +83,9 @@ function TransactionRow({
         <span className="min-w-0">
           <span className="block truncate text-[15px] font-semibold">{title}</span>
           <span className="block truncate text-[13px] text-muted-foreground">
-            <span title={category ? SOURCE_LABELS[category.source] : undefined}>
+            <span title={category && !settled ? SOURCE_LABELS[category.source] : undefined}>
               {what}
-              {category?.source === 'ai' && (
+              {category?.source === 'ai' && !settled && (
                 <span className="ml-1 font-semibold text-primary">AI</span>
               )}
             </span>{' '}
@@ -100,7 +103,7 @@ function TransactionRow({
           >
             {signedMoney(transaction)}
           </span>
-          {transaction.split && (
+          {(transaction.split || (transaction.settles.length > 0 && !settled)) && (
             <span className="block text-[13px] text-muted-foreground">
               yours {formatMoney(Math.abs(Number(transaction.own_amount)), transaction.currency)}
             </span>

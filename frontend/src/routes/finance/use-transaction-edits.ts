@@ -7,6 +7,7 @@ import {
   listBudgetsQueryKey,
   listCategoriesQueryKey,
   listCounterpartiesQueryKey,
+  listSettlementSuggestionsQueryKey,
   listTransactionsInfiniteQueryKey,
   listTransactionsQueryKey,
   unlinkTransferMutation,
@@ -35,7 +36,11 @@ export function invalidateUserLayer(queryClient: QueryClient) {
   queryClient.invalidateQueries({ queryKey: getSpendingMonthQueryKey() });
   queryClient.invalidateQueries({ queryKey: listBudgetsQueryKey() });
   queryClient.invalidateQueries({ queryKey: getSplitsQueryKey() });
-  queryClient.invalidateQueries({ queryKey: [{ _id: 'getSplitPerson' }] }); // whoever's open
+  queryClient.invalidateQueries({ queryKey: listSettlementSuggestionsQueryKey() });
+  // Whoever or whatever is open.
+  for (const _id of ['getSplitPerson', 'findPersonPayments', 'listRefundableSplits']) {
+    queryClient.invalidateQueries({ queryKey: [{ _id }] });
+  }
 }
 
 /**

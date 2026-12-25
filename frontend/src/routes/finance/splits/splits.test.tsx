@@ -97,6 +97,7 @@ test('a split payment shows whose it is, and your part in the list', async () =>
       id: 's1',
       method: 'amounts',
       own_parts: 1,
+      refund_of: null,
       shares: [{ person_id: 'ana', name: 'Ana', amount: '40.0000', parts: 1 }],
     },
   });
@@ -156,6 +157,7 @@ const history = {
       currency: 'EUR',
       settlement_id: null,
       method: null,
+      refund: false,
       category_id: null,
     },
     {
@@ -168,6 +170,7 @@ const history = {
       currency: null,
       settlement_id: 'c1',
       method: 'cash',
+      refund: false,
       category_id: null,
     },
   ],
@@ -218,4 +221,135 @@ test('a write-off needs a category and no more than the debt', async () => {
   await waitFor(() => expect(isDisabled(save)).toBe(false));
   fireEvent.change(amount, { target: { value: '34' } });
   expect(isDisabled(save)).toBe(true);
+});
+
+const fromAna = transaction('t2', {
+  amount: '50.0000',
+  counterparty_name: 'ANA SILVA',
+  kind: 'income',
+});
+
+test('money in settles what they owe, and the rest stays income', async () => {
+  const calls = mockApi({
+    ...transactionsApi(fromAna),
+    'GET /api/finance/transactions/t2/refundable': () => [],
+    'POST /api/finance/transactions/t2/settlements': () => fromAna,
+  });
+  renderAt('/finance/transactions');
+  fireEvent.click(await screen.findByRole('button', { name: /ANA SILVA/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Money back' }));
+  expect(screen.queryByRole('button', { name: 'Split' })).toBeNull();
+  fireEvent.click(await screen.findByRole('button', { name: 'Ana' }));
+  const amount = screen.getByLabelText('Amount') as HTMLInputElement;
+  expect(amount.value).toBe('33.33');
+  const save = screen.getByRole('button', { name: 'Save' });
+  fireEvent.change(amount, { target: { value: '50.01' } });
+  expect(isDisabled(save)).toBe(true);
+  // Rui is owed, so money from Rui starts at all of it.
+  fireEvent.click(screen.getByRole('button', { name: 'Rui' }));
+  expect(amount.value).toBe('50.00');
+  fireEvent.change(amount, { target: { value: '20' } });
+  fireEvent.click(save);
+  await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
+  expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+    person_id: 'rui',
+    amount: '20.00',
+  });
+});
+
+test('money in can be a refund of a split payment', async () => {
+  const calls = mockApi({
+    ...transactionsApi(fromAna),
+    'GET /api/finance/transactions/t2/refundable': () => [
+      {
+        split_id: 's1',
+        title: 'TASCA',
+        on: '2026-10-01',
+        total: '100.0000',
+        currency: 'EUR',
+        left: '100.0000',
+      },
+    ],
+    'PUT /api/finance/transactions/t2/refund': () => fromAna,
+  });
+  renderAt('/finance/transactions');
+  fireEvent.click(await screen.findByRole('button', { name: /ANA SILVA/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Money back' }));
+  fireEvent.click(await screen.findByRole('button', { name: /TASCA/ }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+  expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({ split_id: 's1' });
+});
+
+test('a payment that settled shows with whom, and can be undone', async () => {
+  const settled = transaction('t2', {
+    amount: '50.0000',
+    counterparty_name: 'ANA SILVA',
+    kind: 'transfer',
+    own_amount: '0',
+    settles: [{ id: 'c1', person_id: 'ana', name: 'Ana', amount: '50.0000' }],
+  });
+  const calls = mockApi({
+    ...transactionsApi(settled),
+    'DELETE /api/finance/splits/settlements/c1': () => new Response(null, { status: 204 }),
+  });
+  renderAt('/finance/transactions');
+  const row = await screen.findByRole('button', { name: /ANA SILVA/ });
+  expect(within(row).getByText('Money back from Ana')).toBeTruthy();
+  fireEvent.click(row);
+  const back = await screen.findByRole('region', { name: 'Money back from' });
+  expect(within(back).queryByText('Left over')).toBeNull();
+  // Neither income nor spending: nothing to categorize.
+  expect(screen.queryByRole('region', { name: 'Category' })).toBeNull();
+  fireEvent.click(within(back).getByRole('button', { name: 'Undo Ana' }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'DELETE')).toBe(true));
+});
+
+test('a suggestion is confirmed or refused, one at a time', async () => {
+  let left = [
+    { transaction: fromAna, person_id: 'ana', name: 'Ana' },
+    { transaction: { ...fromAna, id: 't3' }, person_id: 'ana', name: 'Ana' },
+  ];
+  const calls = mockApi({
+    'GET /api/finance/splits': () => overview(ana, rui),
+    'GET /api/finance/splits/suggestions': () => left,
+    'POST /api/finance/splits/dismissals': () => {
+      left = left.slice(1);
+      return new Response(null, { status: 204 });
+    },
+    'POST /api/finance/transactions/t3/settlements': () => {
+      left = [];
+      return fromAna;
+    },
+  });
+  renderAt('/finance/splits');
+  expect(await screen.findByText('Ana paid back €50.00?')).toBeTruthy();
+  expect(screen.getByText(/1 of 2/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Not Ana' }));
+  await waitFor(() => expect(screen.queryByText(/1 of 2/)).toBeNull());
+  await waitFor(() =>
+    expect(isDisabled(screen.getByRole('button', { name: 'Yes, from Ana' }))).toBe(false),
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Yes, from Ana' }));
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Suggested' })).toBeNull());
+  expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
+    { transaction_id: 't2', person_id: 'ana' },
+    { person_id: 'ana', amount: '33.33' },
+  ]);
+});
+
+test("a person's payment is found and linked", async () => {
+  const calls = mockApi({
+    'GET /api/finance/splits/people/ana': () => history,
+    'GET /api/finance/splits/people/ana/payments': () => [fromAna],
+    'GET /api/finance/categories': () => categories,
+    'POST /api/finance/transactions/t2/settlements': () => fromAna,
+  });
+  renderAt('/finance/splits/ana');
+  fireEvent.click(await screen.findByRole('button', { name: 'Find payment' }));
+  fireEvent.click(await screen.findByRole('button', { name: /ANA SILVA/ }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
+  expect(calls.find((call) => call.method === 'POST')?.body).toEqual({
+    person_id: 'ana',
+    amount: '33.33',
+  });
 });
