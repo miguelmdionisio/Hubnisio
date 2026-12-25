@@ -344,7 +344,7 @@ test("a person's payment is found and linked", async () => {
     'GET /api/finance/categories': () => categories,
     'POST /api/finance/transactions/t2/settlements': () => fromAna,
   });
-  renderAt('/finance/splits/ana');
+  const { queryClient } = renderAt('/finance/splits/ana');
   fireEvent.click(await screen.findByRole('button', { name: 'Find payment' }));
   fireEvent.click(await screen.findByRole('button', { name: /ANA SILVA/ }));
   await waitFor(() => expect(calls.some((call) => call.method === 'POST')).toBe(true));
@@ -352,4 +352,7 @@ test("a person's payment is found and linked", async () => {
     person_id: 'ana',
     amount: '33.33',
   });
+  // Linked, the sheet closes and the page asks again; nothing is left running after the test.
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
 });
