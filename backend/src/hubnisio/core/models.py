@@ -169,6 +169,7 @@ class AlertKind(enum.StrEnum):
     KEY_LAPSING = "key_lapsing"  # the Garmin key lapses within two weeks
     BACKUP_STALE = "backup_stale"  # no good backup for two days, to administrators
     JOINT_ACCOUNT = "joint_account"  # somebody else linked an account the user has too
+    MONEY_BACK = "money_back"  # money in that may settle what somebody owes
 
 
 class Backup(Base):

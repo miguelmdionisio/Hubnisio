@@ -12,6 +12,7 @@ from hubnisio.finance.categorize.transfers import detect_transfers
 from hubnisio.finance.models import Transaction
 from hubnisio.finance.recurring.run import detect_recurring
 from hubnisio.finance.scoping import owned_account_ids
+from hubnisio.finance.splits_auto import reattach, split_by_rules
 
 # A sync re-fetches two weeks; look further back so a transfer whose other leg synced on an
 # earlier day (or from another bank) still pairs.
@@ -37,6 +38,9 @@ async def after_sync(
     lookback = None if initial else (datetime.now(UTC) - TRANSFER_LOOKBACK).date()
     linked = await detect_transfers(session, user_id, since=lookback)
     result = await categorize(session, user_id, touched | linked)
+    if initial:
+        await reattach(session, user_id, touched)
+    await split_by_rules(session, user_id, result.splits)
     await detect_recurring(session, user_id, date.today())
     return result
 
@@ -47,5 +51,6 @@ async def run_all(session: AsyncSession, user_id: uuid.UUID) -> CategorizeResult
     The caller commits."""
     await detect_transfers(session, user_id)
     result = await categorize(session, user_id)
+    await split_by_rules(session, user_id, result.splits)
     await detect_recurring(session, user_id, date.today())
     return result

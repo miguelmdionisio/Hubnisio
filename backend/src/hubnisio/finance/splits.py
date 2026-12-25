@@ -136,6 +136,7 @@ class SplitOf:
     method: SplitMethod
     own_parts: int
     refund_of: uuid.UUID | None = None  # the split whose money this is back
+    rule_id: uuid.UUID | None = None  # the rule that made it
     shares: list[Share] = field(default_factory=list[Share])
 
     @property
@@ -171,7 +172,8 @@ async def splits_of(
         if split.transaction_id is None:
             continue
         entry = found.setdefault(
-            split.transaction_id, SplitOf(split.id, split.method, split.own_parts, split.refund_of)
+            split.transaction_id,
+            SplitOf(split.id, split.method, split.own_parts, split.refund_of, split.rule_id),
         )
         entry.shares.append(Share(share.person_id, name, share.amount, share.parts))
     return found

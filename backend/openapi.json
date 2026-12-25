@@ -6479,7 +6479,8 @@
           "sync_failing",
           "key_lapsing",
           "backup_stale",
-          "joint_account"
+          "joint_account",
+          "money_back"
         ],
         "title": "AlertKind",
         "description": "What a push alert is about (M9 P6). Each can be turned off per member."
@@ -11407,6 +11408,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/SetKind"
+                },
+                {
+                  "$ref": "#/components/schemas/SplitPayment"
                 }
               ],
               "discriminator": {
@@ -11415,7 +11419,8 @@
                   "add_tag": "#/components/schemas/AddTag",
                   "set_category": "#/components/schemas/SetCategory",
                   "set_counterparty": "#/components/schemas/SetCounterparty",
-                  "set_kind": "#/components/schemas/SetKind"
+                  "set_kind": "#/components/schemas/SetKind",
+                  "split": "#/components/schemas/SplitPayment"
                 }
               }
             },
@@ -11502,6 +11507,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/SetKind"
+                },
+                {
+                  "$ref": "#/components/schemas/SplitPayment"
                 }
               ],
               "discriminator": {
@@ -11510,7 +11518,8 @@
                   "add_tag": "#/components/schemas/AddTag",
                   "set_category": "#/components/schemas/SetCategory",
                   "set_counterparty": "#/components/schemas/SetCounterparty",
-                  "set_kind": "#/components/schemas/SetKind"
+                  "set_kind": "#/components/schemas/SetKind",
+                  "split": "#/components/schemas/SplitPayment"
                 }
               }
             },
@@ -12757,6 +12766,11 @@
             "maxItems": 30,
             "minItems": 1,
             "title": "Shares"
+          },
+          "always": {
+            "type": "boolean",
+            "title": "Always",
+            "default": false
           }
         },
         "type": "object",
@@ -12774,6 +12788,80 @@
           "parts"
         ],
         "title": "SplitMethod"
+      },
+      "SplitPart": {
+        "properties": {
+          "person_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Person Id"
+          },
+          "parts": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 1.0,
+            "title": "Parts",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "person_id"
+        ],
+        "title": "SplitPart"
+      },
+      "SplitPayment": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "split",
+            "title": "Type"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "equal",
+              "parts"
+            ],
+            "title": "Method",
+            "default": "equal"
+          },
+          "own_parts": {
+            "type": "integer",
+            "maximum": 99.0,
+            "minimum": 0.0,
+            "title": "Own Parts",
+            "default": 1
+          },
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/SplitPart"
+            },
+            "type": "array",
+            "maxItems": 30,
+            "minItems": 1,
+            "title": "Shares"
+          },
+          "from_day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Day"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "shares"
+        ],
+        "title": "SplitPayment",
+        "description": "Split the payment with people (finance/splits_auto.py), once."
       },
       "SplitPersonDetail": {
         "properties": {
@@ -14609,6 +14697,18 @@
             ],
             "title": "Refund Of"
           },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule Id"
+          },
           "shares": {
             "items": {
               "$ref": "#/components/schemas/SplitShareOut"
@@ -14623,6 +14723,7 @@
           "method",
           "own_parts",
           "refund_of",
+          "rule_id",
           "shares"
         ],
         "title": "TransactionSplit"

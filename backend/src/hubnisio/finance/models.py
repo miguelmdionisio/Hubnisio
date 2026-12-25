@@ -698,6 +698,8 @@ class TransactionAnnotation(Base):
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
     # Recomputed by every rules run; kept apart so a run never touches tags added by hand.
     rule_tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default=text("'{}'"))
+    # The user removed its split: no rule splits it again.
+    unsplit: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     # The recurring series it belongs to, found by detection (finance/recurring).
     recurring_series_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.recurring_series.id", ondelete="SET NULL"), index=True
@@ -935,6 +937,10 @@ class Split(Base):
     )
     paid_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("finance.people.id", ondelete="CASCADE"), index=True
+    )
+    # The rule that made it, until the user changes it by hand.
+    rule_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("finance.rules.id", ondelete="SET NULL")
     )
     # Only what somebody else paid has its own: a payment's is its transaction's.
     category_id: Mapped[uuid.UUID | None] = mapped_column(

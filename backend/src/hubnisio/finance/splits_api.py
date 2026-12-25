@@ -16,6 +16,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from hubnisio.core.auth import Principal
 from hubnisio.finance import schemas
+from hubnisio.finance.categorize.rules import Condition, SplitPart, SplitPayment
+from hubnisio.finance.categorize.run import run_all
 from hubnisio.finance.deps import CurrentPrincipal, DbSession
 from hubnisio.finance.fx.convert import eur_amount
 from hubnisio.finance.models import (
@@ -25,6 +27,7 @@ from hubnisio.finance.models import (
     CategoryKind,
     Person,
     PersonName,
+    Rule,
     Settlement,
     SettlementDismissal,
     SettlementMethod,
@@ -35,9 +38,11 @@ from hubnisio.finance.models import (
     SplitMethod,
     SplitShare,
     Transaction,
+    TransactionAnnotation,
     TransactionKind,
     TransactionStatus,
 )
+from hubnisio.finance.organize_api import apply_rule
 from hubnisio.finance.scoping import sole_account_ids
 from hubnisio.finance.splits import (
     Balance,
@@ -51,6 +56,7 @@ from hubnisio.finance.splits import (
     settled_by,
     splits_of,
 )
+from hubnisio.finance.splits_auto import split_title
 from hubnisio.finance.splits_match import payments_for, sender_key, suggestions
 from hubnisio.finance.transactions_api import load_transactions, visible_transaction
 
@@ -175,10 +181,13 @@ async def split_transaction(
         _refuse(str(error))
 
     (shown,) = await load_transactions(session, principal, [transaction.id])
-    title = shown.counterparty.name if shown.counterparty else None
+    merchant = shown.counterparty.name if shown.counterparty else None
+    if body.always and (merchant is None or body.method is SplitMethod.AMOUNTS):
+        _refuse("Only a merchant's payments, split in parts, can always be split.")
     if split is None:
         split = Split(user_id=principal.user_id, transaction_id=transaction.id)
-    split.title = (title or shown.counterparty_name or shown.description or "Payment")[:200]
+    split.title = split_title(merchant, transaction)
+    split.rule_id = None
     split.on = transaction.occurred_on
     split.total, split.currency = total, transaction.currency
     split.method, split.own_parts = body.method, body.own_parts
@@ -191,6 +200,8 @@ async def split_transaction(
     )
     await session.flush()
     await _share_refunds(session, split)
+    if body.always and merchant is not None:
+        await _always_split(session, principal, merchant, body)
     await session.commit()
     (out,) = await load_transactions(session, principal, [transaction.id])
     return out
@@ -208,6 +219,15 @@ async def delete_split(
     if split is None or split.user_id != principal.user_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such split.")
     refunded = await session.get(Split, split.refund_of) if split.refund_of else None
+    if split.transaction_id is not None and refunded is None:
+        # No rule splits it again.
+        await session.execute(
+            insert(TransactionAnnotation)
+            .values(transaction_id=split.transaction_id, user_id=principal.user_id, unsplit=True)
+            .on_conflict_do_update(
+                index_elements=["transaction_id", "user_id"], set_={"unsplit": True}
+            )
+        )
     await session.delete(split)
     await session.flush()
     if refunded is not None:
@@ -551,6 +571,48 @@ async def delete_split_group(
 # Helpers
 
 
+async def _always_split(
+    session: AsyncSession, principal: Principal, merchant: str, body: schemas.SplitIn
+) -> None:
+    """A rule that splits this merchant's payments like this one from now on. It replaces the one
+    made the same way before."""
+    wanted = schemas.RuleIn(
+        name=f"Split {merchant}"[:100],
+        conditions=[
+            Condition(field="counterparty", op="equals", value=merchant),
+            Condition(field="direction", op="is", value="out"),
+        ],
+        actions=[
+            SplitPayment(
+                type="split",
+                method=(
+                    SplitMethod.EQUAL if body.method is SplitMethod.EQUAL else SplitMethod.PARTS
+                ),
+                own_parts=body.own_parts,
+                shares=[SplitPart(person_id=s.person_id, parts=s.parts) for s in body.shares],
+            )
+        ],
+    )
+    conditions = [condition.model_dump(mode="json") for condition in wanted.conditions]
+    rules = list(await session.scalars(select(Rule).where(Rule.user_id == principal.user_id)))
+    rule = next(
+        (
+            rule
+            for rule in rules
+            if rule.conditions == conditions and [a["type"] for a in rule.actions] == ["split"]
+        ),
+        None,
+    )
+    if rule is None:
+        last = max((rule.position for rule in rules), default=0)
+        rule = Rule(user_id=principal.user_id, position=last + 1)
+    apply_rule(rule, wanted)
+    rule.updated_at = datetime.now(UTC)
+    session.add(rule)
+    await session.flush()
+    await run_all(session, principal.user_id)
+
+
 async def _save_paid_by_other(
     session: AsyncSession, principal: Principal, split: Split, body: schemas.PaidByOtherIn
 ) -> schemas.SplitPersonOut:
@@ -678,6 +740,10 @@ async def _share_refunds(session: AsyncSession, split: Split) -> None:
         for share, amount in zip(shares, amounts, strict=True)
         if amount > 0
     )
+    # A refund with nothing for the others is just the user's money back.
+    for refund, amounts in zip(refunds, divided, strict=True):
+        if not any(amount > 0 for amount in amounts):
+            await session.delete(refund)
 
 
 async def _take_category(

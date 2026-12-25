@@ -88,6 +88,7 @@ test('a payment is split from its sheet', async () => {
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
     method: 'amounts',
     own_parts: 1,
+    always: false,
     shares: [
       { person_id: 'ana', parts: 1, amount: '80.00' },
       { person_id: 'rui', parts: 1, amount: '12.50' },
@@ -105,6 +106,7 @@ test('a split payment shows whose it is, and your part in the list', async () =>
       method: 'amounts',
       own_parts: 1,
       refund_of: null,
+      rule_id: null,
       shares: [{ person_id: 'ana', name: 'Ana', amount: '40.0000', parts: 1 }],
     },
   });
@@ -396,6 +398,7 @@ test('a group fills in the split', async () => {
   expect(calls.find((call) => call.method === 'PUT')?.body).toEqual({
     method: 'parts',
     own_parts: 2,
+    always: false,
     shares: [{ person_id: 'ana', parts: 1, amount: null }],
   });
 });
@@ -506,4 +509,74 @@ test("a category's page lists what others paid", async () => {
     '2026-10-31',
     'c1',
   ]);
+});
+
+test('a split can be made for all of a merchant from now on', async () => {
+  const calls = mockApi({
+    ...transactionsApi({
+      ...dinner,
+      counterparty: { id: 'm1', name: 'Tasca do Zé', source: 'bank' },
+    }),
+    'GET /api/finance/splits': () => overview(ana, rui),
+    'PUT /api/finance/transactions/t1/split': () => dinner,
+  });
+  renderAt('/finance/transactions');
+  fireEvent.click(await screen.findByRole('button', { name: /Tasca do Zé/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Split' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ana' }));
+  fireEvent.click(screen.getByRole('switch', { name: /Always split like this/ }));
+  // Fixed amounts can't repeat.
+  fireEvent.click(screen.getByRole('button', { name: 'Amounts' }));
+  expect(screen.queryByRole('switch', { name: /Always/ })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Equally' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save split' }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'PUT')).toBe(true));
+  expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({ always: true });
+});
+
+test('a rule says who it splits with', async () => {
+  mockApi({
+    'GET /api/finance/splits': () => overview(ana, rui),
+    'GET /api/finance/rules': () => [
+      {
+        id: 'r1',
+        position: 1,
+        name: 'Split Netflix',
+        enabled: true,
+        match: 'all',
+        conditions: [{ field: 'counterparty', op: 'equals', value: 'Netflix' }],
+        actions: [
+          {
+            type: 'split',
+            method: 'equal',
+            own_parts: 1,
+            shares: [
+              { person_id: 'ana', parts: 1 },
+              { person_id: 'rui', parts: 1 },
+            ],
+            from_day: '2026-12-25',
+          },
+        ],
+        stop_processing: false,
+      },
+    ],
+  });
+  renderAt('/finance/rules');
+  expect(await screen.findByText(/split equally with Ana and Rui/)).toBeTruthy();
+});
+
+test('a group is deleted on the second tap, and the focus goes back to its row', async () => {
+  const calls = mockApi({
+    'GET /api/finance/splits': () => ({ ...overview(ana, rui), groups: [house] }),
+    'DELETE /api/finance/splits/groups/g1': () => new Response(null, { status: 204 }),
+  });
+  renderAt('/finance/splits');
+  const row = await screen.findByRole('button', { name: /House/ });
+  row.focus();
+  fireEvent.click(row);
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+  expect(calls.some((call) => call.method === 'DELETE')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Delete it?' }));
+  await waitFor(() => expect(calls.some((call) => call.method === 'DELETE')).toBe(true));
+  await waitFor(() => expect(document.activeElement).toBe(row));
 });

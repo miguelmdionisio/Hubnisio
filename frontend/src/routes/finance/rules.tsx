@@ -31,6 +31,7 @@ import { categoryNames, useCategories } from './category-picker';
 import { useMerchants } from './merchant-picker';
 import { RuleEditor } from './rule-editor';
 import { describeAction, describeCondition, type Names, ruleToInput } from './rule-model';
+import { usePeopleNames } from './splits/use-splits';
 import { useAccounts } from './use-accounts';
 import { invalidateUserLayer } from './use-transaction-edits';
 
@@ -40,6 +41,7 @@ export function RulesPage() {
   const accounts = useAccounts();
   const categories = useCategories();
   const merchants = useMerchants();
+  const people = usePeopleNames();
   const [editing, setEditing] = useState<RuleOut | 'new' | null>(null);
   const [deleting, setDeleting] = useState<RuleOut | null>(null);
 
@@ -74,6 +76,7 @@ export function RulesPage() {
     accounts: accounts.names,
     categories: categoryNames(categories.data),
     merchants: new Map(merchants.data?.map((merchant) => [merchant.id, merchant.name])),
+    people,
   };
   const move = (index: number, by: -1 | 1) => {
     const ids = (rules.data ?? []).map((rule) => rule.id);
@@ -204,7 +207,7 @@ export function RulesPage() {
             <DialogTitle>Delete “{deleting?.name}”?</DialogTitle>
             <DialogDescription>
               What it categorized goes back to the merchant's default, or to uncategorized. What you
-              set by hand stays.
+              set by hand stays, and so do payments already split.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

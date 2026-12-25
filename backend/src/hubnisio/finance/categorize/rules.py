@@ -11,13 +11,14 @@ transaction. Text is compared by match key (lowercase, no accents); amounts by a
 
 import uuid
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from hubnisio.finance.categorize.text import match_key
-from hubnisio.finance.models import RuleMatch, Transaction, TransactionKind
+from hubnisio.finance.models import RuleMatch, SplitMethod, Transaction, TransactionKind
 
 TEXT_FIELDS = ("description", "counterparty", "bank_counterparty")
 TEXT_OPS = ("contains", "starts_with", "equals")
@@ -101,7 +102,31 @@ class SetKind(BaseModel):
     kind: TransactionKind
 
 
-Action = Annotated[SetCategory | SetCounterparty | AddTag | SetKind, Field(discriminator="type")]
+class SplitPart(BaseModel):
+    person_id: uuid.UUID
+    parts: int = Field(default=1, ge=1, le=99)
+
+
+class SplitPayment(BaseModel):
+    """Split the payment with people (finance/splits_auto.py), once."""
+
+    type: Literal["split"]
+    method: Literal[SplitMethod.EQUAL, SplitMethod.PARTS] = SplitMethod.EQUAL
+    own_parts: int = Field(default=1, ge=0, le=99)
+    shares: list[SplitPart] = Field(min_length=1, max_length=30)
+    # Payments before this day are left alone. The server sets it, whatever is sent.
+    from_day: date | None = None
+
+    @model_validator(mode="after")
+    def _once_each(self) -> Self:
+        if len({share.person_id for share in self.shares}) != len(self.shares):
+            raise ValueError("Each person is in a split once.")
+        return self
+
+
+Action = Annotated[
+    SetCategory | SetCounterparty | AddTag | SetKind | SplitPayment, Field(discriminator="type")
+]
 
 
 class RuleSpec(BaseModel):

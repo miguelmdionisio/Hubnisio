@@ -3,6 +3,7 @@ import { ArrowLeftRight, Check, Users } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import type { Source, TransactionKind, TransactionOut } from '@/api/types.gen';
 import { Chip, nameStyle, useCategoryStyles } from '@/components/category-chip';
+import { useSheetFocus } from '@/components/detail-sheet';
 import { Pill } from '@/components/pills';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -79,12 +80,14 @@ export function TransactionSheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const desktop = useIsDesktop();
+  const focus = useSheetFocus();
   return (
     <Sheet open={transaction !== undefined} onOpenChange={onOpenChange}>
       <SheetContent
         side={desktop ? 'right' : 'bottom'}
+        {...focus}
         className={cn(
-          'gap-0 overflow-y-auto bg-background shadow-pop',
+          'gap-0 overflow-y-auto bg-background shadow-pop outline-none',
           desktop
             ? 'w-full sm:max-w-[400px]'
             : 'max-h-[88dvh] rounded-t-[22px] border-0 pb-[env(safe-area-inset-bottom)]',
@@ -105,6 +108,7 @@ export function CategorySheet({
   onOpenChange: (open: boolean) => void;
 }) {
   const desktop = useIsDesktop();
+  const focus = useSheetFocus();
   const update = useUpdateTransaction();
   const approve = useApproveSuggestions();
   const pick = (id: string) => {
@@ -121,11 +125,7 @@ export function CategorySheet({
     <Sheet open={transaction !== undefined} onOpenChange={onOpenChange}>
       <SheetContent
         side={desktop ? 'right' : 'bottom'}
-        // The sheet itself takes the focus: a ring on the first category would look like a choice.
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          (event.currentTarget as HTMLElement | null)?.focus();
-        }}
+        {...focus}
         className={cn(
           'gap-0 overflow-y-auto bg-background shadow-pop outline-none',
           desktop
@@ -192,7 +192,7 @@ function SplitSection({
       <section aria-label={refund ? 'Refund' : 'Split'} className="mt-5">
         <div className="mb-1.5 flex items-center justify-between">
           <h3 className="text-[13px] font-[650] text-muted-foreground">
-            {refund ? 'Refund, shared' : 'Split'}
+            {refund ? 'Refund, shared' : split.rule_id ? 'Split by a rule' : 'Split'}
           </h3>
           <button
             type="button"
@@ -230,8 +230,9 @@ function SplitSection({
     account.shared_with.length === 0 &&
     !account.is_pot;
   if (!can) return null;
-  // Without anybody to settle with, only splitting makes sense.
-  const settle = (splits.data?.people.length ?? 0) > 0;
+  // Money out settles only what the user owes; money in, what anybody might pay back.
+  const people = splits.data?.people ?? [];
+  const settle = moneyIn ? people.length > 0 : people.some((one) => Number(one.balance) < 0);
   const canSplit = !moneyIn && transaction.kind === 'expense';
   if (!settle && !canSplit) return null;
   return (
@@ -340,6 +341,12 @@ function Details({
         )}
       </dl>
 
+      <SplitSection
+        transaction={transaction}
+        onEdit={() => setSplitting(true)}
+        onSettle={() => setSettling(true)}
+      />
+
       {takesCategory(transaction) && (
         <CategoryGrid
           current={category?.id ?? null}
@@ -365,7 +372,7 @@ function Details({
                 type="button"
                 disabled={busy}
                 onClick={() => change({ category_id: null })}
-                className="text-[13px] font-semibold text-primary"
+                className="tap-area text-[13px] font-semibold text-primary [--tap-x:0px] [--tap-y:13px]"
               >
                 Automatic
               </button>
@@ -374,17 +381,11 @@ function Details({
         />
       )}
 
-      <SplitSection
-        transaction={transaction}
-        onEdit={() => setSplitting(true)}
-        onSettle={() => setSettling(true)}
-      />
-
       {counterparty && (
         <Link
           to="/finance/spending/merchant/$id"
           params={{ id: counterparty.id }}
-          className="mt-3 block rounded-xl py-2.5 text-center font-[650] text-primary hover:bg-surface"
+          className="mt-3 block rounded-xl py-3 text-center font-[650] text-primary hover:bg-surface"
         >
           All from {counterparty.name}
         </Link>
@@ -409,7 +410,10 @@ function Details({
               }
               disabled={update.isPending}
             >
-              <SelectTrigger className="w-full" aria-label="What it is">
+              <SelectTrigger
+                className="tap-area w-full [--tap-x:0px] [--tap-y:4px]"
+                aria-label="What it is"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

@@ -151,6 +151,8 @@ One at a time, each committed and pushed once its checks pass. Every new route j
 - An alert when money in may settle a debt, without naming the person.
 - A critique pass at desktop and iPhone size, and a security review of the milestone.
 - **Done when:** a new payment matching the rule arrives split, an edited one stays edited, and the review's findings are fixed.
+- **As built:** the rule is by merchant and money out, last in order, and shows on the Rules page. Fixed amounts can't repeat. A rule with an archived person splits nothing. The day it starts resets when its conditions change or it's turned back on. The review found three ways the totals could go wrong, all fixed: a rule or category turning a split payment into income or a transfer, a tiny refund left without shares, and a relinked account's payments losing their splits. Of a repayment that settled only part of a payment, the link isn't restored after relinking.
+- **Critique, left:** the signs in a person's history have no key, and its icons are coloured by title, not category.
 
 ## Before going live
 

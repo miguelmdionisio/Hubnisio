@@ -6,6 +6,7 @@ import { getSplitPersonOptions } from '@/api/@tanstack/react-query.gen';
 import type { SettlementMethod, SplitEntryOut, SplitPersonOut } from '@/api/types.gen';
 import { PageHeader } from '@/components/app-shell';
 import { Chip, nameStyle, useCategoryStyles } from '@/components/category-chip';
+import { ConfirmButton } from '@/components/confirm-button';
 import { CopyButton } from '@/components/copy-button';
 import { DetailSheet, Facts } from '@/components/detail-sheet';
 import { Headline } from '@/components/headline';
@@ -239,14 +240,14 @@ function EntrySheet({
           </Button>
         )}
         {splitId && (
-          <Button
-            variant="ghost"
-            className="text-destructive"
+          <ConfirmButton
+            label={entry.refund ? 'Undo refund' : 'Remove split'}
+            question={entry.refund ? 'Undo it?' : 'Remove it?'}
             disabled={unsplit.isPending}
-            onClick={() => unsplit.mutate({ path: { split_id: splitId } }, { onSuccess: onClose })}
-          >
-            {entry.refund ? 'Undo refund' : 'Remove split'}
-          </Button>
+            onConfirm={() =>
+              unsplit.mutate({ path: { split_id: splitId } }, { onSuccess: onClose })
+            }
+          />
         )}
         {settlementId && (
           <Button

@@ -1,19 +1,33 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { useIsDesktop } from '@/lib/media';
 import { cn } from '@/lib/utils';
 
+/** Where the focus goes: into the sheet itself, then back to what opened it. A ring on the first
+ * action would look like a choice, and a field would open the phone's keyboard over the sheet. */
+export function useSheetFocus() {
+  const opener = useRef<Element | null>(null);
+  return {
+    onOpenAutoFocus: (event: Event) => {
+      event.preventDefault();
+      opener.current = document.activeElement;
+      (event.currentTarget as HTMLElement | null)?.focus();
+    },
+    onCloseAutoFocus: (event: Event) => {
+      event.preventDefault();
+      const from = opener.current;
+      if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
+    },
+  };
+}
+
 /** The sheet's edge, shape and focus: from the bottom on the phone, at the side on the desktop. */
 export function useSheetSide() {
   const desktop = useIsDesktop();
+  const focus = useSheetFocus();
   return {
     side: desktop ? ('right' as const) : ('bottom' as const),
-    // The sheet itself takes the focus: a ring on the first action would look like a choice,
-    // and a field would open the phone's keyboard over the sheet.
-    onOpenAutoFocus: (event: Event) => {
-      event.preventDefault();
-      (event.currentTarget as HTMLElement | null)?.focus();
-    },
+    ...focus,
     className: cn(
       'overflow-y-auto bg-background shadow-pop outline-none',
       desktop

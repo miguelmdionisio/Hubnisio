@@ -725,7 +725,7 @@ export type AgePoint = {
  *
  * What a push alert is about (M9 P6). Each can be turned off per member.
  */
-export type AlertKind = 'bill_due' | 'budget_over' | 'sync_failing' | 'key_lapsing' | 'backup_stale' | 'joint_account';
+export type AlertKind = 'bill_due' | 'budget_over' | 'sync_failing' | 'key_lapsing' | 'backup_stale' | 'joint_account' | 'money_back';
 
 /**
  * AlertSetting
@@ -3336,7 +3336,7 @@ export type RuleIn = {
     /**
      * Actions
      */
-    actions: Array<SetCategory | SetCounterparty | AddTag | SetKind>;
+    actions: Array<SetCategory | SetCounterparty | AddTag | SetKind | SplitPayment>;
     /**
      * Stop Processing
      */
@@ -3378,7 +3378,7 @@ export type RuleOut = {
     /**
      * Actions
      */
-    actions: Array<SetCategory | SetCounterparty | AddTag | SetKind>;
+    actions: Array<SetCategory | SetCounterparty | AddTag | SetKind | SplitPayment>;
     /**
      * Stop Processing
      */
@@ -4057,12 +4057,58 @@ export type SplitIn = {
      * Shares
      */
     shares: Array<SplitShareIn>;
+    /**
+     * Always
+     */
+    always?: boolean;
 };
 
 /**
  * SplitMethod
  */
 export type SplitMethod = 'equal' | 'amounts' | 'parts';
+
+/**
+ * SplitPart
+ */
+export type SplitPart = {
+    /**
+     * Person Id
+     */
+    person_id: string;
+    /**
+     * Parts
+     */
+    parts?: number;
+};
+
+/**
+ * SplitPayment
+ *
+ * Split the payment with people (finance/splits_auto.py), once.
+ */
+export type SplitPayment = {
+    /**
+     * Type
+     */
+    type: 'split';
+    /**
+     * Method
+     */
+    method?: 'equal' | 'parts';
+    /**
+     * Own Parts
+     */
+    own_parts?: number;
+    /**
+     * Shares
+     */
+    shares: Array<SplitPart>;
+    /**
+     * From Day
+     */
+    from_day?: string | null;
+};
 
 /**
  * SplitPersonDetail
@@ -5031,6 +5077,10 @@ export type TransactionSplit = {
      * Refund Of
      */
     refund_of: string | null;
+    /**
+     * Rule Id
+     */
+    rule_id: string | null;
     /**
      * Shares
      */

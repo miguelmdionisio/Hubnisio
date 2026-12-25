@@ -41,6 +41,7 @@ import {
   type ConditionDraft,
   conditionInputs,
   DIRECTION_LABELS,
+  describeSplit,
   draftOf,
   FIELDS,
   type Field,
@@ -52,6 +53,7 @@ import {
   type Op,
   ruleInput,
 } from './rule-model';
+import { usePeopleNames } from './splits/use-splits';
 import { useAccounts } from './use-accounts';
 import { invalidateUserLayer } from './use-transaction-edits';
 
@@ -110,6 +112,7 @@ export function RuleEditor({ rule, onClose }: { rule: RuleOut | null; onClose: (
   const categories = useCategories();
   const merchants = useMerchants();
   const categoryLabels = categoryNames(categories.data);
+  const people = usePeopleNames();
   const merchantLabels = new Map(merchants.data?.map((merchant) => [merchant.id, merchant.name]));
 
   const saved = {
@@ -221,14 +224,17 @@ export function RuleEditor({ rule, onClose }: { rule: RuleOut | null; onClose: (
                 label={`Action ${index + 1}`}
                 value={action.type}
                 className="w-44"
-                options={toOptions(ACTION_LABELS)}
-                onChange={(type) => setAction(index, newAction(type))}
+                options={toOptions(ACTION_LABELS).filter(
+                  ({ value }) => value !== 'split' || action.type === 'split',
+                )}
+                onChange={(type) => type !== 'split' && setAction(index, newAction(type))}
               />
               <ActionValue
                 position={index + 1}
                 action={action}
                 categoryLabels={categoryLabels}
                 merchantLabels={merchantLabels}
+                people={people}
                 onChange={(next) => setAction(index, next)}
               />
               {draft.actions.length > 1 && (
@@ -388,12 +394,14 @@ function ActionValue({
   action,
   categoryLabels,
   merchantLabels,
+  people,
   onChange,
 }: {
   position: number;
   action: ActionDraft;
   categoryLabels: Map<string, string>;
   merchantLabels: Map<string, string>;
+  people: Map<string, string>;
   onChange: (action: ActionDraft) => void;
 }): ReactNode {
   switch (action.type) {
@@ -438,6 +446,8 @@ function ActionValue({
           onChange={(kind) => onChange({ ...action, kind })}
         />
       );
+    case 'split':
+      return <span className="text-sm">{describeSplit(action, people)}</span>;
   }
 }
 

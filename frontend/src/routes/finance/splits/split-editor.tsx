@@ -2,11 +2,14 @@ import { Minus, Plus } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import type { SplitGroupOut, SplitMethod, TransactionOut } from '@/api/types.gen';
 import { Chip, nameStyle } from '@/components/category-chip';
+import { ConfirmButton } from '@/components/confirm-button';
 import { Pill } from '@/components/pills';
 import { Segmented } from '@/components/segmented';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { SheetDescription, SheetTitle } from '@/components/ui/sheet';
+import { Switch } from '@/components/ui/switch';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { type Draft, divide, toCents } from './divide';
@@ -44,6 +47,10 @@ export function SplitEditor({
       })) ?? [],
   );
 
+  const [always, setAlways] = useState(false);
+  const merchant = transaction.counterparty?.name;
+  const canRepeat = merchant !== undefined && method !== 'amounts';
+
   const total = Math.round(-Number(transaction.amount) * 100);
   const money = (cents: number) => formatMoney(cents / 100, transaction.currency);
   const { own, shares } = divide(total, method, ownParts, others);
@@ -77,6 +84,7 @@ export function SplitEditor({
         body: {
           method,
           own_parts: ownParts,
+          always: always && canRepeat,
           shares: others.map((other) => ({
             person_id: other.personId,
             parts: other.parts,
@@ -168,6 +176,17 @@ export function SplitEditor({
               );
             })}
           </ul>
+          {canRepeat && (
+            <Label className="min-h-11 justify-between gap-3 text-sm font-semibold">
+              <span className="min-w-0">
+                Always split like this
+                <span className="block truncate font-normal text-muted-foreground">
+                  {merchant}, from today
+                </span>
+              </span>
+              <Switch checked={always} onCheckedChange={setAlways} />
+            </Label>
+          )}
         </>
       )}
 
@@ -179,16 +198,15 @@ export function SplitEditor({
           Cancel
         </Button>
         {split && (
-          <Button
-            variant="ghost"
-            className="ml-auto text-destructive"
+          <ConfirmButton
+            label="Remove split"
+            question="Remove it?"
+            className="ml-auto"
             disabled={busy}
-            onClick={() =>
+            onConfirm={() =>
               edits.unsplit.mutate({ path: { split_id: split.id } }, { onSuccess: onDone })
             }
-          >
-            Remove split
-          </Button>
+          />
         )}
       </div>
     </div>
@@ -236,7 +254,9 @@ export function Stepper({
       >
         <Minus aria-hidden />
       </Button>
-      <span className="w-5 text-center font-semibold">{value}</span>
+      <output aria-label={`Parts for ${name}`} className="w-5 text-center font-semibold">
+        {value}
+      </output>
       <Button
         type="button"
         size="icon"

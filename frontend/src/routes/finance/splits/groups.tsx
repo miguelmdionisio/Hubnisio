@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from 'react';
 import type { SplitGroupOut } from '@/api/types.gen';
 import { Chip, nameStyle } from '@/components/category-chip';
+import { ConfirmButton } from '@/components/confirm-button';
 import { DetailSheet } from '@/components/detail-sheet';
 import { Pill } from '@/components/pills';
 import { Button } from '@/components/ui/button';
@@ -90,7 +91,7 @@ function GroupSheet({ group, onClose }: { group?: SplitGroupOut; onClose: () => 
     <DetailSheet
       open
       title={group?.name ?? 'New group'}
-      description="Pick it when you split a payment"
+      description="A shortcut for splitting"
       onClose={onClose}
     >
       <section aria-label="People" className="flex flex-wrap gap-2">
@@ -154,17 +155,15 @@ function GroupSheet({ group, onClose }: { group?: SplitGroupOut; onClose: () => 
             Save
           </Button>
           {group && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="ml-auto text-destructive"
+            <ConfirmButton
+              label="Delete"
+              question="Delete it?"
+              className="ml-auto"
               disabled={busy}
-              onClick={() =>
+              onConfirm={() =>
                 deleteGroup.mutate({ path: { group_id: group.id } }, { onSuccess: onClose })
               }
-            >
-              Delete
-            </Button>
+            />
           )}
         </div>
       </form>

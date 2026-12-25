@@ -108,6 +108,11 @@ def rule_setting(category: uuid.UUID) -> dict[str, Any]:
     return RULE | {"name": "Taken", "actions": [action]}
 
 
+def rule_splitting(person: uuid.UUID) -> dict[str, Any]:
+    action = {"type": "split", "shares": [{"person_id": str(person)}]}
+    return RULE | {"name": "Taken", "actions": [action]}
+
+
 def paid_by(person: uuid.UUID, category: uuid.UUID) -> dict[str, str]:
     entry = {"title": "Taken", "on": "2026-10-01", "amount": "1"}
     return entry | {"person_id": str(person), "category_id": str(category)}
@@ -182,7 +187,10 @@ REFUSED: dict[tuple[str, str], list[Write]] = {
             {"into_id": str(uuid.uuid4())},
         )
     ],
-    ("POST", "/api/finance/rules"): [lambda t, me: ("rules", rule_setting(t.category))],
+    ("POST", "/api/finance/rules"): [
+        lambda t, me: ("rules", rule_setting(t.category)),
+        lambda t, me: ("rules", rule_splitting(t.person)),
+    ],
     ("PUT", "/api/finance/rules/{rule_id}"): [
         lambda t, me: (f"rules/{t.rule}", rule_setting(me.categories["Groceries"]))
     ],

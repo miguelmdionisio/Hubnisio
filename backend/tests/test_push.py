@@ -77,6 +77,7 @@ async def test_settings_subscribe_and_choose_alerts(home: Home, service: FakePus
             "key_lapsing": True,
             "backup_stale": True,
             "joint_account": True,
+            "money_back": True,
         }
 
         assert (await client.put("/api/push/subscriptions", json=phone)).status_code == 204
@@ -324,3 +325,27 @@ async def test_garmin_key_alert_from_two_weeks_out(home: Home) -> None:
         ]
     assert [(a.kind, a.title) for a in mine] == [(AlertKind.KEY_LAPSING, "Garmin key lapses soon")]
     assert mine[0].key.endswith(soon.isoformat())
+
+
+@pytest.mark.anyio
+async def test_money_back_alerts_say_neither_who_nor_how_much(home: Home) -> None:
+    today = date.today()
+
+    def there(amount: str, days: int) -> Any:
+        return add(home, amount, 1, on=today - timedelta(days=days), account=home.private)
+
+    dinner, back = await there("-40.00", 20), await there("20.00", 2)
+    async with api(home.owner) as client:
+        ana = (await client.post("/api/finance/splits/people", json={"name": "Ana"})).json()["id"]
+        split = {"method": "equal", "shares": [{"person_id": ana}]}
+        path = f"/api/finance/transactions/{dinner}/split"
+        assert (await client.put(path, json=split)).status_code == 200
+    async with get_sessionmaker()() as session:
+        [alert] = await finance_alerts.money_back_alerts(session, home.owner.user_id, today)
+        assert alert.key == f"money_back:{back}"
+        assert not any(word in alert.title + alert.body for word in ("Ana", "20", "€"))
+        # A week later it's old news, and it's nobody else's.
+        later = today + timedelta(days=10)
+        user = home.owner.user_id
+        assert await finance_alerts.money_back_alerts(session, user, later) == []
+        assert await finance_alerts.money_back_alerts(session, home.member.user_id, today) == []

@@ -7,7 +7,7 @@ see. Changes that affect categorization re-run it, so the result shows at once.
 
 import uuid
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
@@ -22,6 +22,7 @@ from hubnisio.finance.categorize.rules import (
     RuleSpec,
     SetCategory,
     SetCounterparty,
+    SplitPayment,
     facts_for,
     matches,
 )
@@ -34,6 +35,7 @@ from hubnisio.finance.models import (
     CategoryKind,
     Counterparty,
     CounterpartyAlias,
+    Person,
     Rule,
     Settlement,
     Split,
@@ -373,7 +375,7 @@ async def create_rule(
         select(func.max(Rule.position)).where(Rule.user_id == principal.user_id)
     )
     rule = Rule(user_id=principal.user_id, position=(last or 0) + 1)
-    _apply(rule, body)
+    apply_rule(rule, body)
     session.add(rule)
     await session.flush()
     await run_all(session, principal.user_id)
@@ -387,7 +389,7 @@ async def update_rule(
 ) -> schemas.RuleOut:
     rule = await _own_rule(session, principal, rule_id)
     await _check_references(session, principal, body)
-    _apply(rule, body)
+    apply_rule(rule, body)
     rule.updated_at = datetime.now(UTC)
     await session.flush()
     await run_all(session, principal.user_id)
@@ -607,6 +609,20 @@ async def _check_references(
                 )
         elif isinstance(action, SetCounterparty):
             await _own_counterparty(session, principal, action.counterparty_id)
+        elif isinstance(action, SplitPayment):
+            ids = [share.person_id for share in action.shares]
+            people = list(
+                await session.scalars(
+                    select(Person).where(Person.user_id == principal.user_id, Person.id.in_(ids))
+                )
+            )
+            if len(people) != len(ids):
+                raise HTTPException(status.HTTP_404_NOT_FOUND, "No such person.")
+            for person in people:
+                if body.enabled and person.archived_at is not None:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_CONTENT, f"{person.name} is archived."
+                    )
     for condition in body.conditions:
         if condition.field == "account" and uuid.UUID(str(condition.value)) not in (
             await visible_accounts(session, principal)
@@ -614,11 +630,21 @@ async def _check_references(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account.")
 
 
-def _apply(rule: Rule, body: schemas.RuleIn) -> None:
+def apply_rule(rule: Rule, body: schemas.RuleIn) -> None:
+    conditions = [condition.model_dump(mode="json") for condition in body.conditions]
+    # Splitting starts the day the rule began to match what it matches now: never the past.
+    since = date.today()
+    if rule.enabled and rule.match == body.match and rule.conditions == conditions:
+        for action in rule.actions:
+            if action["type"] == "split":
+                since = date.fromisoformat(action["from_day"])
+    for action in body.actions:
+        if isinstance(action, SplitPayment):
+            action.from_day = since
     rule.name = body.name.strip()
     rule.enabled = body.enabled
     rule.match = body.match
-    rule.conditions = [condition.model_dump(mode="json") for condition in body.conditions]
+    rule.conditions = conditions
     rule.actions = [action.model_dump(mode="json") for action in body.actions]
     rule.stop_processing = body.stop_processing
 

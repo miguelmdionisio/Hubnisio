@@ -22,10 +22,12 @@ from hubnisio.finance.models import (
     JointStep,
     SyncRun,
     SyncStatus,
+    Transaction,
     TransactionKind,
 )
 from hubnisio.finance.naming import account_name
 from hubnisio.finance.recurring_api import upcoming_payments
+from hubnisio.finance.splits_match import suggestions
 
 # A connection is failing once its last success is this old and its latest attempt failed.
 FAILING_FOR = timedelta(days=1)
@@ -164,6 +166,28 @@ async def joint_alerts(session: AsyncSession, user_id: uuid.UUID) -> list[Alert]
     return alerts
 
 
+async def money_back_alerts(session: AsyncSession, user_id: uuid.UUID, today: date) -> list[Alert]:
+    """Money in this week that may settle what somebody owes (splits_match.py). Neither who nor
+    how much: a lock screen shows it."""
+    ids = [found.transaction_id for found in await suggestions(session, user_id, today)]
+    recent = await session.scalars(
+        select(Transaction.id).where(
+            Transaction.id.in_(ids), Transaction.occurred_on >= today - timedelta(days=7)
+        )
+    )
+    return [
+        Alert(
+            user_id=user_id,
+            kind=AlertKind.MONEY_BACK,
+            key=f"money_back:{transaction_id}",
+            title="Paid back?",
+            body="Money came in that may settle a debt.",
+            url="/finance/splits",
+        )
+        for transaction_id in recent
+    ]
+
+
 async def finance_alerts(session: AsyncSession, now: datetime, today: date) -> list[Alert]:
     """Every member's finance alerts, as of `now` (and `today`, in the alerts' time zone)."""
     alerts: list[Alert] = []
@@ -172,4 +196,5 @@ async def finance_alerts(session: AsyncSession, now: datetime, today: date) -> l
         alerts += await budget_alerts(session, principal, today)
         alerts += await connection_alerts(session, principal.user_id, now)
         alerts += await joint_alerts(session, principal.user_id)
+        alerts += await money_back_alerts(session, principal.user_id, today)
     return alerts

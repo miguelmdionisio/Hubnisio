@@ -50,3 +50,9 @@ export function useSplitEdits() {
     undoSettlement: useMutation({ ...deleteSettlementMutation(), ...changed }),
   };
 }
+
+/** People's names by ID, archived ones too. */
+export function usePeopleNames(): Map<string, string> {
+  const { data } = useSplits();
+  return new Map(data?.people.map((person) => [person.id, person.name]));
+}

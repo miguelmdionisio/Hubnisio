@@ -178,6 +178,7 @@ class TransactionSplit(BaseModel):
     method: SplitMethod
     own_parts: int
     refund_of: uuid.UUID | None  # money back: the split it's for, and what each gets of it
+    rule_id: uuid.UUID | None  # the rule that made it, until it's changed by hand
     shares: list[SplitShareOut]  # the others; the user has the rest
 
 
@@ -727,6 +728,8 @@ class SplitIn(BaseModel):
     method: SplitMethod
     own_parts: int = Field(default=1, ge=0, le=99)  # 0: all of it was for the others
     shares: list[SplitShareIn] = Field(min_length=1, max_length=30)
+    # Also split this merchant's payments like this, from today on (a rule).
+    always: bool = False
 
 
 class SettlementIn(BaseModel):

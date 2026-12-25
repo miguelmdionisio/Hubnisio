@@ -242,9 +242,10 @@ export function Suggestion() {
         <p className="truncate text-[15px] font-semibold">
           {name} paid back {formatMoney(transaction.amount, transaction.currency)}?
         </p>
+        <p className="truncate text-[13px]">{transactionTitle(transaction)}</p>
         <p className="truncate text-[13px] tabular-nums">
-          {data.length > 1 && `1 of ${data.length} · `}
-          {formatDate(transaction.occurred_on)} · {transactionTitle(transaction)}
+          {formatDate(transaction.occurred_on)}
+          {data.length > 1 && ` · 1 of ${data.length}`}
         </p>
       </div>
       <Button
@@ -329,7 +330,7 @@ export function SettleButton({ moneyIn, onClick }: { moneyIn: boolean; onClick: 
   return (
     <Button variant="secondary" className="flex-1" onClick={onClick}>
       <HandCoins aria-hidden />
-      {moneyIn ? 'Money back' : 'Paid back'}
+      {moneyIn ? 'Money back' : 'Pays a debt'}
     </Button>
   );
 }

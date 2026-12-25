@@ -57,7 +57,9 @@ export type ActionDraft =
   | { type: 'set_category'; category_id: string | null }
   | { type: 'set_counterparty'; counterparty_id: string | null }
   | { type: 'add_tag'; tag: string }
-  | { type: 'set_kind'; kind: TransactionKind };
+  | { type: 'set_kind'; kind: TransactionKind }
+  // Made with "Always split like this", and only shown here.
+  | Extract<ActionInput, { type: 'split' }>;
 
 export type ActionType = ActionDraft['type'];
 
@@ -66,6 +68,7 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   set_counterparty: 'Set the merchant',
   add_tag: 'Add a tag',
   set_kind: 'Treat as',
+  split: 'Split',
 };
 
 export type RuleDraft = {
@@ -81,7 +84,10 @@ export function newCondition(field: Field = 'description'): ConditionDraft {
   return { field, op, value: field === 'direction' ? 'out' : '', high: '' };
 }
 
-export function newAction(type: ActionType = 'set_category'): ActionDraft {
+/** The actions that can be made in the editor. */
+export type NewActionType = Exclude<ActionType, 'split'>;
+
+export function newAction(type: NewActionType = 'set_category'): ActionDraft {
   switch (type) {
     case 'set_category':
       return { type, category_id: null };
@@ -147,6 +153,8 @@ function actionInput(draft: ActionDraft): ActionInput | null {
       return draft.tag.trim() ? { type: draft.type, tag: draft.tag.trim() } : null;
     case 'set_kind':
       return { type: draft.type, kind: draft.kind };
+    case 'split':
+      return draft;
   }
 }
 
@@ -190,6 +198,7 @@ export type Names = {
   accounts: Map<string, string>;
   categories: Map<string, string>;
   merchants: Map<string, string>;
+  people: Map<string, string>;
 };
 
 export function describeCondition(
@@ -220,5 +229,21 @@ export function describeAction(action: ActionInput, names: Names): string {
       return `tag “${action.tag}”`;
     case 'set_kind':
       return `treat as ${KIND_LABELS[action.kind]}`;
+    case 'split':
+      return `split ${describeSplit(action, names.people)}`;
   }
+}
+
+/** "equally with Ana and Rui", or "you 2, Ana 1" when it's in parts. */
+export function describeSplit(
+  action: Extract<ActionInput, { type: 'split' }>,
+  people: Map<string, string>,
+): string {
+  const name = (id: string) => people.get(id) ?? 'somebody';
+  if (action.method !== 'parts') {
+    const who = action.shares.map((share) => name(share.person_id));
+    return `equally with ${new Intl.ListFormat('en-GB').format(who)}`;
+  }
+  const others = action.shares.map((share) => `${name(share.person_id)} ${share.parts ?? 1}`);
+  return [`you ${action.own_parts ?? 1}`, ...others].join(', ');
 }

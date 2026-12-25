@@ -166,6 +166,8 @@ async def update_transaction(
         )
         if body.category_id is not None:
             manual_category = await _usable_category(session, principal, body.category_id)
+            if manual_category.kind is CategoryKind.INCOME:
+                await _refuse_split(session, principal, [transaction.id])
             session.add(
                 CategoryAssignment(
                     user_id=principal.user_id,
@@ -470,6 +472,7 @@ def _out(row: Any, split: SplitOf | None, settles: list[Settles]) -> schemas.Tra
                 method=split.method,
                 own_parts=split.own_parts,
                 refund_of=split.refund_of,
+                rule_id=split.rule_id,
                 shares=[
                     schemas.SplitShareOut(
                         person_id=share.person_id,

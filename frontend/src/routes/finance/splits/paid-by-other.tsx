@@ -4,6 +4,7 @@ import { type FormEvent, useState } from 'react';
 import { listOtherSpendingOptions } from '@/api/@tanstack/react-query.gen';
 import type { SplitEntryOut } from '@/api/types.gen';
 import { Chip, nameStyle, useCategoryStyles } from '@/components/category-chip';
+import { ConfirmButton } from '@/components/confirm-button';
 import { DetailSheet } from '@/components/detail-sheet';
 import { Pill } from '@/components/pills';
 import { Button } from '@/components/ui/button';
@@ -59,7 +60,7 @@ export function PaidByOtherSheet({
     <DetailSheet
       open
       title={entry?.title ?? 'Somebody else paid'}
-      description="Your part counts as spending that day"
+      description="Spending with no payment of yours"
       onClose={onClose}
     >
       <section aria-label="Who paid" className="space-y-2">
@@ -130,17 +131,15 @@ export function PaidByOtherSheet({
             Save
           </Button>
           {splitId && (
-            <Button
-              type="button"
-              variant="ghost"
-              className="ml-auto text-destructive"
+            <ConfirmButton
+              label="Remove"
+              question="Remove it?"
+              className="ml-auto"
               disabled={busy}
-              onClick={() =>
+              onConfirm={() =>
                 unsplit.mutate({ path: { split_id: splitId } }, { onSuccess: onClose })
               }
-            >
-              Remove
-            </Button>
+            />
           )}
         </div>
       </form>

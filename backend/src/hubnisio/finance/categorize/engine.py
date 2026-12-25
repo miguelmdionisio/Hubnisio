@@ -24,6 +24,7 @@ from hubnisio.finance.categorize.rules import (
     SetCategory,
     SetCounterparty,
     SetKind,
+    SplitPayment,
     facts_for,
     matches,
 )
@@ -31,10 +32,13 @@ from hubnisio.finance.categorize.text import match_key
 from hubnisio.finance.models import (
     Category,
     CategoryAssignment,
+    CategoryKind,
     Counterparty,
     CounterpartyAlias,
     Rule,
+    Settlement,
     Source,
+    Split,
     Transaction,
     TransactionAnnotation,
     TransactionKind,
@@ -50,6 +54,10 @@ class CategorizeResult:
     processed: int = 0
     categorized: int = 0  # transactions that have a category after the run
     counterparties_created: int = 0
+    # Payments a rule splits, and how (finance/splits_auto.py does it).
+    splits: dict[uuid.UUID, tuple[SplitPayment, uuid.UUID]] = field(
+        default_factory=dict[uuid.UUID, tuple[SplitPayment, uuid.UUID]]
+    )
 
 
 @dataclass
@@ -69,6 +77,14 @@ class _Context:
     counterparties: dict[uuid.UUID, Counterparty]
     aliases: dict[str, uuid.UUID]
     transfer_ids: set[uuid.UUID]
+    # Payments split with people or settling debts keep their kind, and a split one takes no
+    # income category: otherwise the debt would stay while the spending went.
+    income_categories: set[uuid.UUID]
+    split_ids: set[uuid.UUID]
+    settling_ids: set[uuid.UUID]
+    splits: dict[uuid.UUID, tuple[SplitPayment, uuid.UUID]] = field(
+        default_factory=dict[uuid.UUID, tuple[SplitPayment, uuid.UUID]]
+    )
     created: list[Counterparty] = field(default_factory=list)
 
 
@@ -107,7 +123,7 @@ async def categorize(
     ):
         assignments.setdefault(assignment.transaction_id, []).append(assignment)
 
-    result = CategorizeResult(processed=len(transactions))
+    result = CategorizeResult(processed=len(transactions), splits=context.splits)
     for transaction in transactions:
         categorized = await _categorize_one(
             session,
@@ -162,7 +178,32 @@ async def _load_context(session: AsyncSession, user_id: uuid.UUID) -> _Context:
         select(Transfer.outgoing_id, Transfer.incoming_id).where(Transfer.user_id == user_id)
     ):
         transfer_ids.update((outgoing, incoming))
-    return _Context(user_id, rules, usable_categories, counterparties, aliases, transfer_ids)
+    income_categories = set(
+        await session.scalars(
+            select(Category.id).where(
+                Category.user_id == user_id, Category.kind == CategoryKind.INCOME
+            )
+        )
+    )
+    split_ids: set[uuid.UUID] = set()
+    settling_ids: set[uuid.UUID] = set()
+    for model, found in ((Split, split_ids), (Settlement, settling_ids)):
+        for transaction_id in await session.scalars(
+            select(model.transaction_id).where(model.user_id == user_id)
+        ):
+            if transaction_id is not None:
+                found.add(transaction_id)
+    return _Context(
+        user_id,
+        rules,
+        usable_categories,
+        counterparties,
+        aliases,
+        transfer_ids,
+        income_categories,
+        split_ids,
+        settling_ids,
+    )
 
 
 async def _categorize_one(
@@ -187,6 +228,10 @@ async def _categorize_one(
         counterparty_id = await _counterparty_from_bank(session, context, transaction)
         counterparty_source = Source.BANK if counterparty_id else None
 
+    usable = context.usable_categories
+    if transaction.id in context.split_ids:
+        usable = usable - context.income_categories
+
     # 2. Rules, in order.
     counterparty = context.counterparties.get(counterparty_id) if counterparty_id else None
     facts = facts_for(transaction, counterparty.name if counterparty else None)
@@ -199,7 +244,7 @@ async def _categorize_one(
         for action in rule.spec.actions:
             match action:
                 case SetCategory(category_id=category_id):
-                    if category_id in context.usable_categories:
+                    if category_id in usable:
                         rule_category = (category_id, rule.id)
                 case SetCounterparty(counterparty_id=target):
                     if not manual_counterparty and target in context.counterparties:
@@ -209,10 +254,15 @@ async def _categorize_one(
                     rule_tags.add(tag.strip())
                 case SetKind(kind=kind):
                     rule_kind = kind
+                case SplitPayment(from_day=day):
+                    if day is not None and transaction.occurred_on >= day:
+                        context.splits[transaction.id] = (action, rule.id)
         if rule.stop_processing:
             break
 
     # 3. Kind: a rule's override applies unless the kind is fixed.
+    if transaction.id in context.split_ids or transaction.id in context.settling_ids:
+        rule_kind = None
     if annotation is None:
         annotation = TransactionAnnotation(
             transaction_id=transaction.id, user_id=context.user_id, tags=[]
@@ -240,7 +290,7 @@ async def _categorize_one(
         default = counterparty.default_category_id if counterparty else None
         if rule_category is not None:
             decided = (rule_category[0], Source.RULE, rule_category[1])
-        elif default is not None and default in context.usable_categories:
+        elif default is not None and default in usable:
             decided = (default, Source.COUNTERPARTY, None)
     ai = [assignment for assignment in assignments if assignment.source is Source.AI]
     automatic = [assignment for assignment in assignments if assignment.source is not Source.AI]
