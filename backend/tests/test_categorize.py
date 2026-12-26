@@ -13,7 +13,8 @@ from hubnisio.core.db import get_sessionmaker
 from hubnisio.core.models import User
 from hubnisio.finance.categorize.engine import CategorizeResult, categorize
 from hubnisio.finance.categorize.run import run_all
-from hubnisio.finance.categorize.transfers import detect_transfers
+from hubnisio.finance.categorize.transfers import Move, detect_transfers
+from hubnisio.finance.categorize.transfers import pairs as certain_pairs
 from hubnisio.finance.defaults import seed_user
 from hubnisio.finance.models import (
     Account,
@@ -449,6 +450,72 @@ async def test_ambiguous_or_distant_matches_are_left_alone(home: Home) -> None:
 
     assert linked == set()
     assert out not in linked
+
+
+A, B, C = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+
+
+def move(
+    amount: str, day: int, account: uuid.UUID, code: str | None = None, bank: str = "Revolut"
+) -> Move:
+    return Move(uuid.uuid4(), account, bank, "EUR", Decimal(amount), date(2026, 10, day), code)
+
+
+def ids(*found: tuple[Move, Move]) -> set[tuple[uuid.UUID, uuid.UUID]]:
+    return {(out.id, into.id) for out, into in found}
+
+
+def test_the_banks_types_settle_which_payment_arrived() -> None:
+    out = move("-50", 10, A, "TRANSFER")
+    into = move("50", 10, B, "TRANSFER")
+    top_up = move("50", 10, B, "TOPUP")  # somebody else's, by Apple Pay
+    assert set(certain_pairs([out, into, top_up], set())) == ids((out, into))
+
+    from_bpi = move("-50", 10, C, bank="BPI")
+    assert set(certain_pairs([out, into, top_up, from_bpi], set())) == ids(
+        (out, into), (from_bpi, top_up)
+    )
+
+
+@pytest.mark.parametrize(
+    ("out_code", "in_code", "allowed"),
+    [
+        ("TRANSFER", "TRANSFER", True),
+        ("CARD_PAYMENT", "TOPUP", True),
+        ("CARD_PAYMENT", "T212_DEPOSIT", True),
+        ("TRANSFER", "T212_DEPOSIT", True),
+        ("TRANSFER", None, True),
+        ("TRANSFER", "TOPUP", False),
+        ("CARD_PAYMENT", None, False),
+        ("CARD_PAYMENT", "TRANSFER", False),
+        ("CARD_PAYMENT", "T212_INTEREST_ON_FREE_CASH", False),
+        ("TRANSFER", "CARD_REFUND", False),
+        ("ATM", None, False),
+    ],
+)
+def test_only_types_that_move_money_pair(
+    out_code: str | None, in_code: str | None, allowed: bool
+) -> None:
+    out, into = move("-50", 10, A, out_code), move("50", 10, B, in_code)
+    assert bool(certain_pairs([out, into], set())) is allowed
+
+
+def test_as_many_in_as_out_are_all_linked_the_closest_days_together() -> None:
+    first, second = move("-50", 10, A, "TRANSFER"), move("-50", 12, A, "TRANSFER")
+    early, late = move("50", 10, B, "TRANSFER"), move("50", 12, B, "TRANSFER")
+    moves = [second, late, first, early]
+    assert set(certain_pairs(moves, set())) == ids((first, early), (second, late))
+    # One more out than in: one of them went elsewhere, so none is certain.
+    extra = move("-50", 11, A, "TRANSFER")
+    assert certain_pairs([*moves, extra], set()) == []
+
+
+def test_a_doubtful_group_does_not_become_certain_as_it_ages() -> None:
+    older, newer = move("-50", 8, A), move("-50", 11, A)
+    into = move("50", 9, B)
+    assert certain_pairs([older, newer, into], set()) == []
+    # A later sync that no longer reads the older payment.
+    assert certain_pairs([newer, into], set(), since=date(2026, 10, 10)) == []
 
 
 async def test_an_unlinked_pair_is_never_linked_again(home: Home) -> None:
